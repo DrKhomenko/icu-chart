@@ -4,8 +4,27 @@ import { DEFAULT_MUCOSA, type Mucosa, type Staff } from './lists';
 import { diffNorms, emptyNorms, NORM_GROUPS, NORM_PARAMS, validateNorms, type NormGroup, type NormsData } from './norms';
 
 export const REF_FORMAT = 'icu-reference';
-/** Диапазон доз (мг/кг) поставляется пустым — его вносит клиника. */
-export interface Drug { name: string; concentration: string; concUnit: string; defaultRoute: string; doseMin?: string; doseMax?: string; note: string }
+/** Единицы диапазона CRI. Болюс / прерывистое введение — всегда мг/кг. */
+export const CRI_UNITS = ['мкг/кг/мин', 'мг/кг/ч', 'мл/кг/ч'] as const;
+export type CriUnit = typeof CRI_UNITS[number];
+export function isCriUnit(s: string): s is CriUnit { return (CRI_UNITS as readonly string[]).includes(s); }
+/** Диапазоны доз поставляются пустыми — их вносит клиника. doseMin/doseMax — болюс/прерывисто, мг/кг; cri* — CRI. */
+export interface Drug {
+  name: string; concentration: string; concUnit: string; defaultRoute: string;
+  doseMin?: string; doseMax?: string;
+  criMin?: string; criMax?: string; criUnit?: string; criSource?: string;
+  note: string;
+}
+/** Подсказка диапазона: при CRI — поля cri*, иначе болюс (мг/кг). Только подсказка, ничего не блокирует. */
+export function drugDoseHint(d: Drug, mode: 'bolus' | 'cri'): string | null {
+  if (mode === 'cri') {
+    if (!d.criMin && !d.criMax) return null;
+    const u = (d.criUnit || '').trim();
+    return `Диапазон CRI по справочнику: ${d.criMin || '—'}–${d.criMax || '—'}${u ? ' ' + u : ''}`;
+  }
+  if (!d.doseMin && !d.doseMax) return null;
+  return `Диапазон по справочнику: ${d.doseMin || '—'}–${d.doseMax || '—'} мг/кг`;
+}
 export interface ParsedRef { norms?: Partial<Record<NormGroup, NormsData[NormGroup]>>; drugs?: Drug[]; routes?: string[]; frequencies?: Freq[]; staff?: Staff[]; mucosa?: Mucosa[]; stool?: string[]; vomit?: string[]; mental?: string[] }
 export interface ParseResult { ok: boolean; errors: string[]; warnings: string[]; data?: ParsedRef }
 
@@ -47,10 +66,20 @@ export function parseReference(text: string): ParseResult {
         const name = str(d.name), key = name.toLowerCase();
         if (seen.has(key)) { errors.push(`Препарат «${name}» повторяется`); return; }
         seen.add(key);
-        const dmin = str(d.doseMin).replace(',', '.'), dmax = str(d.doseMax).replace(',', '.');
+        const num = (v: unknown) => str(v).replace(',', '.');
+        const dmin = num(d.doseMin), dmax = num(d.doseMax), cmin = num(d.criMin), cmax = num(d.criMax);
+        const criUnit = str(d.criUnit), criSource = str(d.criSource);
         if ((dmin && !isFinite(Number(dmin))) || (dmax && !isFinite(Number(dmax)))) { errors.push(`Препарат «${name}»: диапазон доз — числа`); return; }
         if (dmin && dmax && Number(dmin) > Number(dmax)) { errors.push(`Препарат «${name}»: нижняя граница дозы больше верхней`); return; }
-        data.drugs!.push({ name, concentration: str(d.concentration), concUnit: str(d.concUnit), defaultRoute: str(d.defaultRoute), doseMin: dmin, doseMax: dmax, note: str(d.note) });
+        if ((cmin && !isFinite(Number(cmin))) || (cmax && !isFinite(Number(cmax)))) { errors.push(`Препарат «${name}»: диапазон CRI — числа`); return; }
+        if (cmin && cmax && Number(cmin) > Number(cmax)) { errors.push(`Препарат «${name}»: нижняя граница CRI больше верхней`); return; }
+        if (criUnit && !isCriUnit(criUnit)) { errors.push(`Препарат «${name}»: единица CRI — мкг/кг/мин, мг/кг/ч или мл/кг/ч`); return; }
+        const rec: Drug = { name, concentration: str(d.concentration), concUnit: str(d.concUnit), defaultRoute: str(d.defaultRoute), doseMin: dmin, doseMax: dmax, note: str(d.note) };
+        if (cmin) rec.criMin = cmin;
+        if (cmax) rec.criMax = cmax;
+        if (criUnit) rec.criUnit = criUnit;
+        if (criSource) rec.criSource = criSource;
+        data.drugs!.push(rec);
       });
     }
   }
@@ -126,12 +155,17 @@ export function mergeNorms(cur: NormsData, imp: ParsedRef['norms']): NormsData {
   return out;
 }
 export interface ListDiff { added: string[]; removed: string[]; changed: string[] }
+/** Пустые и отсутствующие поля доз считаем одинаковыми, чтобы старые файлы без cri* не считались изменёнными. */
+export function sameDrug(a: Drug, b: Drug): boolean {
+  const v = (d: Drug) => [d.concentration, d.concUnit, d.defaultRoute, d.doseMin || '', d.doseMax || '', d.criMin || '', d.criMax || '', d.criUnit || '', d.criSource || '', d.note || ''].join('\0');
+  return a.name.toLowerCase() === b.name.toLowerCase() && v(a) === v(b);
+}
 export function diffDrugs(a: Drug[], b: Drug[]): ListDiff {
   const ka = new Map(a.map(d => [d.name.toLowerCase(), d])), kb = new Map(b.map(d => [d.name.toLowerCase(), d]));
   return {
     added: b.filter(d => !ka.has(d.name.toLowerCase())).map(d => d.name),
     removed: a.filter(d => !kb.has(d.name.toLowerCase())).map(d => d.name),
-    changed: b.filter(d => { const o = ka.get(d.name.toLowerCase()); return o && JSON.stringify(o) !== JSON.stringify(d); }).map(d => d.name),
+    changed: b.filter(d => { const o = ka.get(d.name.toLowerCase()); return o && !sameDrug(o, d); }).map(d => d.name),
   };
 }
 export function diffRoutes(a: string[], b: string[]): ListDiff {

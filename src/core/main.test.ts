@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { crtShort, DEFAULT_MUCOSA, doseWithUnit, fitSize, formatMucosa, infusionMlPerHour, initialRoute, isPmNo, isPmYes, mucosaColor, parseMucosa, PM_NO, PM_YES, rxLine, rxParts, showPm, visibleRoutes } from './lists';
 import { hourLabel, HOURS, isThirdHour } from './day';
 import { MON_ROWS } from './rows';
-import { emptyTemplate, exportReference, parseReference, previewImport } from './reference';
+import { drugDoseHint, emptyTemplate, exportReference, parseReference, previewImport } from './reference';
 import { addPhoto, applyReference, createPatientDay, currentReference, db, livePhotos, refList, voidPhoto } from '../db/db';
 
 const file = (x: object) => JSON.stringify({ format: 'icu-reference', formatVersion: 1, ...x });
@@ -133,5 +133,55 @@ describe('справочники в файле: сотрудники, слизи
     const round = parseReference(exportReference(after, after.normsVersion, '2026-11-26T10:00:00Z'));
     expect(round.ok).toBe(true); expect(previewImport(after, round.data!).total).toBe(0);
     expect((await db.refSets.where('kind').equals('stool').toArray()).length).toBe(1); // старые версии не затираются
+  });
+});
+
+describe('диапазон CRI в справочнике препаратов', () => {
+  it('старый файл без cri* читается, поля пустые', () => {
+    const r = parseReference(file({ drugs: [{ name: 'А', doseMin: '0,5', doseMax: '2' }] }));
+    expect(r.ok).toBe(true);
+    expect(r.data!.drugs![0]).toMatchObject({ name: 'А', doseMin: '0.5', doseMax: '2' });
+    expect(r.data!.drugs![0].criMin).toBeUndefined();
+    expect(r.data!.drugs![0].criMax).toBeUndefined();
+    expect(r.data!.drugs![0].criUnit).toBeUndefined();
+    expect(r.data!.drugs![0].criSource).toBeUndefined();
+  });
+  it('разбор criMin/criMax/criUnit/criSource, запятая в числе, ошибки', () => {
+    const ok = parseReference(file({ drugs: [{ name: 'Б', criMin: '0,5', criMax: '2', criUnit: 'мкг/кг/мин', criSource: 'источник-пример' }] }));
+    expect(ok.ok).toBe(true);
+    expect(ok.data!.drugs![0]).toMatchObject({ criMin: '0.5', criMax: '2', criUnit: 'мкг/кг/мин', criSource: 'источник-пример' });
+    const bad = (x: object) => parseReference(file(x)).ok;
+    expect(bad({ drugs: [{ name: 'А', criMin: '5', criMax: '1', criUnit: 'мкг/кг/мин' }] })).toBe(false);
+    expect(bad({ drugs: [{ name: 'А', criMin: 'много' }] })).toBe(false);
+    expect(bad({ drugs: [{ name: 'А', criUnit: 'мг/кг' }] })).toBe(false);
+    expect(bad({ drugs: [{ name: 'А', criUnit: 'мл/ч' }] })).toBe(false);
+  });
+  it('предпросмотр считает изменение только cri-полей; экспорт их сохраняет; файл без cri* не считается изменённым', async () => {
+    const base = parseReference(file({ drugs: [{ name: 'А', doseMin: '1', doseMax: '2' }] }));
+    expect(base.ok).toBe(true);
+    await applyReference(base.data!, 'АК');
+    const cur = await currentReference();
+    const same = parseReference(file({ drugs: [{ name: 'А', doseMin: '1', doseMax: '2' }] }));
+    expect(previewImport(cur, same.data!).total).toBe(0);
+    const upd = parseReference(file({ drugs: [{ name: 'А', doseMin: '1', doseMax: '2', criMin: '3', criMax: '4', criUnit: 'мг/кг/ч', criSource: 'X' }] }));
+    const pv = previewImport(cur, upd.data!);
+    expect(pv.drugs!.changed).toEqual(['А']);
+    expect(pv.drugs!.added).toEqual([]);
+    expect(pv.total).toBe(1);
+    const res = await applyReference(upd.data!, 'АК');
+    expect(res.changes).toBeGreaterThan(0);
+    const after = await currentReference();
+    expect(after.drugs[0]).toMatchObject({ doseMin: '1', doseMax: '2', criMin: '3', criMax: '4', criUnit: 'мг/кг/ч', criSource: 'X' });
+    const round = parseReference(exportReference(after, after.normsVersion, '2026-11-26T10:00:00Z'));
+    expect(round.ok).toBe(true);
+    expect(round.data!.drugs![0]).toMatchObject({ criMin: '3', criMax: '4', criUnit: 'мг/кг/ч', criSource: 'X' });
+    expect(previewImport(after, round.data!).total).toBe(0);
+  });
+  it('подсказка: при CRI — диапазон CRI, иначе болюс; пустой диапазон не показывается', () => {
+    const d = { name: 'А', concentration: '', concUnit: '', defaultRoute: '', doseMin: '1', doseMax: '2', criMin: '3', criMax: '4', criUnit: 'мкг/кг/мин', note: '' };
+    expect(drugDoseHint(d, 'bolus')).toBe('Диапазон по справочнику: 1–2 мг/кг');
+    expect(drugDoseHint(d, 'cri')).toBe('Диапазон CRI по справочнику: 3–4 мкг/кг/мин');
+    expect(drugDoseHint({ ...d, doseMin: '', doseMax: '' }, 'bolus')).toBeNull();
+    expect(drugDoseHint({ ...d, criMin: '', criMax: '', criUnit: '' }, 'cri')).toBeNull();
   });
 });

@@ -1,14 +1,14 @@
 import { useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { applyReference, currentReference } from '../db/db';
-import { parseReference, REF_FORMAT, type Drug } from '../core/reference';
+import { CRI_UNITS, parseReference, REF_FORMAT, type Drug } from '../core/reference';
 import { FREQ_KIND_LABEL, type Freq, type FreqKind } from '../core/freq';
 import type { Mucosa, Staff } from '../core/lists';
 import { Field, InitialsPicker, Sheet, useInitials } from './common';
 
 type Key = 'drugs' | 'routes' | 'frequencies' | 'staff' | 'mucosa' | 'stool' | 'vomit' | 'mental';
 const TABS: { k: Key; l: string; hint: string }[] = [
-  { k: 'drugs', l: 'Препараты', hint: 'Название, концентрация и путь по умолчанию подставляются в назначение. Диапазон доз — по желанию, вносит клиника.' },
+  { k: 'drugs', l: 'Препараты', hint: 'Название, концентрация и путь по умолчанию подставляются в назначение. Диапазон болюса (мг/кг) и диапазон CRI — по желанию, вносит клиника.' },
   { k: 'routes', l: 'Пути введения', hint: 'Эти пути появятся кнопками в назначении.' },
   { k: 'frequencies', l: 'Кратности', hint: 'Кнопки кратности в назначении: число введений в сутки, интервал и необязательные фиксированные часы. BID по умолчанию — ровно каждые 12 часов.' },
   { k: 'staff', l: 'Сотрудники', hint: 'ФИО, инициалы и роль. Инициалы выбираются кнопками при отметке.' },
@@ -17,7 +17,7 @@ const TABS: { k: Key; l: string; hint: string }[] = [
   { k: 'vomit', l: 'Рвота', hint: 'Дополнительные варианты для строки «Рвота». Пока пусто — кнопки «было» / «не было».' },
   { k: 'mental', l: 'Сознание / боль', hint: 'Варианты для кнопок строки «Сознание / боль». Пока пусто — только текст.' },
 ];
-const emptyDrug: Drug = { name: '', concentration: '', concUnit: 'мг/мл', defaultRoute: '', doseMin: '', doseMax: '', note: '' };
+const emptyDrug: Drug = { name: '', concentration: '', concUnit: 'мг/мл', defaultRoute: '', doseMin: '', doseMax: '', criMin: '', criMax: '', criUnit: '', criSource: '', note: '' };
 
 function Del({ onClick }: { onClick: () => void }) { return <button className="btn danger rowdel" aria-label="Убрать строку" onClick={onClick}>Убрать</button>; }
 
@@ -44,8 +44,15 @@ function Editor({ k, saved, onDone }: { k: Key; saved: unknown[]; onDone: (msg: 
             <Field label="Концентрация" value={d.concentration} inputMode="decimal" onChange={v => upd(i, { concentration: v })} />
             <div className="field"><label>Единица</label><select value={d.concUnit} onChange={e => upd(i, { concUnit: e.target.value })}><option>мг/мл</option><option>%</option><option>мкг/мл</option><option>ЕД/мл</option></select></div>
             <Field label="Путь по умолчанию" value={d.defaultRoute} onChange={v => upd(i, { defaultRoute: v })} wide />
-            <Field label="Доза от, мг/кг" value={d.doseMin ?? ''} inputMode="decimal" onChange={v => upd(i, { doseMin: v })} />
-            <Field label="Доза до, мг/кг" value={d.doseMax ?? ''} inputMode="decimal" onChange={v => upd(i, { doseMax: v })} />
+            <Field label="Болюс / прерывисто, от, мг/кг" value={d.doseMin ?? ''} inputMode="decimal" onChange={v => upd(i, { doseMin: v })} />
+            <Field label="Болюс / прерывисто, до, мг/кг" value={d.doseMax ?? ''} inputMode="decimal" onChange={v => upd(i, { doseMax: v })} />
+            <Field label="CRI от" value={d.criMin ?? ''} inputMode="decimal" onChange={v => upd(i, { criMin: v })} />
+            <Field label="CRI до" value={d.criMax ?? ''} inputMode="decimal" onChange={v => upd(i, { criMax: v })} />
+            <div className="field"><label>Единица CRI</label><select value={d.criUnit ?? ''} onChange={e => upd(i, { criUnit: e.target.value })}>
+              <option value="">не задана</option>
+              {CRI_UNITS.map(u => <option key={u} value={u}>{u}</option>)}
+            </select></div>
+            <Field label="Источник CRI" value={d.criSource ?? ''} onChange={v => upd(i, { criSource: v })} wide />
             <Field label="Заметка" value={d.note ?? ''} onChange={v => upd(i, { note: v })} wide />
           </div>; })()}
           {k === 'staff' && (() => { const d = x as Staff; return <div className="fields">

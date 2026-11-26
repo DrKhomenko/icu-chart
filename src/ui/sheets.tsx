@@ -12,6 +12,7 @@ import { calcMap, makeBp } from '../core/vitals';
 import { parseWeight, validateMark } from '../core/validate';
 import { monSlots, nextRxInHour, stateOf, type Task } from '../core/compute';
 import { STATE_LABEL } from '../core/state';
+import { drugDoseHint } from '../core/reference';
 import { Field, InitialsPicker, Sheet, StaffPick, Toast, useInitials, useRefList } from './common';
 import { Dot, RxLine } from './DayScreen';
 
@@ -156,7 +157,7 @@ export function RxSheet({ day, rx, onClose }: { day: PatientDay; rx?: Prescripti
         <Field label="Концентрация" value={f.concentration} inputMode="decimal" onChange={s('concentration')} />
         <div className="field"><label>Единица</label><select value={f.concUnit} onChange={e => s('concUnit')(e.target.value)}><option>мг/мл</option><option>%</option><option>мкг/мл</option><option>ЕД/мл</option></select></div>
         <Field label="Доза, мг/кг" value={f.doseMgKg} inputMode="decimal" onChange={s('doseMgKg')} />
-        {(() => { const d = drugs.find(x => x.name.toLowerCase() === f.drug.trim().toLowerCase()); return d && (d.doseMin || d.doseMax) ? <div className="info w" style={{ alignSelf: 'center' }}>Диапазон по справочнику: {d.doseMin || '—'}–{d.doseMax || '—'} мг/кг</div> : null; })()}
+        {(() => { const d = drugs.find(x => x.name.toLowerCase() === f.drug.trim().toLowerCase()); const hint = d ? drugDoseHint(d, kind === 'cri' ? 'cri' : 'bolus') : null; return hint ? <div className="info w" style={{ alignSelf: 'center' }}>{hint}</div> : null; })()}
         {routes.length > 0
           ? <div className="w"><div className="muted small" style={{ margin: '4px 2px 6px' }}>Путь введения</div><div className="seg">{visibleRoutes(routes, f.route, moreRoutes).shown.map(r => <button key={r} className={f.route === r ? 'on' : ''} onClick={() => { routeTouched.current = true; s('route')(f.route === r ? '' : r); }}>{r}</button>)}
             {visibleRoutes(routes, f.route, moreRoutes).hasMore && !moreRoutes && <button onClick={() => setMoreRoutes(true)}>ещё…</button>}</div></div>
@@ -364,8 +365,14 @@ const BLOCKS = {
 export function BlockSheet({ day, block, weightKg, onClose }: { day: PatientDay; block: 'infusion' | 'diet'; weightKg: number | null; onClose: () => void }) {
   const [me] = useInitials(); const cfg = BLOCKS[block];
   const [f, setF] = useState<Record<string, string>>({ ...day[block] });
+  const drugs = useRefList('drugs');
+  const rxs = useLiveQuery(() => db.prescriptions.where('patientDayId').equals(day.id).toArray(), [day.id]) ?? [];
   const save = async () => { await updateWithLog(db.days, cfg.title.toLowerCase(), day.id, day, { [block]: f } as Partial<PatientDay>, me); onClose(); };
   const ml = block === 'infusion' ? infusionMlPerHour(f.rate ?? '', f.rateUnit ?? '', weightKg) : null;
+  const criHints = block === 'infusion' ? [...new Set(rxs.filter(r => !r.cancelledAt && (r.freqKind === 'cri' || r.frequency.toLowerCase() === 'cri')).map(r => {
+    const d = drugs.find(x => x.name.toLowerCase() === r.drug.trim().toLowerCase());
+    return d ? drugDoseHint(d, 'cri') : null;
+  }).filter((x): x is string => !!x))] : [];
   return (
     <Sheet title={cfg.title} onClose={onClose}>
       <NeedInitials />
@@ -375,6 +382,7 @@ export function BlockSheet({ day, block, weightKg, onClose }: { day: PatientDay;
           <Field label="Скорость (число)" value={f.rate ?? ''} inputMode="decimal" className="big" onChange={v => setF({ ...f, rate: v.replace(/[^\d.,]/g, '') })} />
           <div className="field"><label>Единица скорости</label><div className="seg" style={{ marginTop: 4 }}>{INFUSION_UNITS.map(u => <button key={u} className={f.rateUnit === u ? 'on' : ''} onClick={() => setF({ ...f, rateUnit: f.rateUnit === u ? '' : u })}>{u}</button>)}</div></div>
           {ml != null && <div className="info w">≈ {String(ml).replace('.', ',')} мл/ч при весе дня {String(weightKg).replace('.', ',')} кг</div>}
+          {criHints.map(h => <div key={h} className="info w">{h}</div>)}
           <Field label="Добавки" value={f.additives ?? ''} onChange={v => setF({ ...f, additives: v })} wide />
         </>}
         {block === 'diet' && cfg.fields.map(([k, l], i) => <Field key={k} label={l} value={f[k] ?? ''} onChange={v => setF({ ...f, [k]: v })} wide={i === 0} />)}
