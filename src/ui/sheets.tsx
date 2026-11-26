@@ -1,4 +1,8 @@
 import { useMemo, useState } from 'react';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { latestNorms, latestRef } from '../db/db';
+import { DEFAULT_FREQS, FREQ_KIND_LABEL, freqByLabel, freqSlots, type Freq } from '../core/freq';
+import { flagsFor, groupLabel, groupOf, NORM_GROUPS, defaultGroup, type NormGroup } from '../core/norms';
 import { addEvent, db, nowIso, updateWithLog, uuid, deviceId, type MarkEvent, type Patient, type PatientDay, type Prescription } from '../db/db';
 import { HOURS, hhmm, hourLabel, SLOTS, slotStart, slotsEvery, slotIndexOf } from '../core/day';
 import { MON_ROWS, MON_ROW_BY_ID, SPECIES, STATUSES } from '../core/rows';
@@ -29,10 +33,10 @@ export function timeNearSlot(dayKey: string, slot: number, hm: string): Date {
 export function HeaderSheet({ day, patient, onClose }: { day: PatientDay; patient?: Patient; onClose: () => void }) {
   const [me] = useInitials();
   const [f, setF] = useState({ date: day.date, hospitalDay: day.hospitalDay, doctor: day.doctor, problems: day.problems, status: day.status, attention: day.attention,
-    cType: day.catheter.type, cSize: day.catheter.size, cPlaced: day.catheter.placedOn, code: patient?.code ?? '', name: patient?.name ?? '', species: patient?.species ?? '' });
+    normGroup: day.normGroup ?? '', cType: day.catheter.type, cSize: day.catheter.size, cPlaced: day.catheter.placedOn, code: patient?.code ?? '', name: patient?.name ?? '', species: patient?.species ?? '' });
   const s = (k: keyof typeof f) => (v: string) => setF({ ...f, [k]: v });
   const save = async () => {
-    await updateWithLog(db.days, 'сутки', day.id, day, { date: f.date, hospitalDay: f.hospitalDay, doctor: f.doctor, problems: f.problems, status: f.status, attention: f.attention,
+    await updateWithLog(db.days, 'сутки', day.id, day, { date: f.date, hospitalDay: f.hospitalDay, doctor: f.doctor, problems: f.problems, status: f.status, attention: f.attention, normGroup: f.normGroup as NormGroup | '',
       catheter: { type: f.cType, size: f.cSize, placedOn: f.cPlaced } }, me);
     if (patient) await updateWithLog(db.patients, 'пациент', day.id, patient, { code: f.code, name: f.name, species: f.species }, me);
     onClose();
@@ -48,6 +52,9 @@ export function HeaderSheet({ day, patient, onClose }: { day: PatientDay; patien
         <Field label="День стационара" value={f.hospitalDay} inputMode="numeric" onChange={s('hospitalDay')} />
         <Field label="Ответственный врач" value={f.doctor} onChange={s('doctor')} wide />
         <div className="w"><div className="muted small" style={{ margin: '4px 2px 6px' }}>Статус</div><div className="seg">{STATUSES.map(x => <button key={x} className={f.status === x ? 'on' : ''} onClick={() => s('status')(f.status === x ? '' : x)}>{x}</button>)}</div></div>
+        <div className="w"><div className="muted small" style={{ margin: '4px 2px 6px' }}>Группа норм</div><div className="seg">
+          <button className={f.normGroup === '' ? 'on' : ''} onClick={() => s('normGroup')('')}>По виду{defaultGroup(f.species) ? ` (${groupLabel(defaultGroup(f.species)).toLowerCase()})` : ''}</button>
+          {NORM_GROUPS.map(x => <button key={x.id} className={f.normGroup === x.id ? 'on' : ''} onClick={() => s('normGroup')(x.id)}>{x.label}</button>)}</div></div>
         <Field label="Проблемы" value={f.problems} onChange={s('problems')} wide />
         <Field label="Внимание" value={f.attention} onChange={s('attention')} wide />
         <Field label="Катетер: тип" value={f.cType} onChange={s('cType')} />
@@ -105,15 +112,23 @@ export function FreqSheet({ day, rowId, onClose }: { day: PatientDay; rowId: str
 
 export function RxSheet({ day, rx, onClose }: { day: PatientDay; rx?: Prescription; onClose: () => void }) {
   const [me] = useInitials();
+  const routes = useLiveQuery(() => latestRef('routes'), []) ?? [];
+  const drugs = useLiveQuery(() => latestRef('drugs'), []) ?? [];
+  const freqs: readonly Freq[] = useLiveQuery(() => latestRef('freqs'), []) ?? DEFAULT_FREQS;
   const [f, setF] = useState({ drug: rx?.drug ?? '', concentration: rx?.concentration ?? '', concUnit: rx?.concUnit ?? 'мг/мл', doseMgKg: rx?.doseMgKg ?? '', route: rx?.route ?? '',
     frequency: rx?.frequency ?? '', windowMin: rx?.windowMin ? String(rx.windowMin) : '', prescribedBy: rx?.prescribedBy ?? '' });
   const [slots, setSlots] = useState<number[]>(rx?.slots ?? []);
-  const [every, setEvery] = useState(''); const [confirmCancel, setConfirmCancel] = useState(false);
+  const [firstHour, setFirstHour] = useState<number | null>(rx?.slots.length ? HOURS[rx.slots[0]] : null);
+  const [kind, setKind] = useState(rx?.freqKind ?? 'timed');
+  const [confirmCancel, setConfirmCancel] = useState(false);
   const s = (k: keyof typeof f) => (v: string) => setF({ ...f, [k]: v });
-  const ok = f.drug.trim() && f.prescribedBy.trim() && slots.length > 0 && me;
+  const noSlots = kind === 'prn' || kind === 'cri';
+  const ok = f.drug.trim() && f.prescribedBy.trim() && (slots.length > 0 || noSlots) && me;
+  const pickFreq = (fr: Freq, hour: number | null) => { setKind(fr.kind); setF(x => ({ ...x, frequency: fr.label })); setSlots(freqSlots(fr, hour)); };
+  const curFreq = freqByLabel(freqs, f.frequency);
   const toggle = (i: number) => setSlots(slots.includes(i) ? slots.filter(x => x !== i) : [...slots, i].sort((a, b) => a - b));
   const save = async () => {
-    const data = { ...f, drug: f.drug.trim(), windowMin: Number(f.windowMin) || null, slots };
+    const data = { ...f, drug: f.drug.trim(), windowMin: Number(f.windowMin) || null, freqKind: kind, slots };
     if (rx) await updateWithLog(db.prescriptions, 'назначение', day.id, rx, data, me);
     else {
       const rec: Prescription = { id: uuid(), patientDayId: day.id, ...data, createdAt: nowIso(), deviceId: deviceId(), cancelledAt: null, cancelledBy: null };
@@ -128,21 +143,31 @@ export function RxSheet({ day, rx, onClose }: { day: PatientDay; rx?: Prescripti
       {rx?.cancelledAt && <div className="info" style={{ marginBottom: 12 }}>Отменено {new Date(rx.cancelledAt).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} · {rx.cancelledBy}</div>}
       <NeedInitials />
       <div className="fields">
-        <Field label="Препарат" value={f.drug} onChange={s('drug')} wide autoFocus={!rx} />
+        <div className="field w"><label>Препарат{drugs.length ? ' (можно выбрать из справочника)' : ''}</label>
+          <input list="drug-ref" value={f.drug} autoFocus={!rx} onChange={e => {
+            const v = e.target.value, d = drugs.find(x => x.name.toLowerCase() === v.trim().toLowerCase());
+            setF(d ? { ...f, drug: d.name, concentration: f.concentration || d.concentration, concUnit: d.concUnit || f.concUnit, route: f.route || d.defaultRoute } : { ...f, drug: v });
+          }} />
+          <datalist id="drug-ref">{drugs.map(d => <option key={d.name} value={d.name} />)}</datalist></div>
         <Field label="Концентрация" value={f.concentration} inputMode="decimal" onChange={s('concentration')} />
         <div className="field"><label>Единица</label><select value={f.concUnit} onChange={e => s('concUnit')(e.target.value)}><option>мг/мл</option><option>%</option><option>мкг/мл</option><option>ЕД/мл</option></select></div>
         <Field label="Доза, мг/кг" value={f.doseMgKg} inputMode="decimal" onChange={s('doseMgKg')} />
-        <Field label="Путь" value={f.route} onChange={s('route')} placeholder="в/в, п/к, PO…" />
-        <Field label="Кратность (как на листе)" value={f.frequency} onChange={s('frequency')} placeholder="напр. S/D" />
+        {routes.length > 0
+          ? <div className="w"><div className="muted small" style={{ margin: '4px 2px 6px' }}>Путь введения</div><div className="seg">{routes.map(r => <button key={r} className={f.route === r ? 'on' : ''} onClick={() => s('route')(f.route === r ? '' : r)}>{r}</button>)}</div></div>
+          : <Field label="Путь" value={f.route} onChange={s('route')} placeholder="список путей — Настройки → Справочники" />}
         <Field label="Окно, ± мин" value={f.windowMin} inputMode="numeric" onChange={x => s('windowMin')(x.replace(/\D/g, ''))} placeholder="из настроек" />
         <Field label="Кто назначил" value={f.prescribedBy} onChange={s('prescribedBy')} wide />
       </div>
-      <div className="muted small" style={{ margin: '14px 2px 6px' }}>Часы выполнения (кружки в сетке)</div>
-      <div className="seg">{Array.from({ length: SLOTS }, (_, i) => <button key={i} className={slots.includes(i) ? 'on' : ''} onClick={() => toggle(i)}>{hourLabel(i)}</button>)}</div>
-      <div style={{ display: 'flex', gap: 8, marginTop: 10, alignItems: 'center' }}>
-        <Field label="Каждые, ч (от первого выбранного)" value={every} inputMode="numeric" onChange={x => setEvery(x.replace(/\D/g, ''))} />
-        <button className="btn sec" disabled={!Number(every) || !slots.length} onClick={() => setSlots(slotsEvery(Number(every), HOURS[slots[0]]))}>Заполнить</button>
-      </div>
+      <div className="muted small" style={{ margin: '14px 2px 6px' }}>Кратность</div>
+      <div className="seg">{freqs.map(fr => <button key={fr.label} className={f.frequency === fr.label ? 'on' : ''} onClick={() => pickFreq(fr, firstHour)}>{fr.label}</button>)}</div>
+      {curFreq && <div className="muted small" style={{ marginTop: 6 }}>{FREQ_KIND_LABEL[curFreq.kind]}{curFreq.fixedHours.length ? ` · часы клиники: ${curFreq.fixedHours.join(', ')}` : ''}</div>}
+      {!noSlots && <>
+        <div className="muted small" style={{ margin: '12px 2px 6px' }}>{curFreq?.fixedHours.length ? 'Часы выполнения (часы клиники, можно поправить касанием)' : 'Первый час, остальные расставятся сами'}</div>
+        {!curFreq?.fixedHours.length && <div className="seg">{HOURS.map(h => <button key={h} className={firstHour === h ? 'on' : ''} onClick={() => { setFirstHour(h); if (curFreq) setSlots(freqSlots(curFreq, h)); else setSlots([HOURS.indexOf(h)]); }}>{h === 0 ? 0 : h}</button>)}</div>}
+        <div className="muted small" style={{ margin: '12px 2px 6px' }}>Часы в сетке (касанием можно добавить или убрать)</div>
+        <div className="seg">{Array.from({ length: SLOTS }, (_, i) => <button key={i} className={slots.includes(i) ? 'on' : ''} onClick={() => toggle(i)}>{hourLabel(i)}</button>)}</div>
+      </>}
+      {noSlots && <div className="info" style={{ marginTop: 10 }}>{kind === 'prn' ? 'По требованию: кружков нет, каждое введение отмечается в сетке с временем.' : 'Постоянная инфузия: кружков нет, строка показывает полосу «CRI — см. инфузию».'}</div>}
       <div className="muted small" style={{ marginTop: 8 }}>Пересчёт мг/кг → мл по весу дня появится на этапе 3.</div>
       <MeLine />
       <div className="actions">
@@ -156,8 +181,9 @@ export function RxSheet({ day, rx, onClose }: { day: PatientDay; rx?: Prescripti
 }
 
 type Draft = Record<string, MonValue | undefined>;
-export function QuickEntry({ day, slot, events, onClose, onSlot }: { day: PatientDay; slot: number; events: MarkEvent[]; onClose: () => void; onSlot: (s: number) => void }) {
+export function QuickEntry({ day, slot, events, species, onClose, onSlot }: { species?: string; day: PatientDay; slot: number; events: MarkEvent[]; onClose: () => void; onSlot: (s: number) => void }) {
   const [me] = useInitials();
+  const norms = useLiveQuery(() => latestNorms(), []);
   const mon = useMemo(() => events.filter(e => e.kind === 'mon'), [events]);
   const prev = useMemo(() => previousValues(mon, slot), [mon, slot]);
   const current = useMemo(() => { const c: Record<string, MarkEvent> = {}; for (const e of mon) if (e.slot === slot && (!c[e.rowId] || e.createdAt > c[e.rowId].createdAt)) c[e.rowId] = e; return c; }, [mon, slot]);
@@ -174,7 +200,10 @@ export function QuickEntry({ day, slot, events, onClose, onSlot }: { day: Patien
     for (const r of results) {
       const c = current[r.rowId];
       if (c && JSON.stringify(c.value) === JSON.stringify(r.value) && !!c.carried === r.carried) continue;
-      await addEvent({ patientDayId: day.id, kind: 'mon', rowId: r.rowId, slot, time: at.toISOString(), value: r.value, status: 'done', carried: r.carried, authorInitials: me });
+      const group = groupOf(day, species);
+      const flags = norms && group ? flagsFor(r.rowId, r.value, norms.data, group) : {};
+      await addEvent({ patientDayId: day.id, kind: 'mon', rowId: r.rowId, slot, time: at.toISOString(), value: r.value, status: 'done', carried: r.carried, authorInitials: me,
+        ...(norms && group ? { normsVersionId: norms.id, flags } : {}) });
     }
     if (next && slot < SLOTS - 1) onSlot(slot + 1); else onClose();
   };

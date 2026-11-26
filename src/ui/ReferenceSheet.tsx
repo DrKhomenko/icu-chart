@@ -1,0 +1,57 @@
+import { useRef, useState } from 'react';
+import { applyReference, currentReference } from '../db/db';
+import { emptyTemplate, exportReference, parseReference, previewImport, type ListDiff, type ParsedRef, type Preview } from '../core/reference';
+import { ymd } from '../core/day';
+import { InitialsPicker, Sheet, useInitials } from './common';
+
+function download(name: string, text: string) {
+  const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+  const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+const list = (l: ListDiff | null, what: string) => l && (l.added.length + l.removed.length + l.changed.length > 0) ? <div>{what}: {l.added.length ? `добавится ${l.added.length}` : ''}{l.changed.length ? ` · изменится ${l.changed.length}` : ''}{l.removed.length ? ` · удалится ${l.removed.length}` : ''}</div> : null;
+
+export function ReferenceSheet({ onClose }: { onClose: () => void }) {
+  const [me] = useInitials();
+  const file = useRef<HTMLInputElement>(null);
+  const [state, setState] = useState<{ name: string; errors: string[]; warnings: string[]; data?: ParsedRef; preview?: Preview } | null>(null);
+  const [done, setDone] = useState('');
+  const exp = async () => { const c = await currentReference(); download(`icu-reference-${ymd(new Date())}.json`, exportReference(c, c.normsVersion, new Date().toISOString())); };
+  const pick = async (f: File | undefined) => {
+    if (!f) return; setDone('');
+    const r = parseReference(await f.text());
+    setState({ name: f.name, errors: r.errors, warnings: r.warnings, data: r.data, preview: r.ok && r.data ? previewImport(await currentReference(), r.data) : undefined });
+  };
+  const run = async () => {
+    if (!state?.data || !me) return;
+    const r = await applyReference(state.data, me);
+    setDone(`Импортировано: ${r.changes} изм.${r.normsVersion ? `, нормы — версия ${r.normsVersion}` : ''}`); setState(null);
+  };
+  const p = state?.preview;
+  return (
+    <Sheet title="Справочники: файл" onClose={onClose}>
+      <div className="muted small" style={{ marginBottom: 10 }}>Нормы, препараты и пути введения одним JSON-файлом. Формат описан в REFERENCE-FORMAT.md. Данные остаются на этом устройстве.</div>
+      {!me && <div style={{ marginBottom: 12 }}><div className="err" style={{ marginBottom: 8 }}>Для импорта выберите, кто вносит</div><InitialsPicker compact /></div>}
+      <div className="actions" style={{ marginTop: 0 }}>
+        <button className="btn sec" onClick={exp}>Экспорт</button>
+        <button className="btn sec" onClick={() => download('icu-reference-template.json', emptyTemplate())}>Пустой шаблон</button>
+        <button className="btn sec" onClick={() => file.current?.click()}>Импорт…</button>
+      </div>
+      <input ref={file} type="file" accept="application/json,.json" style={{ display: 'none' }} onChange={e => { void pick(e.target.files?.[0]); e.target.value = ''; }} />
+      {done && <div className="info" style={{ marginTop: 12 }}>{done}</div>}
+      {state && (
+        <div style={{ marginTop: 14 }}>
+          <div className="h" style={{ margin: '0 0 8px' }}><span>Предпросмотр · {state.name}</span></div>
+          {state.errors.length > 0 && <div className="info" style={{ borderLeft: '4px solid var(--oor)' }}>{state.errors.map((e, i) => <div key={i}>{e}</div>)}<div className="muted small">Исправьте файл и выберите снова.</div></div>}
+          {state.warnings.map((w, i) => <div key={i} className="muted small">{w}</div>)}
+          {p && <div className="info">
+            {p.total === 0 ? 'Изменений нет: файл совпадает с текущими справочниками.' : <>
+              {p.normChanges > 0 && <div>Нормы: изменится полей {p.normChanges} (будет новая версия)</div>}
+              {list(p.drugs, 'Препараты')}{list(p.routes, 'Пути введения')}{list(p.freqs, 'Кратности')}
+              <div className="muted small">Раздел из файла заменяет текущий целиком; группы норм, которых нет в файле, не меняются. Всё попадёт в журнал правок.</div></>}
+          </div>}
+          {p && p.total > 0 && <div className="actions"><button className="btn pri" disabled={!me} onClick={run}>Импортировать</button></div>}
+        </div>
+      )}
+    </Sheet>
+  );
+}

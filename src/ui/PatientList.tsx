@@ -3,7 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { createNextDay, createPatientDay, db, getDefaultWindow, updateWithLog, type PatientDay } from '../db/db';
 import { SEVERITIES, severityLabel, severityOf, type Severity } from '../core/severity';
 import { dayKeyFor, nextDayKey, ruDate } from '../core/day';
-import { overdueCount } from '../core/compute';
+import { overdueSplit, overdueText } from '../core/compute';
 import { SPECIES, STATUSES } from '../core/rows';
 import { Field, InitialsPicker, Sheet, useInitials, useNow } from './common';
 
@@ -20,10 +20,10 @@ export function PatientList({ onOpen, topRight }: { onOpen: (id: string) => void
   const rows = (data?.patients ?? []).map(p => {
     const days = data!.days.filter(d => d.patientId === p.id).sort((a, b) => b.date.localeCompare(a.date));
     const last = days[0];
-    const od = last ? overdueCount(last, data!.rxs.filter(r => r.patientDayId === last.id), data!.events.filter(e => e.patientDayId === last.id), now, win) : 0;
+    const od = last ? overdueSplit(last, data!.rxs.filter(r => r.patientDayId === last.id), data!.events.filter(e => e.patientDayId === last.id), now, win) : { rx: 0, mon: 0 };
     const hasW = last ? data!.events.some(e => e.patientDayId === last.id && e.kind === 'weight' && e.status !== 'void') : false;
     return { p, days, last, od, hasW };
-  }).filter(r => r.last).sort((a, b) => b.od - a.od || a.p.name.localeCompare(b.p.name));
+  }).filter(r => r.last).sort((a, b) => (b.od.rx + b.od.mon) - (a.od.rx + a.od.mon) || a.p.name.localeCompare(b.p.name));
 
   return (
     <>
@@ -38,7 +38,7 @@ export function PatientList({ onOpen, topRight }: { onOpen: (id: string) => void
           {rows.map(({ p, days, last, od, hasW }) => (
             <div key={p.id} className={`card pcard sev-${severityOf(last) || 'none'}`}>
               <button style={{ textAlign: 'left' }} onClick={() => onOpen(last!.id)}>
-                <div className="row1"><b>{p.name || 'Без клички'}</b><span className="muted">{p.species}</span>{od > 0 && <span className="red" style={{ marginLeft: 'auto' }} title="Просрочено">{od}</span>}</div>
+                <div className="row1"><b>{p.name || 'Без клички'}</b><span className="muted">{p.species}</span>{od.rx + od.mon > 0 && <span className="ovd" style={{ marginLeft: 'auto' }}><b>⏱ {od.rx + od.mon} просрочено</b><small>{overdueText(od)}</small></span>}</div>
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 6 }}>
                   {last!.status && <span className="tag st">{last!.status}</span>}
                   {p.code && <span className="tag">{p.code}</span>}

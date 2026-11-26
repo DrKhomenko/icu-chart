@@ -3,13 +3,15 @@ import { PatientList } from './PatientList';
 import { DayScreen } from './DayScreen';
 import { Field, InitialsPicker, Sheet, useInitials } from './common';
 import { getDefaultWindow, setDefaultWindow } from '../db/db';
+import { NormsSheet } from './NormsSheet';
+import { ReferenceSheet } from './ReferenceSheet';
 
 function applyTheme(t: string) { document.documentElement.classList.toggle('dark', t === 'dark'); }
 
 export function App() {
   const [dayId, setDayId] = useState<string | null>(() => sessionStorage.getItem('icu.open'));
   const [me] = useInitials();
-  const [sheet, setSheet] = useState<'' | 'me' | 'settings'>('');
+  const [sheet, setSheet] = useState<'' | 'me' | 'settings' | 'norms' | 'ref'>('');
   const [theme, setTheme] = useState(() => localStorage.getItem('icu.theme') || 'light');
   const [win, setWin] = useState(() => String(getDefaultWindow() ?? ''));
   useEffect(() => { applyTheme(theme); localStorage.setItem('icu.theme', theme); }, [theme]);
@@ -23,12 +25,16 @@ export function App() {
         ? <DayScreen dayId={dayId} onBack={() => setDayId(null)} topRight={<>{meChip}{gear}</>} />
         : <PatientList onOpen={setDayId} topRight={<>{meChip}{gear}</>} />}
       {sheet === 'me' && <Sheet title="Кто отмечает" onClose={() => setSheet('')}><InitialsPicker /></Sheet>}
+      {sheet === 'ref' && <ReferenceSheet onClose={() => setSheet('')} />}
+      {sheet === 'norms' && <NormsSheet onClose={() => setSheet('')} />}
       {sheet === 'settings' && (
         <Sheet title="Настройки" onClose={() => setSheet('')}>
           <div className="qe">
             <Field label="Окно выполнения назначения, ± мин" value={win} inputMode="numeric" placeholder="пусто — весь час клетки"
               onChange={v => { const c = v.replace(/\D/g, ''); setWin(c); setDefaultWindow(c ? Number(c) : null); }} />
             <div className="muted small">Пока окно не задано, кружок «пора» горит весь час клетки, после — «просрочено». Значение выбирает клиника.</div>
+            <button className="btn sec" onClick={() => setSheet('norms')}>Нормы…</button>
+            <button className="btn sec" onClick={() => setSheet('ref')}>Справочники: импорт / экспорт…</button>
             <div className="fl muted small" style={{ marginTop: 8 }}>Тема</div>
             <div className="seg">
               <button className={theme === 'light' ? 'on' : ''} onClick={() => setTheme('light')}>Светлая</button>

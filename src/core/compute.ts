@@ -37,6 +37,12 @@ export function allTasks(day: PatientDay, rxs: Prescription[]): Task[] {
 export function overdueCount(day: PatientDay, rxs: Prescription[], events: MarkEvent[], now: Date, defaultWindow: number | null): number {
   return allTasks(day, rxs).filter(t => stateOf(t, day, rxs, events, now, defaultWindow) === 'overdue').length;
 }
+/** Просрочки по видам: назначения и замеры. */
+export function overdueSplit(day: PatientDay, rxs: Prescription[], events: MarkEvent[], now: Date, defaultWindow: number | null): { rx: number; mon: number } {
+  const out = { rx: 0, mon: 0 };
+  for (const t of allTasks(day, rxs)) if (stateOf(t, day, rxs, events, now, defaultWindow) === 'overdue') out[t.kind]++;
+  return out;
+}
 /** Следующее незакрытое назначение этого пациента в том же часе (проход по часу). */
 export function nextRxInHour(after: Task, day: PatientDay, rxs: Prescription[], events: MarkEvent[], now: Date, defaultWindow: number | null): Task | null {
   const list = rxs.filter(r => rxSlots(r, day.date).includes(after.slot));
@@ -47,4 +53,13 @@ export function nextRxInHour(after: Task, day: PatientDay, rxs: Prescription[], 
     if (st !== 'done' && st !== 'skipped') return t;
   }
   return null;
+}
+
+export function plural(n: number, one: string, few: string, many: string): string {
+  const m10 = n % 10, m100 = n % 100;
+  return m10 === 1 && m100 !== 11 ? one : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? few : many;
+}
+/** «2 назначения · 5 замеров» (нулевые части не показываются). */
+export function overdueText(s: { rx: number; mon: number }): string {
+  return [s.rx && `${s.rx} ${plural(s.rx, 'назначение', 'назначения', 'назначений')}`, s.mon && `${s.mon} ${plural(s.mon, 'замер', 'замера', 'замеров')}`].filter(Boolean).join(' · ');
 }

@@ -1,8 +1,8 @@
 *{box-sizing:border-box;margin:0;padding:0}
 :root{--bg:#f5f5f7;--card:#fff;--field:#f2f2f7;--line:#e5e5ea;--line2:#d1d1d6;--mut:#6e6e73;--txt:#1d1d1f;--night:#ececf1;
---green:#1f9d55;--blue:#0a6cff;--amber:#c98a00;--red:#d92d20;--purple:#6e44c9;--lw:168px;--cw:46px;--rh:54px}
+--oor:#e8730c;--green:#1f9d55;--blue:#0a6cff;--amber:#c98a00;--red:#d92d20;--purple:#6e44c9;--lw:168px;--cw:46px;--rh:54px}
 :root.dark{--bg:#000;--card:#111113;--field:#1c1c1e;--line:#26262a;--line2:#3a3a3c;--mut:#8e8e93;--txt:#f2f2f7;--night:#17171b;
---green:#30d158;--blue:#0a84ff;--amber:#ffb340;--red:#ff453a;--purple:#bf8cff}
+--oor:#ff9a3d;--green:#30d158;--blue:#0a84ff;--amber:#ffb340;--red:#ff453a;--purple:#bf8cff}
 html,body,#root{min-height:100%;background:var(--bg);color:var(--txt);font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text','Inter','Segoe UI',system-ui,sans-serif;font-feature-settings:'tnum' 1;-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 input,textarea,select{font:inherit;color:inherit;background:none;border:0;outline:0;width:100%}
@@ -90,7 +90,7 @@ input,textarea,select{font:inherit;color:inherit;background:none;border:0;outlin
 .seg button{min-height:44px;min-width:52px;padding:0 14px;border-radius:12px;background:var(--field);font-size:17px;font-weight:600}
 .seg button.on{background:var(--blue);color:#fff}
 .seg.status button.on.skip{background:var(--purple)}.seg.status button.on.ok{background:var(--green)}
-.actions{display:flex;gap:10px;margin-top:16px}.actions .btn{flex:1}
+.actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}.actions .btn{flex:1 1 auto}
 .qe{display:flex;flex-direction:column;gap:10px}
 .qrow{display:grid;grid-template-columns:130px 1fr;gap:10px;align-items:center}
 .qrow .ql{font-size:15px;font-weight:600;overflow-wrap:anywhere;hyphens:auto}.qrow .ql small{display:block;font-size:12px;color:var(--mut);font-weight:500}
@@ -116,3 +116,11 @@ input,textarea,select{font:inherit;color:inherit;background:none;border:0;outlin
 .sevpick button{min-height:72px;border-radius:16px;font-size:18px;font-weight:700;border:3px solid transparent;color:var(--txt)}
 .sevpick .sev-red{background:color-mix(in srgb,var(--sev-red) 22%,var(--card))}.sevpick .sev-yellow{background:color-mix(in srgb,var(--sev-yellow) 28%,var(--card))}.sevpick .sev-green{background:color-mix(in srgb,var(--sev-green) 22%,var(--card))}
 .sevpick button.on{border-color:var(--txt)}.sevpick button:disabled{opacity:.4}
+.gc.oor{font-weight:800}.gc.oor .sub{font-weight:700;color:var(--txt)}
+.gc.oor{text-decoration:underline;text-decoration-color:var(--oor);text-decoration-thickness:3px;text-underline-offset:3px}
+.ovd{background:#1e3a8a;color:#fff;border-radius:12px;padding:5px 10px;display:inline-flex;flex-direction:column;align-items:flex-end;gap:1px}.ovd b{font-size:15px}.ovd small{font-size:12px;opacity:.9}
+/* PRN / CRI: строка не выглядит пустой или отменённой */
+.bandlab{position:sticky;left:var(--lw);width:0;min-width:0;z-index:2;overflow:visible;pointer-events:none}
+.bandlab span{position:absolute;top:50%;left:8px;transform:translateY(-50%);white-space:nowrap;font-size:12px;font-weight:700;color:var(--mut);background:color-mix(in srgb,var(--card) 80%,transparent);padding:2px 6px;border-radius:6px}
+.bandlab span.cri{color:var(--txt);background:transparent}
+.gc.criband{background:color-mix(in srgb,var(--mut) 16%,var(--card))}

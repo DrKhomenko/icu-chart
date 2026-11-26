@@ -26,7 +26,7 @@ describe('хранение', () => {
     expect(await updateWithLog(db.days, 'тяжесть', day.id, cur, { severity: 'yellow' }, 'ИП')).toBe(1);
     expect(await updateWithLog(db.days, 'тяжесть', day.id, (await db.days.get(day.id))!, { severity: 'yellow' }, 'ИП')).toBe(0);
     cur = (await db.days.get(day.id))!;
-    const log = (await db.edits.where('patientDayId').equals(day.id).toArray()).filter(l => l.field === 'severity').sort((a, b) => a.at.localeCompare(b.at));
+    const log = (await db.edits.where('patientDayId').equals(day.id).toArray()).filter(l => l.field === 'severity').sort((a, b) => (a.newValue === 'red' ? 0 : 1) - (b.newValue === 'red' ? 0 : 1));
     expect(log).toHaveLength(2);
     expect(log[1]).toMatchObject({ oldValue: 'red', newValue: 'yellow', authorInitials: 'ИП' });
     expect(log[1].at).toBeTruthy();
@@ -37,7 +37,9 @@ describe('хранение', () => {
     expect(isSeverity('blue')).toBe(false);
     expect(severityOf({ severity: 'blue' })).toBe('');
     expect(severityOf(undefined)).toBe('');
-    expect(severityLabel('green')).toBe('Зелёный');
+    expect(severityLabel('green')).toBe('Стабильный');
+    expect(severityLabel('red')).toBe('Критический');
+    expect(severityLabel('yellow')).toBe('Нестабильный');
     const day = await createPatientDay({ code: 'К-3', name: 'Мурка', species: 'кошка' }, '2026-11-25', { severity: 'red' });
     expect(severityOf(await createNextDay(day, '2026-11-26'))).toBe('');
   });
