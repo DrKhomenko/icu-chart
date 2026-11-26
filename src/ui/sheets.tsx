@@ -224,7 +224,7 @@ export function MarkSheet({ day, task, rxs, events, weightKg, now, win, onClose,
   const [err, setErr] = useState(''); const [toast, setToast] = useState('');
   const closed = st === 'done' || st === 'skipped';
   const confirm = async () => {
-    const e = validateMark({ status: mode, reason, authorInitials: me }); if (e) { setErr(e); return; }
+    const e = validateMark({ status: mode, reason, authorInitials: me, dose }); if (e) { setErr(e); return; }
     if (mode === 'done' && !/^([01]?\d|2[0-3]):[0-5]\d$/.test(time)) { setErr('Время в формате ЧЧ:ММ'); return; }
     const ev = await addEvent({ patientDayId: day.id, kind: 'rx', rowId: rx.id, slot: task.slot, time: timeNearSlot(day.date, task.slot, time).toISOString(),
       value: mode === 'done' ? dose.trim() : null, status: mode, reason: mode === 'skipped' ? reason.trim() : undefined, authorInitials: me });
@@ -254,13 +254,14 @@ export function MarkSheet({ day, task, rxs, events, weightKg, now, win, onClose,
         <div className="fields" style={{ marginTop: 12 }}>
           {mode === 'done' ? <>
             <Field label="Время, ЧЧ:ММ" value={time} inputMode="numeric" onChange={x => { setTime(normTime(x)); setErr(''); }} />
-            <Field label="Факт. доза / объём" value={dose} onChange={setDose} placeholder="напр. 0,47 мл" />
+            <Field label="Факт. доза / объём (обязательно)" value={dose} onChange={x => { setDose(x); setErr(''); }} placeholder="напр. 0,47 мл" />
           </> : <Field label="Причина (обязательно)" value={reason} onChange={x => { setReason(x); setErr(''); }} wide autoFocus />}
         </div>
         <NeedInitials />
+        {mode === 'done' && !dose.trim() && <div className="muted small" style={{ marginTop: 8 }}>Укажите фактическую дозу или объём</div>}
         {err && <div className="err">{err}</div>}
         <MeLine />
-        <div className="actions"><button className={`btn ${mode === 'done' ? 'ok' : 'skip'}`} disabled={!me} onClick={confirm}>Подтвердить</button></div>
+        <div className="actions"><button className={`btn ${mode === 'done' ? 'ok' : 'skip'}`} disabled={!me || (mode === 'done' && !dose.trim())} onClick={confirm}>Подтвердить</button></div>
       </>}
       {toast && <Toast text={toast} onDone={() => setToast('')} />}
     </Sheet>

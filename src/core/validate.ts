@@ -6,9 +6,10 @@ export function parseWeight(s: string): { ok: true; kg: number } | { ok: false; 
   if (n <= 0) return { ok: false, error: 'Вес должен быть больше 0 кг' };
   return { ok: true, kg: n };
 }
-export function validateMark(m: { status: 'done' | 'skipped'; reason?: string; authorInitials?: string }): string | null {
+export function validateMark(m: { status: 'done' | 'skipped'; reason?: string; authorInitials?: string; dose?: string }): string | null {
   if (!m.authorInitials?.trim()) return 'Выберите инициалы';
   if (m.status === 'skipped' && !m.reason?.trim()) return 'Для «пропущено» нужна причина';
+  if (m.status === 'done' && !m.dose?.trim()) return 'Укажите фактическую дозу или объём';
   return null;
 }
 /** Доза считается только при весе дня > 0 (сам расчёт мг/кг → мл — этап 3). */

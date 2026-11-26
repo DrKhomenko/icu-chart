@@ -103,7 +103,12 @@ describe('проверки', () => {
     expect(validateMark({ status: 'skipped', reason: ' ', authorInitials: 'АК' })).toMatch(/причина/);
     expect(validateMark({ status: 'skipped', reason: 'спит', authorInitials: 'АК' })).toBeNull();
     expect(validateMark({ status: 'done', authorInitials: '' })).toMatch(/инициалы/);
-    expect(validateMark({ status: 'done', authorInitials: 'АК' })).toBeNull();
+  });
+  it('«сделано» требует фактическую дозу или объём, мониторинг это не затрагивает', () => {
+    expect(validateMark({ status: 'done', authorInitials: 'АК' })).toMatch(/доз/);
+    expect(validateMark({ status: 'done', authorInitials: 'АК', dose: ' ' })).toMatch(/доз/);
+    expect(validateMark({ status: 'done', authorInitials: 'АК', dose: '0,47 мл' })).toBeNull();
+    expect(validateMark({ status: 'skipped', reason: 'спит', authorInitials: 'АК' })).toBeNull();
   });
 });
 
