@@ -1,0 +1,50 @@
+// Сводка клеток суток пациента — для сетки, счётчика просрочек и перехода к следующей задаче.
+import type { MarkEvent, PatientDay, Prescription } from '../db/db';
+import { slotStart, slotsEvery, SLOTS } from './day';
+import { cellState, type CellState } from './state';
+import { MON_ROWS } from './rows';
+
+export function rxSlots(rx: Prescription, dayKey: string): number[] {
+  if (!rx.cancelledAt) return rx.slots;
+  const c = new Date(rx.cancelledAt).getTime();
+  return rx.slots.filter(s => slotStart(dayKey, s).getTime() < c);
+}
+export function monSlots(day: PatientDay, rowId: string): number[] {
+  const f = day.rowFreq[rowId];
+  return f ? slotsEvery(f.everyH, f.fromHour) : [];
+}
+export interface Task { kind: 'rx' | 'mon'; rowId: string; slot: number }
+
+export function stateOf(task: Task, day: PatientDay, rxs: Prescription[], events: MarkEvent[], now: Date, defaultWindow: number | null): CellState {
+  const marks = events.filter(e => e.kind === task.kind && e.rowId === task.rowId && e.slot === task.slot);
+  let planned: boolean; let windowMin: number | null = defaultWindow;
+  if (task.kind === 'rx') {
+    const rx = rxs.find(r => r.id === task.rowId);
+    planned = !!rx && rxSlots(rx, day.date).includes(task.slot);
+    if (rx?.windowMin) windowMin = rx.windowMin;
+  } else planned = monSlots(day, task.rowId).includes(task.slot);
+  return cellState({ planned, slotStart: slotStart(day.date, task.slot), windowMin, now, marks });
+}
+
+export function allTasks(day: PatientDay, rxs: Prescription[]): Task[] {
+  const out: Task[] = [];
+  for (let s = 0; s < SLOTS; s++) {
+    for (const rx of rxs) if (rxSlots(rx, day.date).includes(s)) out.push({ kind: 'rx', rowId: rx.id, slot: s });
+    for (const r of MON_ROWS) if (monSlots(day, r.id).includes(s)) out.push({ kind: 'mon', rowId: r.id, slot: s });
+  }
+  return out;
+}
+export function overdueCount(day: PatientDay, rxs: Prescription[], events: MarkEvent[], now: Date, defaultWindow: number | null): number {
+  return allTasks(day, rxs).filter(t => stateOf(t, day, rxs, events, now, defaultWindow) === 'overdue').length;
+}
+/** Следующее незакрытое назначение этого пациента в том же часе (проход по часу). */
+export function nextRxInHour(after: Task, day: PatientDay, rxs: Prescription[], events: MarkEvent[], now: Date, defaultWindow: number | null): Task | null {
+  const list = rxs.filter(r => rxSlots(r, day.date).includes(after.slot));
+  const i = list.findIndex(r => r.id === after.rowId);
+  for (const r of [...list.slice(i + 1), ...list.slice(0, Math.max(i, 0))]) {
+    const t: Task = { kind: 'rx', rowId: r.id, slot: after.slot };
+    const st = stateOf(t, day, rxs, events, now, defaultWindow);
+    if (st !== 'done' && st !== 'skipped') return t;
+  }
+  return null;
+}

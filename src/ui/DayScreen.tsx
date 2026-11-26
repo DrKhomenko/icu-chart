@@ -1,0 +1,201 @@
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { db, getDefaultWindow, type MarkEvent, type PatientDay, type Prescription } from '../db/db';
+import { catheterDay, hhmm, hourLabel, isNightSlot, minutesIntoDay, ruDate, SLOTS, slotIndexOf } from '../core/day';
+import { monSlots, rxSlots, stateOf, type Task } from '../core/compute';
+import { MON_ROWS } from '../core/rows';
+import type { CellState } from '../core/state';
+import type { MonValue } from '../core/carry';
+import { useNow } from './common';
+import { FreqSheet, HeaderSheet, LabSheet, MarkSheet, QuickEntry, RxSheet, BlockSheet, WeightSheet } from './sheets';
+
+export type Open =
+  | { t: 'header' } | { t: 'weight' } | { t: 'freq'; rowId: string } | { t: 'rx'; rx?: Prescription }
+  | { t: 'quick'; slot: number } | { t: 'mark'; task: Task } | { t: 'lab'; slot: number } | { t: 'infusion' } | { t: 'diet' } | null;
+
+export function Dot({ st, small }: { st: CellState; small?: boolean }) {
+  if (st === 'none') return null;
+  const ch = st === 'done' ? '✓' : st === 'overdue' ? '!' : st === 'skipped' ? '–' : '';
+  return <span className={`dot ${st} ${small ? 'sm' : ''}`}>{small ? '' : ch}</span>;
+}
+
+export function showValue(v: MonValue | null): { main: string; sub?: string } {
+  if (v == null) return { main: '' };
+  if (typeof v === 'string') return { main: v };
+  return { main: `${v.sys}/${v.dia}`, sub: v.map ? `(${v.map})${v.mapManual ? '*' : ''}` : undefined };
+}
+
+export function DayScreen({ dayId, onBack, topRight }: { dayId: string; onBack: () => void; topRight: ReactNode }) {
+  const now = useNow();
+  const data = useLiveQuery(async () => {
+    const day = await db.days.get(dayId);
+    if (!day) return null;
+    const [patient, rxs, events, edits] = await Promise.all([
+      db.patients.get(day.patientId), db.prescriptions.where('patientDayId').equals(dayId).sortBy('createdAt'),
+      db.events.where('patientDayId').equals(dayId).toArray(), db.edits.where('patientDayId').equals(dayId).reverse().sortBy('at'),
+    ]);
+    return { day, patient, rxs, events, edits };
+  }, [dayId]);
+  const [open, setOpen] = useState<Open>(null);
+  const [showLog, setShowLog] = useState(false);
+  const win = getDefaultWindow();
+  if (data === undefined) return null;
+  if (data === null) return <div className="main"><button className="back" onClick={onBack}>‹ Пациенты</button><div className="empty">Лист не найден</div></div>;
+  const { day, patient, rxs, events, edits } = data;
+  const weights = events.filter(e => e.kind === 'weight' && e.status !== 'void').sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const w = weights[0];
+  const cDay = catheterDay(day.catheter.placedOn, day.date);
+  const nowSlot = slotIndexOf(day.date, now);
+
+  return (
+    <>
+      <div className="top">
+        <button className="back" onClick={onBack}>‹ Пациенты</button>
+        <h1>{patient?.name || 'Без клички'} <span className="muted" style={{ fontWeight: 500, fontSize: 17 }}>{patient?.species}</span></h1>
+        {topRight}
+      </div>
+      <div className="main">
+        <div className="card">
+          <div className="head">
+            <div className="kv"><span>Дата</span><b>{ruDate(day.date)}</b></div>
+            <div className="kv"><span>День стационара</span><b>{day.hospitalDay || '—'}</b></div>
+            <div className="kv"><span>Статус</span><b>{day.status || '—'}</b></div>
+            <div className="kv"><span>Код</span><b>{patient?.code || '—'}</b></div>
+            <div className="kv"><span>Ответственный врач</span><b>{day.doctor || '—'}</b></div>
+            <button className="kv" style={{ textAlign: 'left' }} onClick={() => setOpen({ t: 'weight' })}>
+              <span>Вес дня, кг</span><b className="bigw">{w ? String(w.value).replace('.', ',') : '—'}</b>
+              {w && <span>{`${new Date(w.time).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' })} ${hhmm(w.time)} · ${w.authorInitials}`}</span>}
+            </button>
+            <div className="kv"><span>Катетер</span><b>{[day.catheter.type, day.catheter.size].filter(Boolean).join(' ') || '—'}</b>
+              {day.catheter.placedOn && <span>с {ruDate(day.catheter.placedOn)} · день {cDay ?? '—'}</span>}</div>
+            <div className="kv wide"><span>Проблемы</span><b>{day.problems || '—'}</b></div>
+            {day.attention && <div className="kv wide att"><span>Внимание</span><b>{day.attention}</b></div>}
+          </div>
+          {!w && <div className="banner">Вес на эти сутки не внесён. Без него дозы не считаются. <button className="link" onClick={() => setOpen({ t: 'weight' })}>Внести вес</button></div>}
+          <div style={{ marginTop: 10 }}><button className="link" onClick={() => setOpen({ t: 'header' })}>Изменить шапку</button></div>
+        </div>
+
+        <div className="h"><span>Сетка суток 12:00 → 11:00</span><span className="muted" style={{ textTransform: 'none', letterSpacing: 0 }}>Сейчас {hhmm(now)}</span></div>
+        <Grid day={day} rxs={rxs} events={events} now={now} win={win} nowSlot={nowSlot} setOpen={setOpen} />
+        <div className="legend">
+          <span><Dot st="planned" small />запланировано</span><span><Dot st="due" small />пора</span><span><Dot st="overdue" small />просрочено</span>
+          <span><Dot st="done" small />сделано</span><span><Dot st="skipped" small />пропущено с причиной</span>
+          <span>серым — перенесено с прошлого часа · * — МАД вручную</span>
+        </div>
+
+        <div className="blocks">
+          <button className="card" style={{ textAlign: 'left' }} onClick={() => setOpen({ t: 'infusion' })}>
+            <div className="h" style={{ margin: '0 0 8px' }}><span>Инфузия</span><span className="link">Изменить</span></div>
+            <div className="head"><div className="kv"><span>Раствор</span><b>{day.infusion.solution || '—'}</b></div>
+              <div className="kv"><span>Скорость</span><b>{day.infusion.rate || '—'}</b></div>
+              <div className="kv wide"><span>Добавки</span><b>{day.infusion.additives || '—'}</b></div></div>
+          </button>
+          <button className="card" style={{ textAlign: 'left' }} onClick={() => setOpen({ t: 'diet' })}>
+            <div className="h" style={{ margin: '0 0 8px' }}><span>Диета</span><span className="link">Изменить</span></div>
+            <div className="head"><div className="kv wide"><span>Диета</span><b>{day.diet.diet || '—'}</b></div>
+              <div className="kv"><span>Сут. объём</span><b>{day.diet.dailyVolume || '—'}</b></div>
+              <div className="kv"><span>Кормлений</span><b>{day.diet.feedings || '—'}</b></div>
+              <div className="kv"><span>Порция</span><b>{day.diet.portion || '—'}</b></div>
+              <div className="kv"><span>% от сут. N</span><b>{day.diet.percentRer || '—'}</b></div>
+              <div className="kv"><span>Вода</span><b>{day.diet.water || '—'}</b></div></div>
+          </button>
+        </div>
+
+        <div className="h"><span>Журнал правок</span><button className="link" onClick={() => setShowLog(!showLog)}>{showLog ? 'Скрыть' : `Показать (${edits.length})`}</button></div>
+        {showLog && <div className="card log">{edits.length === 0 ? <span className="muted">Правок нет</span> : edits.map(e =>
+          <div key={e.id}><b>{hhmm(e.at)} {e.authorInitials}</b> · {e.entity}.{e.field}: <span className="muted">{e.oldValue || '∅'}</span> → {e.newValue || '∅'}</div>)}</div>}
+      </div>
+      <Sheets open={open} setOpen={setOpen} day={day} patient={patient} rxs={rxs} events={events} weightKg={w ? Number(w.value) : null} now={now} win={win} />
+    </>
+  );
+}
+
+function Grid({ day, rxs, events, now, win, nowSlot, setOpen }: { day: PatientDay; rxs: Prescription[]; events: MarkEvent[]; now: Date; win: number | null; nowSlot: number | null; setOpen: (o: Open) => void }) {
+  const slots = useMemo(() => Array.from({ length: SLOTS }, (_, i) => i), []);
+  const mins = minutesIntoDay(day.date, now);
+  const monLatest = useMemo(() => {
+    const m = new Map<string, MarkEvent>();
+    for (const e of events) if (e.kind === 'mon' || e.kind === 'lab') {
+      const k = `${e.kind}|${e.rowId}|${e.slot}`; const b = m.get(k);
+      if (!b || e.createdAt > b.createdAt) m.set(k, e);
+    }
+    return m;
+  }, [events]);
+  const wrap = useRef<HTMLDivElement>(null);
+  const scrolled = useRef(false);
+  useEffect(() => {
+    const el = wrap.current; if (!el || scrolled.current || mins == null) return;
+    scrolled.current = true;
+    const cw = parseFloat(getComputedStyle(el).getPropertyValue('--cw')) || 46;
+    el.scrollLeft = Math.max(0, (mins / 60) * cw - el.clientWidth / 2);
+  }, [mins]);
+  const nc = (i: number, extra = '') => `gc ${isNightSlot(i) ? 'nt' : ''} ${extra}`;
+  const freqText = (id: string) => { const f = day.rowFreq[id]; return f?.everyH ? `каждые ${f.everyH} ч с ${f.fromHour}:00` : 'кратность не задана'; };
+  return (
+    <div className="gridwrap" ref={wrap}>
+      <div className="grid">
+        {mins != null && <div className="now" style={{ left: `calc(var(--lw) + var(--cw) * ${mins / 60})` }} />}
+        <div className="gr hr"><div className="gl"><span className="s">Касание часа — ввод</span></div>
+          {slots.map(i => <button key={i} className={nc(i, nowSlot === i ? 'cur' : '')} onClick={() => setOpen({ t: 'quick', slot: i })}>{hourLabel(i)}</button>)}</div>
+        <div className="gr sec"><div className="gl">Мониторинг</div>{slots.map(i => <div key={i} className={nc(i)} style={{ minHeight: 34 }} />)}</div>
+        {MON_ROWS.map(r => (
+          <div className="gr" key={r.id}>
+            <button className="gl" onClick={() => setOpen({ t: 'freq', rowId: r.id })}><span className="n">{r.label}</span><span className="s">{freqText(r.id)}</span></button>
+            {slots.map(i => {
+              const e = monLatest.get(`mon|${r.id}|${i}`);
+              const val = e && e.status !== 'void' ? showValue(e.value) : null;
+              const planned = monSlots(day, r.id).includes(i);
+              const st = planned && !val ? stateOf({ kind: 'mon', rowId: r.id, slot: i }, day, rxs, events, now, win) : 'none';
+              return (
+                <button key={i} className={nc(i, `${e?.carried ? 'carried' : ''} ${r.kind === 'text' ? 'txt' : ''} ${r.kind === 'bp' ? 'bp' : ''}`)} onClick={() => setOpen({ t: 'quick', slot: i })} aria-label={`${r.label} ${hourLabel(i)}`}>
+                  {val ? <>{val.main}{val.sub && <span className="sub">{val.sub}</span>}</> : <Dot st={st} small={st === 'planned'} />}
+                </button>
+              );
+            })}
+          </div>
+        ))}
+        <div className="gr sec"><div className="gl" style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>Назначения<button className="add" style={{ fontSize: 22, lineHeight: 1, padding: '0 6px' }} aria-label="Добавить назначение" onClick={() => setOpen({ t: 'rx' })}>+</button></div>{slots.map(i => <div key={i} className={nc(i)} style={{ minHeight: 34 }} />)}</div>
+        {rxs.length === 0 && <div className="gr"><button className="gl" onClick={() => setOpen({ t: 'rx' })}><span className="n add">+ Назначение</span></button>{slots.map(i => <div key={i} className={nc(i)} />)}</div>}
+        {rxs.map(rx => (
+          <div className="gr" key={rx.id}>
+            <button className={`gl ${rx.cancelledAt ? 'cx' : ''}`} onClick={() => setOpen({ t: 'rx', rx })}>
+              <span className="n">{rx.drug}</span>
+              <span className="s">{[rx.concentration && `${rx.concentration} ${rx.concUnit}`, rx.doseMgKg && `${rx.doseMgKg} мг/кг`, rx.route, rx.frequency].filter(Boolean).join(' · ') || ' '}</span>
+            </button>
+            {slots.map(i => {
+              const planned = rxSlots(rx, day.date).includes(i);
+              const t: Task = { kind: 'rx', rowId: rx.id, slot: i };
+              const st = stateOf(t, day, rxs, events, now, win);
+              const m = st === 'done' || st === 'skipped' ? events.filter(e => e.kind === 'rx' && e.rowId === rx.id && e.slot === i).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] : null;
+              return (
+                <button key={i} className={nc(i)} disabled={!planned && st === 'none'} onClick={() => setOpen({ t: 'mark', task: t })} aria-label={`${rx.drug} ${hourLabel(i)}`}>
+                  <Dot st={st} />
+                  {m && <span className="sub">{m.authorInitials}</span>}
+                  {m && st === 'done' && <span className="sub">{hhmm(m.time)}</span>}
+                </button>
+              );
+            })}
+          </div>
+        ))}
+        <div className="gr"><div className="gl"><span className="n">Анализы</span><span className="s">касание часа — запись</span></div>
+          {slots.map(i => { const e = monLatest.get(`lab|labs|${i}`); return <button key={i} className={nc(i, 'txt')} onClick={() => setOpen({ t: 'lab', slot: i })}>{e && e.status !== 'void' ? String(e.value ?? '') : ''}</button>; })}</div>
+      </div>
+    </div>
+  );
+}
+
+function Sheets(p: { open: Open; setOpen: (o: Open) => void; day: PatientDay; patient: import('../db/db').Patient | undefined; rxs: Prescription[]; events: MarkEvent[]; weightKg: number | null; now: Date; win: number | null }) {
+  const { open, setOpen } = p; const close = () => setOpen(null);
+  if (!open) return null;
+  switch (open.t) {
+    case 'header': return <HeaderSheet day={p.day} patient={p.patient} onClose={close} />;
+    case 'weight': return <WeightSheet day={p.day} onClose={close} />;
+    case 'freq': return <FreqSheet day={p.day} rowId={open.rowId} onClose={close} />;
+    case 'rx': return <RxSheet day={p.day} rx={open.rx} onClose={close} />;
+    case 'quick': return <QuickEntry key={open.slot} day={p.day} slot={open.slot} events={p.events} onClose={close} onSlot={s => setOpen({ t: 'quick', slot: s })} />;
+    case 'mark': return <MarkSheet day={p.day} task={open.task} rxs={p.rxs} events={p.events} weightKg={p.weightKg} now={p.now} win={p.win} onClose={close} onNext={t => setOpen({ t: 'mark', task: t })} />;
+    case 'lab': return <LabSheet day={p.day} slot={open.slot} events={p.events} onClose={close} />;
+    case 'infusion': return <BlockSheet day={p.day} block="infusion" onClose={close} />;
+    case 'diet': return <BlockSheet day={p.day} block="diet" onClose={close} />;
+  }
+}

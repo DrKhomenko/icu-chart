@@ -1,0 +1,87 @@
+import { useState, type ReactNode } from 'react';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { createNextDay, createPatientDay, db, getDefaultWindow } from '../db/db';
+import { dayKeyFor, nextDayKey, ruDate } from '../core/day';
+import { overdueCount } from '../core/compute';
+import { SPECIES, STATUSES } from '../core/rows';
+import { Field, Sheet, useNow } from './common';
+
+export function PatientList({ onOpen, topRight }: { onOpen: (id: string) => void; topRight: ReactNode }) {
+  const now = useNow();
+  const data = useLiveQuery(async () => {
+    const [patients, days, rxs, events] = await Promise.all([db.patients.toArray(), db.days.toArray(), db.prescriptions.toArray(), db.events.toArray()]);
+    return { patients, days, rxs, events };
+  }, []);
+  const [creating, setCreating] = useState(false);
+  const today = dayKeyFor(now);
+  const win = getDefaultWindow();
+  const rows = (data?.patients ?? []).map(p => {
+    const days = data!.days.filter(d => d.patientId === p.id).sort((a, b) => b.date.localeCompare(a.date));
+    const last = days[0];
+    const od = last ? overdueCount(last, data!.rxs.filter(r => r.patientDayId === last.id), data!.events.filter(e => e.patientDayId === last.id), now, win) : 0;
+    const hasW = last ? data!.events.some(e => e.patientDayId === last.id && e.kind === 'weight' && e.status !== 'void') : false;
+    return { p, days, last, od, hasW };
+  }).filter(r => r.last).sort((a, b) => b.od - a.od || a.p.name.localeCompare(b.p.name));
+
+  return (
+    <>
+      <div className="top"><h1>Пациенты ОРИТ</h1>{topRight}</div>
+      <div className="main">
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '4px 4px 14px' }}>
+          <span className="muted">Сутки {ruDate(today)} · 12:00–11:00</span>
+          <button className="btn pri" onClick={() => setCreating(true)}>+ Пациент</button>
+        </div>
+        {data && rows.length === 0 && <div className="empty">Пациентов пока нет. Нажмите «+ Пациент».</div>}
+        <div className="plist">
+          {rows.map(({ p, days, last, od, hasW }) => (
+            <div key={p.id} className="card pcard">
+              <button style={{ textAlign: 'left' }} onClick={() => onOpen(last!.id)}>
+                <div className="row1"><b>{p.name || 'Без клички'}</b><span className="muted">{p.species}</span>{od > 0 && <span className="red" style={{ marginLeft: 'auto' }} title="Просрочено">{od}</span>}</div>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 6 }}>
+                  {last!.status && <span className="tag st">{last!.status}</span>}
+                  {p.code && <span className="tag">{p.code}</span>}
+                  <span className="tag">День {last!.hospitalDay || '—'}</span>
+                  <span className="tag">{ruDate(last!.date)}</span>
+                </div>
+                {last!.problems && <div className="muted" style={{ marginTop: 6, fontSize: 15 }}>{last!.problems}</div>}
+                {!hasW && <div className="small" style={{ color: 'var(--amber)', marginTop: 6, fontWeight: 600 }}>Нет веса на эти сутки</div>}
+              </button>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                {last!.date < today && <button className="link" onClick={async () => { let k = last!.date; while (k < today) k = nextDayKey(k); onOpen((await createNextDay(last!, k)).id); }}>Новые сутки</button>}
+                {days.slice(1, 4).map(d => <button key={d.id} className="link muted small" onClick={() => onOpen(d.id)}>{ruDate(d.date)}</button>)}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+      {creating && <NewPatient onClose={() => setCreating(false)} onCreated={id => { setCreating(false); onOpen(id); }} today={today} />}
+    </>
+  );
+}
+
+function NewPatient({ onClose, onCreated, today }: { onClose: () => void; onCreated: (id: string) => void; today: string }) {
+  const [f, setF] = useState({ code: '', name: '', species: 'собака', date: today, hospitalDay: '1', doctor: '', status: '', problems: '' });
+  const s = (k: keyof typeof f) => (v: string) => setF({ ...f, [k]: v });
+  const ok = f.name.trim() || f.code.trim();
+  return (
+    <Sheet title="Новый пациент" onClose={onClose}>
+      <div className="fields">
+        <Field label="Кличка" value={f.name} onChange={s('name')} autoFocus />
+        <Field label="Код пациента" value={f.code} onChange={s('code')} />
+        <div className="w"><div className="muted small" style={{ margin: '4px 2px 6px' }}>Вид</div>
+          <div className="seg">{SPECIES.map(x => <button key={x} className={f.species === x ? 'on' : ''} onClick={() => s('species')(x)}>{x}</button>)}</div></div>
+        <Field label="Сутки с 12:00" type="date" value={f.date} onChange={s('date')} />
+        <Field label="День стационара" value={f.hospitalDay} inputMode="numeric" onChange={s('hospitalDay')} />
+        <Field label="Ответственный врач" value={f.doctor} onChange={s('doctor')} wide />
+        <div className="w"><div className="muted small" style={{ margin: '4px 2px 6px' }}>Статус</div>
+          <div className="seg">{STATUSES.map(x => <button key={x} className={f.status === x ? 'on' : ''} onClick={() => s('status')(f.status === x ? '' : x)}>{x}</button>)}</div></div>
+        <Field label="Проблемы" value={f.problems} onChange={s('problems')} wide />
+      </div>
+      <div className="muted small" style={{ marginTop: 10 }}>Данные владельца не вносятся.</div>
+      <div className="actions"><button className="btn pri" disabled={!ok} onClick={async () => {
+        const d = await createPatientDay({ code: f.code.trim(), name: f.name.trim(), species: f.species }, f.date, { hospitalDay: f.hospitalDay, doctor: f.doctor, status: f.status, problems: f.problems });
+        onCreated(d.id);
+      }}>Создать лист</button></div>
+    </Sheet>
+  );
+}

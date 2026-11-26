@@ -1,0 +1,43 @@
+import { useEffect, useState } from 'react';
+import { PatientList } from './PatientList';
+import { DayScreen } from './DayScreen';
+import { Field, InitialsPicker, Sheet, useInitials } from './common';
+import { getDefaultWindow, setDefaultWindow } from '../db/db';
+
+function applyTheme(t: string) { document.documentElement.classList.toggle('dark', t === 'dark'); }
+
+export function App() {
+  const [dayId, setDayId] = useState<string | null>(() => sessionStorage.getItem('icu.open'));
+  const [me] = useInitials();
+  const [sheet, setSheet] = useState<'' | 'me' | 'settings'>('');
+  const [theme, setTheme] = useState(() => localStorage.getItem('icu.theme') || 'light');
+  const [win, setWin] = useState(() => String(getDefaultWindow() ?? ''));
+  useEffect(() => { applyTheme(theme); localStorage.setItem('icu.theme', theme); }, [theme]);
+  useEffect(() => { if (dayId) sessionStorage.setItem('icu.open', dayId); else sessionStorage.removeItem('icu.open'); }, [dayId]);
+
+  const meChip = <button className={`chip ${me ? '' : 'warn'}`} onClick={() => setSheet('me')}>{me || 'Инициалы'}</button>;
+  const gear = <button className="icon" aria-label="Настройки" onClick={() => setSheet('settings')}>⚙︎</button>;
+  return (
+    <>
+      {dayId
+        ? <DayScreen dayId={dayId} onBack={() => setDayId(null)} topRight={<>{meChip}{gear}</>} />
+        : <PatientList onOpen={setDayId} topRight={<>{meChip}{gear}</>} />}
+      {sheet === 'me' && <Sheet title="Кто отмечает" onClose={() => setSheet('')}><InitialsPicker /></Sheet>}
+      {sheet === 'settings' && (
+        <Sheet title="Настройки" onClose={() => setSheet('')}>
+          <div className="qe">
+            <Field label="Окно выполнения назначения, ± мин" value={win} inputMode="numeric" placeholder="пусто — весь час клетки"
+              onChange={v => { const c = v.replace(/\D/g, ''); setWin(c); setDefaultWindow(c ? Number(c) : null); }} />
+            <div className="muted small">Пока окно не задано, кружок «пора» горит весь час клетки, после — «просрочено». Значение выбирает клиника.</div>
+            <div className="fl muted small" style={{ marginTop: 8 }}>Тема</div>
+            <div className="seg">
+              <button className={theme === 'light' ? 'on' : ''} onClick={() => setTheme('light')}>Светлая</button>
+              <button className={theme === 'dark' ? 'on' : ''} onClick={() => setTheme('dark')}>Тёмная (ночь)</button>
+            </div>
+            <div className="muted small" style={{ marginTop: 8 }}>Данные хранятся на этом устройстве и работают без сети. Связи с МИС нет.</div>
+          </div>
+        </Sheet>
+      )}
+    </>
+  );
+}
