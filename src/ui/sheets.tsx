@@ -12,12 +12,14 @@ import { calcMap, makeBp } from '../core/vitals';
 import { parseWeight, validateMark } from '../core/validate';
 import { monSlots, nextRxInHour, stateOf, type Task } from '../core/compute';
 import { STATE_LABEL } from '../core/state';
+import { validateBirth } from '../core/age';
 import { drugDoseHint } from '../core/reference';
+import { CONC_UNITS, formatTabQty, isTabletUnit, parseTabQty, TAB_FRACTIONS, tabMg, tabMismatch } from '../core/tablets';
 import { Field, InitialsPicker, Sheet, StaffPick, Toast, useInitials, useRefList } from './common';
 import { Dot, RxLine } from './DayScreen';
 
-function NeedInitials() { const [me] = useInitials(); return me ? null : <div style={{ margin: '12px 0' }}><div className="err" style={{ marginBottom: 8 }}>Сначала выберите, кто отмечает</div><InitialsPicker compact /></div>; }
-function MeLine() { const [me] = useInitials(); return me ? <div className="muted small" style={{ marginTop: 10 }}>Запишется от: <b style={{ color: 'var(--txt)' }}>{me}</b></div> : null; }
+export function NeedInitials() { const [me] = useInitials(); return me ? null : <div style={{ margin: '12px 0' }}><div className="err" style={{ marginBottom: 8 }}>Сначала выберите, кто отмечает</div><InitialsPicker compact /></div>; }
+export function MeLine() { const [me] = useInitials(); return me ? <div className="muted small" style={{ marginTop: 10 }}>Запишется от: <b style={{ color: 'var(--txt)' }}>{me}</b></div> : null; }
 
 /** 1005 → 10:05 при вводе цифрами. */
 function normTime(x: string): string { const d = x.replace(/\D/g, '').slice(0, 4); return d.length > 2 ? `${d.slice(0, d.length - 2)}:${d.slice(-2)}` : d; }
@@ -35,12 +37,20 @@ export function timeNearSlot(dayKey: string, slot: number, hm: string): Date {
 export function HeaderSheet({ day, patient, onClose }: { day: PatientDay; patient?: Patient; onClose: () => void }) {
   const [me] = useInitials();
   const [f, setF] = useState({ date: day.date, hospitalDay: day.hospitalDay, doctor: day.doctor, problems: day.problems, status: day.status, attention: day.attention,
-    normGroup: day.normGroup ?? '', cType: day.catheter.type, cSize: day.catheter.size, cPlaced: day.catheter.placedOn, code: patient?.code ?? '', name: patient?.name ?? '', species: patient?.species ?? '' });
-  const s = (k: keyof typeof f) => (v: string) => setF({ ...f, [k]: v });
+    normGroup: day.normGroup ?? '', cType: day.catheter.type, cSize: day.catheter.size, cPlaced: day.catheter.placedOn, code: patient?.code ?? '', name: patient?.name ?? '', species: patient?.species ?? '',
+    birthDate: patient?.birthDate ?? '', ageYears: patient?.ageYears ?? '', ageMonths: patient?.ageMonths ?? '', diet: day.diet.diet, chronic: day.chronic ?? '', allergies: day.allergies ?? '' });
+  const [err, setErr] = useState('');
+  const s = (k: keyof typeof f) => (v: string) => { setF({ ...f, [k]: v }); setErr(''); };
   const save = async () => {
-    await updateWithLog(db.days, 'сутки', day.id, day, { date: f.date, hospitalDay: f.hospitalDay, doctor: f.doctor, problems: f.problems, status: f.status, attention: f.attention, normGroup: f.normGroup as NormGroup | '',
+    const be = validateBirth(f.birthDate, f.date); if (be) { setErr(be); return; }
+    await updateWithLog(db.days, 'сутки', day.id, day, { date: f.date, chronic: f.chronic.trim(), allergies: f.allergies.trim(), diet: { ...day.diet, diet: f.diet.trim() }, hospitalDay: f.hospitalDay, doctor: f.doctor, problems: f.problems, status: f.status, attention: f.attention, normGroup: f.normGroup as NormGroup | '',
       catheter: { type: f.cType, size: f.cSize, placedOn: f.cPlaced } }, me);
-    if (patient) await updateWithLog(db.patients, 'пациент', day.id, patient, { code: f.code, name: f.name, species: f.species }, me);
+    if (patient) {
+      // Дата рождения важнее приблизительного возраста; приблизительный хранится с датой ввода, чтобы возраст шёл дальше.
+      const approx = f.birthDate ? { ageYears: '', ageMonths: '', ageAsOf: '' }
+        : { ageYears: f.ageYears.trim(), ageMonths: f.ageMonths.trim(), ageAsOf: (f.ageYears.trim() || f.ageMonths.trim()) ? (f.ageYears.trim() === (patient.ageYears ?? '') && f.ageMonths.trim() === (patient.ageMonths ?? '') ? (patient.ageAsOf ?? f.date) : f.date) : '' };
+      await updateWithLog(db.patients, 'пациент', day.id, patient, { code: f.code, name: f.name, species: f.species, birthDate: f.birthDate, ...approx }, me);
+    }
     onClose();
   };
   return (
@@ -58,12 +68,19 @@ export function HeaderSheet({ day, patient, onClose }: { day: PatientDay; patien
         <div className="w"><div className="muted small" style={{ margin: '4px 2px 6px' }}>Группа норм</div><div className="seg">
           <button className={f.normGroup === '' ? 'on' : ''} onClick={() => s('normGroup')('')}>По виду{defaultGroup(f.species) ? ` (${groupLabel(defaultGroup(f.species)).toLowerCase()})` : ''}</button>
           {NORM_GROUPS.map(x => <button key={x.id} className={f.normGroup === x.id ? 'on' : ''} onClick={() => s('normGroup')(x.id)}>{x.label}</button>)}</div></div>
+        <Field label="Дата рождения" type="date" value={f.birthDate} onChange={s('birthDate')} wide />
+        {!f.birthDate && <><Field label="Возраст приблизительно: лет" value={f.ageYears} inputMode="numeric" onChange={x => s('ageYears')(x.replace(/\D/g, ''))} />
+          <Field label="и месяцев" value={f.ageMonths} inputMode="numeric" onChange={x => s('ageMonths')(x.replace(/\D/g, ''))} /></>}
+        <Field label="Диета" value={f.diet} onChange={s('diet')} wide />
+        <Field label="Хронические проблемы (переносятся на след. сутки)" value={f.chronic} onChange={s('chronic')} wide />
+        <Field label="Аллергии (переносятся на след. сутки)" value={f.allergies} onChange={s('allergies')} wide />
         <Field label="Проблемы" value={f.problems} onChange={s('problems')} wide />
         <Field label="Внимание" value={f.attention} onChange={s('attention')} wide />
         <Field label="Катетер: тип" value={f.cType} onChange={s('cType')} />
         <Field label="Катетер: размер" value={f.cSize} onChange={s('cSize')} />
         <Field label="Дата постановки катетера" type="date" value={f.cPlaced} onChange={s('cPlaced')} wide />
       </div>
+      {err && <div className="err">{err}</div>}
       <MeLine />
       <div className="actions"><button className="btn pri" disabled={!me} onClick={save}>Сохранить</button></div>
     </Sheet>
@@ -117,7 +134,7 @@ export function RxSheet({ day, rx, species, onClose }: { day: PatientDay; rx?: P
   const [me] = useInitials();
   const routes = useRefList('routes'); const drugs = useRefList('drugs'); const freqs: readonly Freq[] = useRefList('freqs');
   const routeTouched = useRef(!!rx);
-  const [f, setF] = useState({ drug: rx?.drug ?? '', concentration: rx?.concentration ?? '', concUnit: rx?.concUnit ?? 'мг/мл', doseMgKg: rx?.doseMgKg ?? '', route: rx?.route ?? '',
+  const [f, setF] = useState({ drug: rx?.drug ?? '', concentration: rx?.concentration ?? '', concUnit: rx?.concUnit ?? 'мг/мл', doseMgKg: rx?.doseMgKg ?? '', doseMg: rx?.doseMg ?? '', tabQty: rx?.tabQty ?? '', route: rx?.route ?? '',
     frequency: rx?.frequency ?? '', windowMin: rx?.windowMin ? String(rx.windowMin) : '', prescribedBy: rx?.prescribedBy ?? '' });
   useEffect(() => { if (!rx && !routeTouched.current && routes.length) setF(x => (x.route ? x : { ...x, route: initialRoute(routes, getLastRoute()) })); }, [routes, rx]);
   const [slots, setSlots] = useState<number[]>(rx?.slots ?? []);
@@ -133,7 +150,10 @@ export function RxSheet({ day, rx, species, onClose }: { day: PatientDay; rx?: P
   const toggle = (i: number) => setSlots(slots.includes(i) ? slots.filter(x => x !== i) : [...slots, i].sort((a, b) => a - b));
   const save = async () => {
     setLastRoute(f.route);
-    const data = { ...f, drug: f.drug.trim(), windowMin: Number(f.windowMin) || null, freqKind: kind, slots };
+    const tab = isTabletUnit(f.concUnit);
+    // Таблетки: мг и число таблеток вместо мг/кг; остальные препараты — как раньше.
+    const data = { ...f, drug: f.drug.trim(), windowMin: Number(f.windowMin) || null, freqKind: kind, slots,
+      doseMgKg: tab ? '' : f.doseMgKg, doseMg: tab ? f.doseMg.trim() : '', tabQty: tab ? f.tabQty.trim() : '' };
     if (rx) await updateWithLog(db.prescriptions, 'назначение', day.id, rx, data, me);
     else {
       const rec: Prescription = { id: uuid(), patientDayId: day.id, ...data, createdAt: nowIso(), deviceId: deviceId(), cancelledAt: null, cancelledBy: null };
@@ -155,12 +175,23 @@ export function RxSheet({ day, rx, species, onClose }: { day: PatientDay; rx?: P
           }} />
           <datalist id="drug-ref">{drugs.map(d => <option key={d.name} value={d.name} />)}</datalist></div>
         <Field label="Концентрация" value={f.concentration} inputMode="decimal" onChange={s('concentration')} />
-        <div className="field"><label>Единица</label><select value={f.concUnit} onChange={e => s('concUnit')(e.target.value)}><option>мг/мл</option><option>%</option><option>мкг/мл</option><option>ЕД/мл</option></select></div>
+        <div className="field"><label>Единица</label><select value={f.concUnit} onChange={e => s('concUnit')(e.target.value)}>{[...CONC_UNITS, ...(f.concUnit && !(CONC_UNITS as readonly string[]).includes(f.concUnit) ? [f.concUnit] : [])].map(u => <option key={u}>{u}</option>)}</select></div>
         {(() => {
           const d = drugs.find(x => x.name.toLowerCase() === f.drug.trim().toLowerCase());
           const mode = kind === 'cri' ? 'cri' as const : 'bolus' as const;
           const unit = mode === 'cri' ? (d?.criUnit || '') : (d?.bolusUnit || 'мг/кг');
           const hint = d ? drugDoseHint(d, mode, species, day.normGroup) : null;
+          if (isTabletUnit(f.concUnit)) {
+            const q = parseTabQty(f.tabQty), calc = tabMg(f);
+            return <>
+              <Field label="Доза, мг на приём" value={f.doseMg} inputMode="decimal" onChange={s('doseMg')} placeholder={!f.doseMg && calc ? `${calc} (по таблеткам)` : ''} />
+              <Field label="Таблеток на приём" value={f.tabQty} onChange={s('tabQty')} placeholder="½, 1, 1½…" />
+              <div className="w"><div className="seg">{TAB_FRACTIONS.map(t => <button key={t} className={q != null && formatTabQty(q) === t ? 'on' : ''} onClick={() => s('tabQty')(f.tabQty === t ? '' : t)}>{t}</button>)}</div></div>
+              {f.tabQty.trim() && q == null ? <div className="err w">Таблеток — число или доля: ½, 1½, 0,5</div> : null}
+              {tabMismatch(f) ? <div className="info w">Мг и число таблеток не сходятся с {f.concentration} мг/таб — проверьте.</div> : null}
+              {hint ? <div className="info w" style={{ alignSelf: 'center' }}>{hint}</div> : null}
+            </>;
+          }
           return <>
             <Field label={unit ? `Доза, ${unit}` : 'Доза'} value={f.doseMgKg} inputMode="decimal" onChange={s('doseMgKg')} />
             {hint ? <div className="info w" style={{ alignSelf: 'center' }}>{hint}</div> : null}
@@ -302,7 +333,7 @@ export function MarkSheet({ day, task, rxs, events, weightKg, now, win, onClose,
   const st = stateOf(task, day, rxs, events, now, win);
   const last = events.filter(e => e.kind === 'rx' && e.rowId === task.rowId && e.slot === task.slot).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
   const [mode, setMode] = useState<'done' | 'skipped'>('done');
-  const [time, setTime] = useState(hhmm(now)); const [dose, setDose] = useState(''); const [unit, setUnit] = useState('мл'); const [reason, setReason] = useState('');
+  const [time, setTime] = useState(hhmm(now)); const [dose, setDose] = useState(''); const [unit, setUnit] = useState(isTabletUnit(rx.concUnit) ? 'таб' : 'мл'); const [reason, setReason] = useState('');
   const [err, setErr] = useState(''); const [toast, setToast] = useState('');
   const closed = st === 'done' || st === 'skipped';
   const confirm = async () => {
@@ -338,6 +369,7 @@ export function MarkSheet({ day, task, rxs, events, weightKg, now, win, onClose,
             <Field label="Время, ЧЧ:ММ" value={time} inputMode="numeric" onChange={x => { setTime(normTime(x)); setErr(''); }} />
             <div className="field dosef"><label>Факт. доза (обязательно)</label><div className="dose"><input value={dose} inputMode="decimal" onChange={e => { setDose(e.target.value); setErr(''); }} placeholder={unit} /><span className="unit">{unit}</span></div></div>
             <div className="w"><div className="seg">{['мл', 'мг', 'мкг', 'ЕД', 'таб'].map(u => <button key={u} className={unit === u ? 'on' : ''} onClick={() => setUnit(u)}>{u}</button>)}</div></div>
+            {unit === 'таб' && <div className="w"><div className="seg">{TAB_FRACTIONS.map(t => <button key={t} className={dose.trim() === t ? 'on' : ''} onClick={() => { setDose(t); setErr(''); }}>{t}</button>)}</div></div>}
           </> : <Field label="Причина (обязательно)" value={reason} onChange={x => { setReason(x); setErr(''); }} wide autoFocus />}
         </div>
         <NeedInitials />
@@ -396,7 +428,6 @@ export function BlockSheet({ day, block, weightKg, onClose }: { day: PatientDay;
         </>}
         {block === 'diet' && cfg.fields.map(([k, l], i) => <Field key={k} label={l} value={f[k] ?? ''} onChange={v => setF({ ...f, [k]: v })} wide={i === 0} />)}
       </div>
-      {block === 'infusion' && <div className="muted small" style={{ marginTop: 8 }}>Отрезки старт–стоп и баланс жидкости — следующий этап.</div>}
       <MeLine />
       <div className="actions"><button className="btn pri" disabled={!me} onClick={save}>Сохранить</button></div>
     </Sheet>

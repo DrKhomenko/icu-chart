@@ -11,7 +11,10 @@ export function rxSlots(rx: Prescription, dayKey: string): number[] {
 }
 export function monSlots(day: PatientDay, rowId: string): number[] {
   const f = day.rowFreq[rowId];
-  return f ? slotsEvery(f.everyH, f.fromHour) : [];
+  const all = f ? slotsEvery(f.everyH, f.fromHour) : [];
+  // После исхода плановые замеры не создаются (не будут просрочены).
+  const c = day.closedAt ? new Date(day.closedAt).getTime() : null;
+  return c == null ? all : all.filter(i => slotStart(day.date, i).getTime() < c);
 }
 export interface Task { kind: 'rx' | 'mon'; rowId: string; slot: number }
 

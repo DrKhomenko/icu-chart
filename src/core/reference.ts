@@ -1,4 +1,5 @@
 // Импорт/экспорт справочников (нормы, препараты, пути введения) одним JSON-файлом. Формат — REFERENCE-FORMAT.md.
+import { isTabletUnit, TABLET_UNIT } from './tablets';
 import { DEFAULT_FREQS, type Freq, type FreqKind } from './freq';
 import { DEFAULT_MUCOSA, type Mucosa, type Staff } from './lists';
 import { diffNorms, emptyNorms, groupOf, NORM_GROUPS, NORM_PARAMS, validateNorms, type NormGroup, type NormsData } from './norms';
@@ -109,7 +110,7 @@ export function parseReference(text: string): ParseResult {
         if (!pair('CRI', cmin, cmax) || !pair('CRI (собака)', cDogMin, cDogMax) || !pair('CRI (кошка)', cCatMin, cCatMax)) return;
         if (bolusUnit && !isBolusUnit(bolusUnit)) { errors.push(`Препарат «${name}»: единица болюса — мг/кг, мкг/кг, мл/кг, Ед/кг или мэкв/кг`); return; }
         if (criUnit && !isCriUnit(criUnit)) { errors.push(`Препарат «${name}»: единица CRI — мкг/кг/мин, мг/кг/ч, мл/кг/ч, мл/кг/сут, мэкв/кг/ч или Ед/кг/ч`); return; }
-        const rec: Drug = { name, concentration: str(d.concentration), concUnit: str(d.concUnit), defaultRoute: str(d.defaultRoute), doseMin: dmin, doseMax: dmax, note: str(d.note) };
+        const rec: Drug = { name, concentration: str(d.concentration), concUnit: isTabletUnit(str(d.concUnit)) ? TABLET_UNIT : str(d.concUnit), defaultRoute: str(d.defaultRoute), doseMin: dmin, doseMax: dmax, note: str(d.note) };
         const put = (k: keyof Drug, v: string) => { if (v) (rec as unknown as Record<string, string>)[k] = v; };
         put('bolusUnit', bolusUnit); put('bolusDogMin', bDogMin); put('bolusDogMax', bDogMax); put('bolusCatMin', bCatMin); put('bolusCatMax', bCatMax); put('bolusSource', bolusSource);
         put('criMin', cmin); put('criMax', cmax); put('criUnit', criUnit); put('criDogMin', cDogMin); put('criDogMax', cDogMax); put('criCatMin', cCatMin); put('criCatMax', cCatMax); put('criSource', criSource);

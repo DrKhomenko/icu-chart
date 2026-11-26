@@ -5,16 +5,19 @@ import { comparePatients, SEVERITIES, severityLabel, severityOf, type Severity }
 import { dayKeyFor, nextDayKey, ruDate } from '../core/day';
 import { overdueSplit, overdueText } from '../core/compute';
 import { SPECIES, STATUSES } from '../core/rows';
+import { activeOutcome, outcomeLabel } from '../core/outcome';
+import { validateBirth } from '../core/age';
 import { Field, InitialsPicker, Sheet, useInitials, useNow } from './common';
 
 export function PatientList({ onOpen, topRight }: { onOpen: (id: string) => void; topRight: ReactNode }) {
   const now = useNow();
   const data = useLiveQuery(async () => {
-    const [patients, days, rxs, events] = await Promise.all([db.patients.toArray(), db.days.toArray(), db.prescriptions.toArray(), db.events.toArray()]);
-    return { patients, days, rxs, events };
+    const [patients, days, rxs, events, outcomes] = await Promise.all([db.patients.toArray(), db.days.toArray(), db.prescriptions.toArray(), db.events.toArray(), db.outcomes.toArray()]);
+    return { patients, days, rxs, events, outcomes };
   }, []);
   const [creating, setCreating] = useState(false);
   const [sevDay, setSevDay] = useState<string | null>(null);
+  const [showClosed, setShowClosed] = useState(false);
   const today = dayKeyFor(now);
   const win = getDefaultWindow();
   const rows = (data?.patients ?? []).map(p => {
@@ -22,8 +25,12 @@ export function PatientList({ onOpen, topRight }: { onOpen: (id: string) => void
     const last = days[0];
     const od = last ? overdueSplit(last, data!.rxs.filter(r => r.patientDayId === last.id), data!.events.filter(e => e.patientDayId === last.id), now, win) : { rx: 0, mon: 0 };
     const hasW = last ? data!.events.some(e => e.patientDayId === last.id && e.kind === 'weight' && e.status !== 'void') : false;
-    return { p, days, last, od, hasW };
-  }).filter(r => r.last).sort((a, b) => comparePatients(
+    const outcome = activeOutcome(data!.outcomes.filter(o => o.patientId === p.id));
+    return { p, days, last, od, hasW, outcome };
+  }).filter(r => r.last);
+  // Закрытые исходом уходят из активного списка, но остаются доступными для просмотра.
+  const closed = rows.filter(r => r.outcome).sort((a, b) => b.outcome!.time.localeCompare(a.outcome!.time));
+  const active = rows.filter(r => !r.outcome).sort((a, b) => comparePatients(
       { severity: severityOf(a.last), overdue: a.od.rx + a.od.mon, name: a.p.name },
       { severity: severityOf(b.last), overdue: b.od.rx + b.od.mon, name: b.p.name }));
 
@@ -35,9 +42,9 @@ export function PatientList({ onOpen, topRight }: { onOpen: (id: string) => void
           <span className="muted">Сутки {ruDate(today)} · 12:00–11:00</span>
           <button className="btn pri" onClick={() => setCreating(true)}>+ Пациент</button>
         </div>
-        {data && rows.length === 0 && <div className="empty">Пациентов пока нет. Нажмите «+ Пациент».</div>}
+        {data && active.length === 0 && <div className="empty">Пациентов пока нет. Нажмите «+ Пациент».</div>}
         <div className="plist">
-          {rows.map(({ p, days, last, od, hasW }) => (
+          {active.map(({ p, days, last, od, hasW }) => (
             <div key={p.id} className={`card pcard sev-${severityOf(last) || 'none'}`}>
               <button style={{ textAlign: 'left' }} onClick={() => onOpen(last!.id)}>
                 <div className="row1"><b>{p.name || 'Без клички'}</b><span className="muted">{p.species}</span>{od.rx + od.mon > 0 && <span className="ovd" style={{ marginLeft: 'auto' }}><b>⏱ {od.rx + od.mon} просрочено</b><small>{overdueText(od)}</small></span>}</div>
@@ -58,6 +65,21 @@ export function PatientList({ onOpen, topRight }: { onOpen: (id: string) => void
             </div>
           ))}
         </div>
+        {closed.length > 0 && <>
+          <div className="h" style={{ marginTop: 22 }}><span>Закрытые карты ({closed.length})</span><button className="link" onClick={() => setShowClosed(!showClosed)}>{showClosed ? 'Скрыть' : 'Показать'}</button></div>
+          {showClosed && <div className="plist">{closed.map(({ p, days, last, outcome }) => (
+            <div key={p.id} className="card pcard closed">
+              <button style={{ textAlign: 'left' }} onClick={() => onOpen(last!.id)}>
+                <div className="row1"><b>{p.name || 'Без клички'}</b><span className="muted">{p.species}</span><span className="tag out" style={{ marginLeft: 'auto' }}>{outcomeLabel(outcome!.kind)}</span></div>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 6 }}>
+                  {p.code && <span className="tag">{p.code}</span>}
+                  <span className="tag">{new Date(outcome!.time).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</span>
+                  <span className="tag">{outcome!.doctor}</span>
+                </div>
+              </button>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>{days.slice(0, 4).map(d => <button key={d.id} className="link muted small" onClick={() => onOpen(d.id)}>{ruDate(d.date)}</button>)}</div>
+            </div>))}</div>}
+        </>}
       </div>
       {sevDay && data && <SeveritySheet day={data.days.find(d => d.id === sevDay)!} name={data.patients.find(p => p.id === data.days.find(d => d.id === sevDay)?.patientId)?.name ?? ''} onClose={() => setSevDay(null)} />}
       {creating && <NewPatient onClose={() => setCreating(false)} onCreated={id => { setCreating(false); onOpen(id); }} today={today} />}
@@ -66,9 +88,10 @@ export function PatientList({ onOpen, topRight }: { onOpen: (id: string) => void
 }
 
 function NewPatient({ onClose, onCreated, today }: { onClose: () => void; onCreated: (id: string) => void; today: string }) {
-  const [f, setF] = useState({ code: '', name: '', species: 'собака', date: today, hospitalDay: '1', doctor: '', status: '', problems: '' });
+  const [f, setF] = useState({ birthDate: '', ageYears: '', ageMonths: '', code: '', name: '', species: 'собака', date: today, hospitalDay: '1', doctor: '', status: '', problems: '' });
   const s = (k: keyof typeof f) => (v: string) => setF({ ...f, [k]: v });
-  const ok = f.name.trim() || f.code.trim();
+  const be = validateBirth(f.birthDate, f.date);
+  const ok = (f.name.trim() || f.code.trim()) && !be;
   return (
     <Sheet title="Новый пациент" onClose={onClose}>
       <div className="fields">
@@ -81,11 +104,15 @@ function NewPatient({ onClose, onCreated, today }: { onClose: () => void; onCrea
         <Field label="Ответственный врач" value={f.doctor} onChange={s('doctor')} wide />
         <div className="w"><div className="muted small" style={{ margin: '4px 2px 6px' }}>Статус</div>
           <div className="seg">{STATUSES.map(x => <button key={x} className={f.status === x ? 'on' : ''} onClick={() => s('status')(f.status === x ? '' : x)}>{x}</button>)}</div></div>
+        <Field label="Дата рождения" type="date" value={f.birthDate} onChange={s('birthDate')} wide />
+        {!f.birthDate && <><Field label="Возраст приблизительно: лет" value={f.ageYears} inputMode="numeric" onChange={x => s('ageYears')(x.replace(/\D/g, ''))} />
+          <Field label="и месяцев" value={f.ageMonths} inputMode="numeric" onChange={x => s('ageMonths')(x.replace(/\D/g, ''))} /></>}
         <Field label="Проблемы" value={f.problems} onChange={s('problems')} wide />
       </div>
+      {be && <div className="err">{be}</div>}
       <div className="muted small" style={{ marginTop: 10 }}>Данные владельца не вносятся.</div>
       <div className="actions"><button className="btn pri" disabled={!ok} onClick={async () => {
-        const d = await createPatientDay({ code: f.code.trim(), name: f.name.trim(), species: f.species }, f.date, { hospitalDay: f.hospitalDay, doctor: f.doctor, status: f.status, problems: f.problems });
+        const d = await createPatientDay({ code: f.code.trim(), name: f.name.trim(), species: f.species, birthDate: f.birthDate || undefined, ageYears: f.birthDate ? undefined : f.ageYears || undefined, ageMonths: f.birthDate ? undefined : f.ageMonths || undefined, ageAsOf: !f.birthDate && (f.ageYears || f.ageMonths) ? f.date : undefined }, f.date, { hospitalDay: f.hospitalDay, doctor: f.doctor, status: f.status, problems: f.problems });
         onCreated(d.id);
       }}>Создать лист</button></div>
     </Sheet>

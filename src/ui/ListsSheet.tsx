@@ -17,6 +17,7 @@ const TABS: { k: Key; l: string; hint: string }[] = [
   { k: 'vomit', l: 'Рвота', hint: 'Дополнительные варианты для строки «Рвота». Пока пусто — кнопки «было» / «не было».' },
   { k: 'mental', l: 'Сознание / боль', hint: 'Варианты для кнопок строки «Сознание / боль». Пока пусто — только текст.' },
 ];
+import { CONC_UNITS } from '../core/tablets';
 const emptyDrug: Drug = { name: '', concentration: '', concUnit: 'мг/мл', defaultRoute: '', bolusUnit: 'мг/кг', bolusDogMin: '', bolusDogMax: '', bolusCatMin: '', bolusCatMax: '', bolusSource: '', criUnit: '', criDogMin: '', criDogMax: '', criCatMin: '', criCatMax: '', criSource: '', note: '' };
 /** В редакторе общие старые поля показываем как диапазон обоих видов; щенку/котёнку их не подставляем. */
 function showDrug(d: Drug): Drug {
@@ -53,7 +54,7 @@ function Editor({ k, saved, onDone }: { k: Key; saved: unknown[]; onDone: (msg: 
           {k === 'drugs' && (() => { const d = x as Drug; return <div className="fields">
             <Field label="Название" value={d.name} onChange={v => upd(i, { name: v })} wide />
             <Field label="Концентрация" value={d.concentration} inputMode="decimal" onChange={v => upd(i, { concentration: v })} />
-            <div className="field"><label>Единица</label><select value={d.concUnit} onChange={e => upd(i, { concUnit: e.target.value })}><option>мг/мл</option><option>%</option><option>мкг/мл</option><option>ЕД/мл</option></select></div>
+            <div className="field"><label>Единица</label><select value={d.concUnit} onChange={e => upd(i, { concUnit: e.target.value })}>{[...CONC_UNITS, ...(d.concUnit && !(CONC_UNITS as readonly string[]).includes(d.concUnit) ? [d.concUnit] : [])].map(u => <option key={u}>{u}</option>)}</select></div>
             <Field label="Путь по умолчанию" value={d.defaultRoute} onChange={v => upd(i, { defaultRoute: v })} wide />
             <div className="field"><label>Единица болюса / прерывисто</label><select value={d.bolusUnit || 'мг/кг'} onChange={e => upd(i, { bolusUnit: e.target.value })}>
               {BOLUS_UNITS.map(u => <option key={u} value={u}>{u}</option>)}

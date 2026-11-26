@@ -1,3 +1,4 @@
+import { isTabletUnit, tabMg } from './tablets';
 // Мелкие справочники листа: слизистые (с цветом), стул, рвота, сознание, сотрудники. Значения вносит клиника.
 export interface Staff { fullName: string; initials: string; role: string }
 export interface Mucosa { name: string; color: string }
@@ -37,11 +38,17 @@ export const isPmNo = (v: string) => v === '−' || v === '-' || v === PM_NO;
 export function showPm(v: string): string { return isPmYes(v) ? PM_YES : isPmNo(v) ? PM_NO : v; }
 
 export type RxPart = { kind: 'text' | 'nodose'; text: string };
-export type RxLike = { doseMgKg: string; concentration: string; concUnit: string; route: string; frequency: string };
+export type RxLike = { doseMgKg: string; concentration: string; concUnit: string; route: string; frequency: string; doseMg?: string; tabQty?: string };
 /** Части строки назначения: нет дозы — отдельный признак (в сетке янтарная плашка), остальное без значения — «—». */
 export function rxParts(rx: RxLike): RxPart[] {
+  let dose: RxPart;
+  if (isTabletUnit(rx.concUnit)) {
+    // Таблетки: «½ таб · 25 мг» (мг — введённые или таблетки × мг/таб), без мл и мг/кг.
+    const q = (rx.tabQty ?? '').trim(), mg = tabMg(rx);
+    dose = q || mg ? { kind: 'text', text: [q ? `${q} таб` : '', mg ? `${mg} мг` : ''].filter(Boolean).join(' · ') } : { kind: 'nodose', text: 'нет дозы' };
+  } else dose = rx.doseMgKg.trim() ? { kind: 'text', text: `${rx.doseMgKg} мг/кг` } : { kind: 'nodose', text: 'нет дозы' };
   return [
-    rx.doseMgKg.trim() ? { kind: 'text', text: `${rx.doseMgKg} мг/кг` } : { kind: 'nodose', text: 'нет дозы' },
+    dose,
     { kind: 'text', text: rx.concentration.trim() ? `${rx.concentration} ${rx.concUnit}`.trim() : '—' },
     { kind: 'text', text: rx.route.trim() || '—' },
     { kind: 'text', text: rx.frequency.trim() || '—' },

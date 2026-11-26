@@ -5,9 +5,18 @@ import { DEFAULT_FREQS, type Freq, type FreqKind } from '../core/freq';
 import { APPROVED_BY, APPROVED_LOG, parseApproved } from '../core/approved';
 import { diffDrugs, diffFreqs, diffMucosa, diffRoutes, diffStaff, mergeNorms, type Current, type Drug, type ParsedRef } from '../core/reference';
 import { DEFAULT_MUCOSA, type Mucosa, type Staff } from '../core/lists';
+import type { OutcomeKind } from '../core/outcome';
+import type { InfKind } from '../core/infusion';
+import { activeOutcome, outcomeLabel, validateOutcome } from '../core/outcome';
+import { buildInfusions } from '../core/infusion';
+import { hhmm } from '../core/day';
 import { diffNorms, emptyNorms, type Flag, type NormSet, type NormsData } from '../core/norms';
 
-export interface Patient { id: string; code: string; name: string; species: string; createdAt: string; deviceId: string }
+export interface Patient {
+  id: string; code: string; name: string; species: string; createdAt: string; deviceId: string;
+  /** Дата рождения ГГГГ-ММ-ДД. Если неизвестна — приблизительный возраст на дату ввода (ageAsOf). */
+  birthDate?: string; ageYears?: string; ageMonths?: string; ageAsOf?: string;
+}
 export interface Catheter { type: string; size: string; placedOn: string }
 export interface RowFreq { everyH: number | null; fromHour: number | null }
 export interface Infusion { solution: string; rate: string; rateUnit?: string; additives: string }
@@ -16,11 +25,31 @@ export interface PatientDay {
   id: string; patientId: string; date: string; hospitalDay: string; doctor: string; problems: string;
   status: string; attention: string; severity?: '' | 'red' | 'yellow' | 'green'; normGroup?: '' | 'dog' | 'cat' | 'puppy' | 'kitten'; catheter: Catheter; rowFreq: Record<string, RowFreq>;
   infusion: Infusion; diet: Diet; createdAt: string; deviceId: string;
+  /** Хронические проблемы и аллергии: копируются в следующие сутки. Диета — day.diet.diet. */
+  chronic?: string; allergies?: string;
+  /** Момент исхода пациента: после него новых отметок нет. Ставится и снимается вместе с исходом. */
+  closedAt?: string;
 }
 export interface Prescription {
   id: string; patientDayId: string; drug: string; concentration: string; concUnit: string; doseMgKg: string;
   route: string; frequency: string; freqKind?: FreqKind; slots: number[]; windowMin: number | null; prescribedBy: string;
   createdAt: string; deviceId: string; cancelledAt: string | null; cancelledBy: string | null;
+  /** Таблетки (концентрация в «мг/таб»): мг на приём и число таблеток как ввели («½», «1½»). */
+  doseMg?: string; tabQty?: string;
+}
+/** Исход пациента. Не стирается: отмена — пометка voidedAt с причиной и записью в журнале. */
+export interface Outcome {
+  id: string; patientId: string; patientDayId: string; kind: OutcomeKind; time: string; doctor: string; ownerConsent: boolean;
+  authorInitials: string; createdAt: string; deviceId: string;
+  /** Назначения, отменённые этим исходом, и остановленные им инфузии (для отката). */
+  cancelledRxIds: string[]; stopEventIds: string[];
+  voidedAt?: string; voidedBy?: string; voidReason?: string;
+}
+/** Запись об инфузии — только добавление. Одна инфузия = infusionId; start, затем change/stop. */
+export interface InfEvent {
+  id: string; patientId: string; patientDayId: string; infusionId: string; kind: InfKind; time: string;
+  solution: string; additives: string; rate: string; rateUnit: string; auto?: boolean;
+  authorInitials: string; createdAt: string; deviceId: string; voidedAt?: string; voidedBy?: string;
 }
 export type EventKind = 'rx' | 'mon' | 'weight' | 'lab';
 /** Отметка — только добавление, ничего не перезаписывается (готово к синхронизации нескольких устройств). */
@@ -54,6 +83,8 @@ class IcuDb extends Dexie {
   normSets!: Table<NormSet, string>;
   refSets!: Table<RefSet, string>;
   photos!: Table<Photo, string>;
+  outcomes!: Table<Outcome, string>;
+  infEvents!: Table<InfEvent, string>;
   constructor() {
     super('icu-chart');
     this.version(1).stores({
@@ -66,6 +97,8 @@ class IcuDb extends Dexie {
     this.version(2).stores({ normSets: 'id, version' });
     this.version(3).stores({ refSets: 'id, kind, version' });
     this.version(4).stores({ photos: 'id, patientId, patientDayId' });
+    // v5: исходы и инфузии (новые таблицы), в карточках появились необязательные поля — старые данные открываются как были.
+    this.version(5).stores({ outcomes: 'id, patientId', infEvents: 'id, patientId, infusionId' });
   }
 }
 export const db = new IcuDb();
@@ -77,15 +110,16 @@ export function deviceId(): string {
 }
 
 export const emptyDay = (patientId: string, date: string): PatientDay => ({
-  id: uuid(), patientId, date, hospitalDay: '1', doctor: '', problems: '', status: '', attention: '', severity: '', normGroup: '',
+  id: uuid(), patientId, date, hospitalDay: '1', doctor: '', problems: '', status: '', attention: '', severity: '', normGroup: '', chronic: '', allergies: '',
   catheter: { type: '', size: '', placedOn: '' }, rowFreq: {},
   infusion: { solution: '', rate: '', additives: '' },
   diet: { diet: '', dailyVolume: '', feedings: '', portion: '', percentRer: '', water: '' },
   createdAt: nowIso(), deviceId: deviceId(),
 });
 
-export async function createPatientDay(p: { code: string; name: string; species: string }, date: string, header: Partial<PatientDay>): Promise<PatientDay> {
+export async function createPatientDay(p: { code: string; name: string; species: string } & Pick<Patient, 'birthDate' | 'ageYears' | 'ageMonths' | 'ageAsOf'>, date: string, header: Partial<PatientDay>): Promise<PatientDay> {
   const patient: Patient = { id: uuid(), code: p.code, name: p.name, species: p.species, createdAt: nowIso(), deviceId: deviceId() };
+  for (const k of ['birthDate', 'ageYears', 'ageMonths', 'ageAsOf'] as const) if (p[k]) patient[k] = p[k];
   const day = { ...emptyDay(patient.id, date), ...header };
   await db.transaction('rw', db.patients, db.days, async () => { await db.patients.add(patient); await db.days.add(day); });
   return day;
@@ -93,13 +127,18 @@ export async function createPatientDay(p: { code: string; name: string; species:
 
 /** Следующие сутки: шапка копируется, день стационара +1. Перенос назначений — этап 4. */
 export async function createNextDay(prev: PatientDay, date: string): Promise<PatientDay> {
+  if (prev.closedAt || await activeOutcomeFor(prev.patientId)) throw new Error('Карта закрыта исходом — новые сутки не создаются');
   const n = Number(prev.hospitalDay);
-  const day: PatientDay = { ...prev, id: uuid(), date, hospitalDay: isFinite(n) && prev.hospitalDay ? String(n + 1) : '', severity: '', createdAt: nowIso(), deviceId: deviceId() };
+  // Диета (diet.diet), хронические проблемы и аллергии переносятся автоматически; исход и тяжесть — нет.
+  const day: PatientDay = { ...prev, id: uuid(), date, hospitalDay: isFinite(n) && prev.hospitalDay ? String(n + 1) : '', severity: '',
+    chronic: prev.chronic ?? '', allergies: prev.allergies ?? '', closedAt: undefined, createdAt: nowIso(), deviceId: deviceId() };
   await db.days.add(day);
   return day;
 }
 
+export const CLOSED_ERR = 'Карта закрыта исходом — новые отметки не добавляются';
 export async function addEvent(e: Omit<MarkEvent, 'id' | 'createdAt' | 'deviceId'>): Promise<MarkEvent> {
+  if ((await db.days.get(e.patientDayId))?.closedAt) throw new Error(CLOSED_ERR);
   const ev: MarkEvent = { ...e, id: uuid(), createdAt: nowIso(), deviceId: deviceId() };
   await db.events.add(ev);
   return ev;
@@ -243,3 +282,83 @@ export async function voidPhoto(ph: Photo, by: string): Promise<void> {
 export const livePhotos = (list: Photo[]) => list.filter(p => !p.voidedAt);
 export function getLastRoute(): string { try { return localStorage.getItem('icu.lastRoute') || ''; } catch { return ''; } }
 export function setLastRoute(r: string) { try { if (r) localStorage.setItem('icu.lastRoute', r); } catch { /* нет хранилища */ } }
+
+
+// ───────── Исход ─────────
+export async function activeOutcomeFor(patientId: string): Promise<Outcome | null> {
+  return activeOutcome(await db.outcomes.where('patientId').equals(patientId).toArray());
+}
+export interface OutcomeInputDb { kind: OutcomeKind; time: string; doctor: string; ownerConsent: boolean; authorInitials: string }
+/** Записать исход: карта закрывается, назначения без отмены отменяются временем исхода, открытые инфузии останавливаются. Всё — в журнал. */
+export async function recordOutcome(patientId: string, patientDayId: string, i: OutcomeInputDb): Promise<Outcome> {
+  const err = validateOutcome({ kind: i.kind, time: i.time, doctor: i.doctor, authorInitials: i.authorInitials, ownerConsent: i.ownerConsent });
+  if (err) throw new Error(err);
+  if (await activeOutcomeFor(patientId)) throw new Error('Исход уже записан — сначала отмените его');
+  const at = nowIso(), dev = deviceId();
+  const out: Outcome = { id: uuid(), patientId, patientDayId, kind: i.kind, time: new Date(i.time).toISOString(), doctor: i.doctor.trim(), ownerConsent: i.kind === 'euthanized' ? i.ownerConsent : false,
+    authorInitials: i.authorInitials, createdAt: at, deviceId: dev, cancelledRxIds: [], stopEventIds: [] };
+  const log = (entity: string, entityId: string, dayId: string, field: string, oldValue: string, newValue: string): EditLog => ({ id: uuid(), entity, entityId, patientDayId: dayId, field, oldValue, newValue, authorInitials: i.authorInitials, at, deviceId: dev });
+  await db.transaction('rw', [db.outcomes, db.days, db.prescriptions, db.infEvents, db.edits], async () => {
+    const days = await db.days.where('patientId').equals(patientId).toArray();
+    const logs: EditLog[] = [log('исход', out.id, patientDayId, 'записан', '', `${outcomeLabel(out.kind)} · ${hhmm(out.time)} · ${out.doctor}${out.kind === 'euthanized' ? ' · согласие владельца получено' : ''}`)];
+    for (const d of days) {
+      await db.days.update(d.id, { closedAt: out.time });
+      logs.push(log('сутки', d.id, d.id, 'closedAt', d.closedAt ?? '', out.time));
+      for (const r of await db.prescriptions.where('patientDayId').equals(d.id).toArray()) {
+        if (r.cancelledAt) continue;
+        await db.prescriptions.update(r.id, { cancelledAt: out.time, cancelledBy: i.authorInitials });
+        out.cancelledRxIds.push(r.id);
+        logs.push(log('назначение', r.id, d.id, 'cancelledAt', '', out.time));
+      }
+    }
+    const views = buildInfusions(await db.infEvents.where('patientId').equals(patientId).toArray());
+    for (const v of views) {
+      if (!v.current) continue;
+      const stop: InfEvent = { id: uuid(), patientId, patientDayId, infusionId: v.infusionId, kind: 'stop', time: new Date(Math.max(new Date(out.time).getTime(), v.lastEventMs)).toISOString(),
+        solution: '', additives: '', rate: '', rateUnit: '', auto: true, authorInitials: i.authorInitials, createdAt: at, deviceId: dev };
+      await db.infEvents.add(stop); out.stopEventIds.push(stop.id);
+      logs.push(log('инфузия', v.infusionId, patientDayId, 'остановлена исходом', '', hhmm(stop.time)));
+    }
+    await db.outcomes.add(out);
+    await db.edits.bulkAdd(logs);
+  });
+  return out;
+}
+/** Отмена исхода — исправление ошибки: причина обязательна, всё возвращается как было, запись остаётся в журнале. */
+export async function voidOutcome(outcomeId: string, by: string, reason: string): Promise<void> {
+  if (!by.trim()) throw new Error('Выберите инициалы');
+  if (!reason.trim()) throw new Error('Укажите причину отмены');
+  const out = await db.outcomes.get(outcomeId); if (!out || out.voidedAt) throw new Error('Исход уже отменён');
+  const at = nowIso(), dev = deviceId();
+  const log = (entity: string, entityId: string, dayId: string, field: string, oldValue: string, newValue: string): EditLog => ({ id: uuid(), entity, entityId, patientDayId: dayId, field, oldValue, newValue, authorInitials: by, at, deviceId: dev });
+  await db.transaction('rw', [db.outcomes, db.days, db.prescriptions, db.infEvents, db.edits], async () => {
+    const logs: EditLog[] = [log('исход', out.id, out.patientDayId, 'отменён', `${outcomeLabel(out.kind)} · ${hhmm(out.time)}`, `причина: ${reason.trim()}`)];
+    for (const d of await db.days.where('patientId').equals(out.patientId).toArray()) {
+      await db.days.update(d.id, { closedAt: undefined });
+      logs.push(log('сутки', d.id, d.id, 'closedAt', d.closedAt ?? '', ''));
+    }
+    for (const id of out.cancelledRxIds) {
+      const r = await db.prescriptions.get(id);
+      if (r && r.cancelledAt === out.time) { await db.prescriptions.update(id, { cancelledAt: null, cancelledBy: null }); logs.push(log('назначение', id, r.patientDayId, 'cancelledAt', out.time, '')); }
+    }
+    for (const id of out.stopEventIds) {
+      const e = await db.infEvents.get(id);
+      if (e && !e.voidedAt) { await db.infEvents.update(id, { voidedAt: at, voidedBy: by }); logs.push(log('инфузия', e.infusionId, e.patientDayId, 'остановка исходом снята', hhmm(e.time), '')); }
+    }
+    await db.outcomes.update(out.id, { voidedAt: at, voidedBy: by, voidReason: reason.trim() });
+    await db.edits.bulkAdd(logs);
+  });
+}
+
+// ───────── Инфузии ─────────
+export async function addInfEvent(e: Omit<InfEvent, 'id' | 'createdAt' | 'deviceId'>): Promise<InfEvent> {
+  if (await activeOutcomeFor(e.patientId)) throw new Error(CLOSED_ERR);
+  const ev: InfEvent = { ...e, id: uuid(), createdAt: nowIso(), deviceId: deviceId() };
+  await db.infEvents.add(ev);
+  return ev;
+}
+/** Отменить запись инфузии (ошибка ввода): пометка с записью в журнале, сама запись остаётся. */
+export async function voidInfEvent(ev: InfEvent, by: string): Promise<void> {
+  if (await activeOutcomeFor(ev.patientId)) throw new Error(CLOSED_ERR);
+  await updateWithLog(db.infEvents, 'инфузия', ev.patientDayId, ev, { voidedAt: nowIso(), voidedBy: by }, by);
+}
