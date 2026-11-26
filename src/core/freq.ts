@@ -33,3 +33,12 @@ export function freqSlots(fr: Freq, firstHour: number | null): number[] {
   return freqHours(fr, firstHour).map(h => HOURS.indexOf(h)).filter(i => i >= 0).sort((a, b) => a - b);
 }
 export function freqByLabel(list: readonly Freq[], label: string): Freq | undefined { return list.find(x => x.label.toLowerCase() === label.trim().toLowerCase()); }
+
+/** Одна сетка часов: первое касание расставляет кратность, следующие — включают или выключают час. */
+export function tapHour(slots: number[], fr: Freq, hour: number): { slots: number[]; firstHour: number | null } {
+  const i = HOURS.indexOf(hour);
+  if (i < 0) return { slots: [...slots], firstHour: hour };
+  if (slots.length === 0) return { slots: freqSlots(fr, hour), firstHour: hour };
+  const next = slots.includes(i) ? slots.filter(x => x !== i) : [...slots, i].sort((a, b) => a - b);
+  return { slots: next, firstHour: hour };
+}

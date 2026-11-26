@@ -2,9 +2,10 @@ import { useEffect, useState } from 'react';
 import { PatientList } from './PatientList';
 import { DayScreen } from './DayScreen';
 import { Field, InitialsPicker, Sheet, useInitials } from './common';
-import { getDefaultWindow, setDefaultWindow } from '../db/db';
+import { getDefaultWindow, seedApprovedReference, setDefaultWindow } from '../db/db';
 import { NormsSheet } from './NormsSheet';
-import { ReferenceSheet } from './ReferenceSheet';
+import { ApprovedOffer, ReferenceSheet } from './ReferenceSheet';
+import { APPROVED_FILE, APPROVED_TITLE, approvedText } from '../core/approved';
 import { ListsSheet } from './ListsSheet';
 
 function applyTheme(t: string) { document.documentElement.classList.toggle('dark', t === 'dark'); }
@@ -12,11 +13,12 @@ function applyTheme(t: string) { document.documentElement.classList.toggle('dark
 export function App() {
   const [dayId, setDayId] = useState<string | null>(() => sessionStorage.getItem('icu.open'));
   const [me] = useInitials();
-  const [sheet, setSheet] = useState<'' | 'me' | 'settings' | 'norms' | 'ref' | 'lists'>('');
+  const [sheet, setSheet] = useState<'' | 'me' | 'settings' | 'norms' | 'ref' | 'lists' | 'approved'>('');
   const [theme, setTheme] = useState(() => localStorage.getItem('icu.theme') || 'light');
   const [win, setWin] = useState(() => String(getDefaultWindow() ?? ''));
   useEffect(() => { applyTheme(theme); localStorage.setItem('icu.theme', theme); }, [theme]);
   useEffect(() => { if (dayId) sessionStorage.setItem('icu.open', dayId); else sessionStorage.removeItem('icu.open'); }, [dayId]);
+  useEffect(() => { void seedApprovedReference().then(r => { if (r === 'offered') setSheet(s => s || 'approved'); }); }, []);
 
   const meChip = <button className={`chip ${me ? '' : 'warn'}`} onClick={() => setSheet('me')}>{me || 'Инициалы'}</button>;
   const gear = <button className="icon" aria-label="Настройки" onClick={() => setSheet('settings')}>⚙︎</button>;
@@ -27,6 +29,7 @@ export function App() {
         : <PatientList onOpen={setDayId} topRight={<>{meChip}{gear}</>} />}
       {sheet === 'me' && <Sheet title="Кто отмечает" onClose={() => setSheet('')}><InitialsPicker /></Sheet>}
       {sheet === 'ref' && <ReferenceSheet onClose={() => setSheet('')} />}
+      {sheet === 'approved' && <ApprovedOffer onClose={() => setSheet('')} />}
       {sheet === 'lists' && <ListsSheet onClose={() => setSheet('')} />}
       {sheet === 'norms' && <NormsSheet onClose={() => setSheet('')} />}
       {sheet === 'settings' && (
@@ -38,6 +41,10 @@ export function App() {
             <button className="btn sec" onClick={() => setSheet('norms')}>Нормы…</button>
             <button className="btn sec" onClick={() => setSheet('lists')}>Справочники: препараты, пути, сотрудники…</button>
             <button className="btn sec" onClick={() => setSheet('ref')}>Справочники: импорт / экспорт…</button>
+            <button className="btn sec" onClick={() => {
+              const url = URL.createObjectURL(new Blob([approvedText()], { type: 'application/json' }));
+              const a = document.createElement('a'); a.href = url; a.download = APPROVED_FILE; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000);
+            }}>Скачать {APPROVED_TITLE}</button>
             <div className="fl muted small" style={{ marginTop: 8 }}>Тема</div>
             <div className="seg">
               <button className={theme === 'light' ? 'on' : ''} onClick={() => setTheme('light')}>Светлая</button>

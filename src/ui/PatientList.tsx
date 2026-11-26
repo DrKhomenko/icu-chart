@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { createNextDay, createPatientDay, db, getDefaultWindow, updateWithLog, type PatientDay } from '../db/db';
-import { SEVERITIES, severityLabel, severityOf, type Severity } from '../core/severity';
+import { comparePatients, SEVERITIES, severityLabel, severityOf, type Severity } from '../core/severity';
 import { dayKeyFor, nextDayKey, ruDate } from '../core/day';
 import { overdueSplit, overdueText } from '../core/compute';
 import { SPECIES, STATUSES } from '../core/rows';
@@ -23,7 +23,9 @@ export function PatientList({ onOpen, topRight }: { onOpen: (id: string) => void
     const od = last ? overdueSplit(last, data!.rxs.filter(r => r.patientDayId === last.id), data!.events.filter(e => e.patientDayId === last.id), now, win) : { rx: 0, mon: 0 };
     const hasW = last ? data!.events.some(e => e.patientDayId === last.id && e.kind === 'weight' && e.status !== 'void') : false;
     return { p, days, last, od, hasW };
-  }).filter(r => r.last).sort((a, b) => (b.od.rx + b.od.mon) - (a.od.rx + a.od.mon) || a.p.name.localeCompare(b.p.name));
+  }).filter(r => r.last).sort((a, b) => comparePatients(
+      { severity: severityOf(a.last), overdue: a.od.rx + a.od.mon, name: a.p.name },
+      { severity: severityOf(b.last), overdue: b.od.rx + b.od.mon, name: b.p.name }));
 
   return (
     <>
@@ -46,10 +48,10 @@ export function PatientList({ onOpen, topRight }: { onOpen: (id: string) => void
                   <span className="tag">{ruDate(last!.date)}</span>
                 </div>
                 {last!.problems && <div className="muted" style={{ marginTop: 6, fontSize: 15 }}>{last!.problems}</div>}
-                {!hasW && <div className="small" style={{ color: 'var(--amber)', marginTop: 6, fontWeight: 600 }}>Нет веса на эти сутки</div>}
               </button>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
                 <button className={`sevbtn sev-${severityOf(last) || 'none'}`} onClick={() => setSevDay(last!.id)}>{severityOf(last) ? `Тяжесть: ${severityLabel(severityOf(last)).toLowerCase()}` : 'Тяжесть: не задана'}</button>
+                {!hasW && <span className="pill amber">Нет веса на эти сутки</span>}
                 {last!.date < today && <button className="link" onClick={async () => { let k = last!.date; while (k < today) k = nextDayKey(k); onOpen((await createNextDay(last!, k)).id); }}>Новые сутки</button>}
                 {days.slice(1, 4).map(d => <button key={d.id} className="link muted small" onClick={() => onOpen(d.id)}>{ruDate(d.date)}</button>)}
               </div>

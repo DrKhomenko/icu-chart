@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { getLastRoute, latestNorms, setLastRoute } from '../db/db';
 import { CRT_OPTIONS, doseWithUnit, formatMucosa, infusionMlPerHour, INFUSION_UNITS, initialRoute, isPmNo, isPmYes, parseMucosa, PM_NO, PM_YES, showPm, visibleRoutes } from '../core/lists';
-import { FREQ_KIND_LABEL, freqByLabel, freqSlots, type Freq } from '../core/freq';
+import { FREQ_KIND_LABEL, freqByLabel, freqSlots, tapHour, type Freq } from '../core/freq';
 import { flagsFor, groupLabel, groupOf, NORM_GROUPS, defaultGroup, type NormGroup } from '../core/norms';
 import { addEvent, db, nowIso, updateWithLog, uuid, deviceId, type MarkEvent, type Patient, type PatientDay, type Prescription } from '../db/db';
 import { HOURS, hhmm, hourLabel, SLOTS, slotStart, slotsEvery, slotIndexOf } from '../core/day';
@@ -171,10 +171,11 @@ export function RxSheet({ day, rx, onClose }: { day: PatientDay; rx?: Prescripti
       <div className="seg">{freqs.filter(fr => fr.kind !== 'timed').map(fr => <button key={fr.label} className={f.frequency === fr.label ? 'on' : ''} onClick={() => pickFreq(fr, firstHour)}>{fr.label}</button>)}</div>
       {curFreq && <div className="muted small" style={{ marginTop: 6 }}>{FREQ_KIND_LABEL[curFreq.kind]}{curFreq.fixedHours.length ? ` · часы клиники: ${curFreq.fixedHours.join(', ')}` : ''}</div>}
       {!noSlots && <>
-        <div className="muted small" style={{ margin: '12px 2px 6px' }}>{curFreq?.fixedHours.length ? 'Часы выполнения (часы клиники, можно поправить касанием)' : 'Первый час, остальные расставятся сами'}</div>
-        {!curFreq?.fixedHours.length && <div className="seg">{HOURS.map(h => <button key={h} className={firstHour === h ? 'on' : ''} onClick={() => { setFirstHour(h); if (curFreq) setSlots(freqSlots(curFreq, h)); else setSlots([HOURS.indexOf(h)]); }}>{h === 0 ? 0 : h}</button>)}</div>}
-        <div className="muted small" style={{ margin: '12px 2px 6px' }}>Часы в сетке (касанием можно добавить или убрать)</div>
-        <div className="seg">{Array.from({ length: SLOTS }, (_, i) => <button key={i} className={slots.includes(i) ? 'on' : ''} onClick={() => toggle(i)}>{hourLabel(i)}</button>)}</div>
+        <div className="muted small" style={{ margin: '12px 2px 6px' }}>{curFreq?.fixedHours.length ? 'Часы клиники уже расставлены. Касанием можно добавить или убрать час.' : 'Касание первого часа расставит остальные. Повторным касанием можно добавить или убрать час.'}</div>
+        <div className="seg">{HOURS.map((h, i) => <button key={h} className={slots.includes(i) ? 'on' : ''} onClick={() => {
+          if (curFreq) { const r = tapHour(slots, curFreq, h); setFirstHour(r.firstHour); setSlots(r.slots); }
+          else toggle(i);
+        }}>{hourLabel(i)}</button>)}</div>
       </>}
       {noSlots && <div className="info" style={{ marginTop: 10 }}>{kind === 'prn' ? 'По требованию: кружков нет, каждое введение отмечается в сетке с временем.' : 'Постоянная инфузия: кружков нет, строка показывает полосу «CRI — см. инфузию».'}</div>}
       <div className="muted small" style={{ marginTop: 8 }}>Пересчёт мг/кг → мл по весу дня появится на этапе 3.</div>

@@ -1,6 +1,7 @@
-import { useRef, useState } from 'react';
-import { applyReference, currentReference } from '../db/db';
+import { useEffect, useRef, useState } from 'react';
+import { applyApprovedReference, applyReference, currentReference, setApprovedRefFlag } from '../db/db';
 import { emptyTemplate, exportReference, parseReference, previewImport, type ListDiff, type ParsedRef, type Preview } from '../core/reference';
+import { APPROVED_FILE, APPROVED_TITLE, approvedText, parseApproved } from '../core/approved';
 import { ymd } from '../core/day';
 import { InitialsPicker, Sheet, useInitials } from './common';
 
@@ -34,6 +35,7 @@ export function ReferenceSheet({ onClose }: { onClose: () => void }) {
       <div className="actions" style={{ marginTop: 0 }}>
         <button className="btn sec" onClick={exp}>Экспорт</button>
         <button className="btn sec" onClick={() => download('icu-reference-template.json', emptyTemplate())}>Пустой шаблон</button>
+        <button className="btn sec" onClick={() => download(APPROVED_FILE, approvedText())}>Скачать {APPROVED_TITLE}</button>
         <button className="btn sec" onClick={() => file.current?.click()}>Импорт…</button>
       </div>
       <input ref={file} type="file" accept="application/json,.json" style={{ display: 'none' }} onChange={e => { void pick(e.target.files?.[0]); e.target.value = ''; }} />
@@ -52,6 +54,40 @@ export function ReferenceSheet({ onClose }: { onClose: () => void }) {
           {p && p.total > 0 && <div className="actions"><button className="btn pri" disabled={!me} onClick={run}>Импортировать</button></div>}
         </div>
       )}
+    </Sheet>
+  );
+}
+
+
+/** Разовое предложение импортировать утверждённый справочник, если на устройстве уже есть свои данные. */
+export function ApprovedOffer({ onClose }: { onClose: () => void }) {
+  const [me] = useInitials();
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const [done, setDone] = useState('');
+  const [err, setErr] = useState('');
+  useEffect(() => { void currentReference().then(cur => setPreview(previewImport(cur, parseApproved()))); }, []);
+  const run = async () => {
+    if (!me) return;
+    const r = await applyApprovedReference();
+    setDone(`Импортировано: ${r.changes} изм.${r.normsVersion ? `, нормы — версия ${r.normsVersion}` : ''}`);
+  };
+  const later = () => { setApprovedRefFlag('dismissed'); onClose(); };
+  return (
+    <Sheet title={`Доступен ${APPROVED_TITLE}`} onClose={later}>
+      <div className="muted small" style={{ marginBottom: 10 }}>На этом устройстве уже есть справочники. Файл утверждён 26.11.2026, А. Хоменко. Разделы из файла (нормы, препараты, пути, кратности, слизистые) заменят текущие; сотрудники и списки стула, рвоты и сознания, которых в файле нет, не изменятся. Нужно подтверждение.</div>
+      {!me && <div style={{ marginBottom: 12 }}><div className="err" style={{ marginBottom: 8 }}>Для импорта выберите, кто вносит</div><InitialsPicker compact /></div>}
+      {err && <div className="err">{err}</div>}
+      {done && <div className="info">{done}<div className="actions"><button className="btn pri" onClick={onClose}>Закрыть</button></div></div>}
+      {!done && preview && <div className="info">
+        {preview.total === 0 ? 'Файл совпадает с текущими справочниками.' : <>
+          {preview.normChanges > 0 && <div>Нормы: изменится полей {preview.normChanges} (будет новая версия)</div>}
+          {list(preview.drugs, 'Препараты')}{list(preview.routes, 'Пути введения')}{list(preview.freqs, 'Кратности')}{list(preview.mucosa, 'Слизистые')}
+        </>}
+      </div>}
+      {!done && <div className="actions">
+        <button className="btn pri" disabled={!me || !preview || preview.total === 0} onClick={run}>Импортировать</button>
+        <button className="btn sec" onClick={later}>Позже</button>
+      </div>}
     </Sheet>
   );
 }

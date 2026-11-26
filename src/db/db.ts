@@ -2,6 +2,7 @@ import Dexie, { type Table } from 'dexie';
 import type { MonValue } from '../core/carry';
 import type { MarkStatus } from '../core/state';
 import { DEFAULT_FREQS, type Freq, type FreqKind } from '../core/freq';
+import { APPROVED_BY, APPROVED_LOG, parseApproved } from '../core/approved';
 import { diffDrugs, diffFreqs, diffMucosa, diffRoutes, diffStaff, mergeNorms, type Current, type Drug, type ParsedRef } from '../core/reference';
 import { DEFAULT_MUCOSA, type Mucosa, type Staff } from '../core/lists';
 import { diffNorms, emptyNorms, type Flag, type NormSet, type NormsData } from '../core/norms';
@@ -162,7 +163,7 @@ export async function currentReference(): Promise<Current & { normsVersion: numb
     mucosa: await refList('mucosa'), stool: await refList('stool'), vomit: await refList('vomit'), mental: await refList('mental'), normsVersion: n?.version ?? null };
 }
 /** Применить разобранный файл: нормы — новая версия норм, списки — новые версии; всё пишется в журнал правок. */
-export async function applyReference(imp: ParsedRef, authorInitials: string): Promise<{ normsVersion: number | null; changes: number }> {
+export async function applyReference(imp: ParsedRef, authorInitials: string, logNote?: string): Promise<{ normsVersion: number | null; changes: number }> {
   const cur = await currentReference();
   let changes = 0, normsVersion: number | null = null;
   if (imp.norms) { const set = await saveNorms(mergeNorms(cur.norms, imp.norms), authorInitials); if (set) { normsVersion = set.version; changes += diffNorms(cur.norms, set.data).length; } }
@@ -195,8 +196,37 @@ export async function applyReference(imp: ParsedRef, authorInitials: string): Pr
   if (imp.staff) await lst('staff', diffStaff(cur.staff, imp.staff), imp.staff);
   if (imp.mucosa) await lst('mucosa', diffMucosa(cur.mucosa, imp.mucosa), imp.mucosa);
   for (const k of ['stool', 'vomit', 'mental'] as const) if (imp[k]) await lst(k, diffRoutes(cur[k], imp[k]!), imp[k]!);
+  if (logNote) {
+    await db.edits.add({ id: uuid(), entity: 'справочники', entityId: '', patientDayId: '', field: 'импорт', oldValue: '', newValue: logNote, authorInitials, at: nowIso(), deviceId: deviceId() });
+  }
   return { normsVersion, changes };
 }
+
+const APPROVED_FLAG = 'icu.approvedRef';
+let approvedFlagMem = '';
+export function approvedRefFlag(): string {
+  try { return localStorage.getItem(APPROVED_FLAG) || approvedFlagMem; } catch { return approvedFlagMem; }
+}
+export function setApprovedRefFlag(v: 'applied' | 'dismissed' | '') {
+  approvedFlagMem = v;
+  try { if (v) localStorage.setItem(APPROVED_FLAG, v); else localStorage.removeItem(APPROVED_FLAG); } catch { /* нет хранилища */ }
+}
+export async function isReferenceStoreEmpty(): Promise<boolean> {
+  return (await db.normSets.count()) === 0 && (await db.refSets.count()) === 0;
+}
+/** Записать утверждённый справочник через тот же путь, что и импорт из файла. */
+export async function applyApprovedReference(): Promise<{ normsVersion: number | null; changes: number }> {
+  const r = await applyReference(parseApproved(), APPROVED_BY, APPROVED_LOG);
+  setApprovedRefFlag('applied');
+  return r;
+}
+/** На пустом устройстве — записать сразу. Если справочники уже есть — не затирать, вернуть «offered». */
+export async function seedApprovedReference(): Promise<'seeded' | 'offered' | 'done'> {
+  if (await isReferenceStoreEmpty()) { await applyApprovedReference(); return 'seeded'; }
+  if (approvedRefFlag() === 'applied' || approvedRefFlag() === 'dismissed') return 'done';
+  return 'offered';
+}
+
 
 export async function addPhoto(p: Omit<Photo, 'id' | 'createdAt' | 'deviceId'>): Promise<Photo> {
   const ph: Photo = { ...p, id: uuid(), createdAt: nowIso(), deviceId: deviceId() };
