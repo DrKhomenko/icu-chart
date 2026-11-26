@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { getLastRoute, latestNorms, setLastRoute } from '../db/db';
-import { CRT_OPTIONS, doseWithUnit, formatMucosa, infusionMlPerHour, INFUSION_UNITS, initialRoute, parseMucosa, rxLine, SIMPLE_LISTS } from '../core/lists';
+import { CRT_OPTIONS, doseWithUnit, formatMucosa, infusionMlPerHour, INFUSION_UNITS, initialRoute, isPmNo, isPmYes, parseMucosa, PM_NO, PM_YES, showPm, visibleRoutes } from '../core/lists';
 import { FREQ_KIND_LABEL, freqByLabel, freqSlots, type Freq } from '../core/freq';
 import { flagsFor, groupLabel, groupOf, NORM_GROUPS, defaultGroup, type NormGroup } from '../core/norms';
 import { addEvent, db, nowIso, updateWithLog, uuid, deviceId, type MarkEvent, type Patient, type PatientDay, type Prescription } from '../db/db';
@@ -13,7 +13,7 @@ import { parseWeight, validateMark } from '../core/validate';
 import { monSlots, nextRxInHour, stateOf, type Task } from '../core/compute';
 import { STATE_LABEL } from '../core/state';
 import { Field, InitialsPicker, Sheet, StaffPick, Toast, useInitials, useRefList } from './common';
-import { Dot, showValue } from './DayScreen';
+import { Dot, RxLine } from './DayScreen';
 
 function NeedInitials() { const [me] = useInitials(); return me ? null : <div style={{ margin: '12px 0' }}><div className="err" style={{ marginBottom: 8 }}>Сначала выберите, кто отмечает</div><InitialsPicker compact /></div>; }
 function MeLine() { const [me] = useInitials(); return me ? <div className="muted small" style={{ marginTop: 10 }}>Запишется от: <b style={{ color: 'var(--txt)' }}>{me}</b></div> : null; }
@@ -123,6 +123,7 @@ export function RxSheet({ day, rx, onClose }: { day: PatientDay; rx?: Prescripti
   const [firstHour, setFirstHour] = useState<number | null>(rx?.slots.length ? HOURS[rx.slots[0]] : null);
   const [kind, setKind] = useState(rx?.freqKind ?? 'timed');
   const [confirmCancel, setConfirmCancel] = useState(false);
+  const [moreRoutes, setMoreRoutes] = useState(false);
   const s = (k: keyof typeof f) => (v: string) => setF({ ...f, [k]: v });
   const noSlots = kind === 'prn' || kind === 'cri';
   const ok = f.drug.trim() && f.prescribedBy.trim() && (slots.length > 0 || noSlots) && me;
@@ -157,14 +158,17 @@ export function RxSheet({ day, rx, onClose }: { day: PatientDay; rx?: Prescripti
         <Field label="Доза, мг/кг" value={f.doseMgKg} inputMode="decimal" onChange={s('doseMgKg')} />
         {(() => { const d = drugs.find(x => x.name.toLowerCase() === f.drug.trim().toLowerCase()); return d && (d.doseMin || d.doseMax) ? <div className="info w" style={{ alignSelf: 'center' }}>Диапазон по справочнику: {d.doseMin || '—'}–{d.doseMax || '—'} мг/кг</div> : null; })()}
         {routes.length > 0
-          ? <div className="w"><div className="muted small" style={{ margin: '4px 2px 6px' }}>Путь введения</div><div className="seg">{routes.map(r => <button key={r} className={f.route === r ? 'on' : ''} onClick={() => { routeTouched.current = true; s('route')(f.route === r ? '' : r); }}>{r}</button>)}</div></div>
+          ? <div className="w"><div className="muted small" style={{ margin: '4px 2px 6px' }}>Путь введения</div><div className="seg">{visibleRoutes(routes, f.route, moreRoutes).shown.map(r => <button key={r} className={f.route === r ? 'on' : ''} onClick={() => { routeTouched.current = true; s('route')(f.route === r ? '' : r); }}>{r}</button>)}
+            {visibleRoutes(routes, f.route, moreRoutes).hasMore && !moreRoutes && <button onClick={() => setMoreRoutes(true)}>ещё…</button>}</div></div>
           : <Field label="Путь" value={f.route} onChange={s('route')} placeholder="список путей — Настройки → Справочники" />}
         <Field label="Окно, ± мин" value={f.windowMin} inputMode="numeric" onChange={x => s('windowMin')(x.replace(/\D/g, ''))} placeholder="из настроек" />
         <Field label="Кто назначил" value={f.prescribedBy} onChange={s('prescribedBy')} wide />
         <StaffPick value={f.prescribedBy} onPick={s('prescribedBy')} />
       </div>
       <div className="muted small" style={{ margin: '14px 2px 6px' }}>Кратность</div>
-      <div className="seg">{freqs.map(fr => <button key={fr.label} className={f.frequency === fr.label ? 'on' : ''} onClick={() => pickFreq(fr, firstHour)}>{fr.label}</button>)}</div>
+      <div className="seg">{freqs.filter(fr => fr.kind === 'timed').map(fr => <button key={fr.label} className={f.frequency === fr.label ? 'on' : ''} onClick={() => pickFreq(fr, firstHour)}>{fr.label}</button>)}</div>
+      <div className="muted small" style={{ margin: '10px 2px 6px' }}>Разово, по требованию и постоянная инфузия</div>
+      <div className="seg">{freqs.filter(fr => fr.kind !== 'timed').map(fr => <button key={fr.label} className={f.frequency === fr.label ? 'on' : ''} onClick={() => pickFreq(fr, firstHour)}>{fr.label}</button>)}</div>
       {curFreq && <div className="muted small" style={{ marginTop: 6 }}>{FREQ_KIND_LABEL[curFreq.kind]}{curFreq.fixedHours.length ? ` · часы клиники: ${curFreq.fixedHours.join(', ')}` : ''}</div>}
       {!noSlots && <>
         <div className="muted small" style={{ margin: '12px 2px 6px' }}>{curFreq?.fixedHours.length ? 'Часы выполнения (часы клиники, можно поправить касанием)' : 'Первый час, остальные расставятся сами'}</div>
@@ -199,18 +203,26 @@ export function QuickEntry({ day, slot, events, species, onClose, onSlot }: { sp
   const rows = all ? MON_ROWS : plannedRows;
   const [draft, setDraft] = useState<Draft>(() => { const d: Draft = {}; for (const [k, e] of Object.entries(current)) if (e.status !== 'void' && !e.carried) d[k] = e.value ?? undefined; return d; });
   const [cleared, setCleared] = useState<Set<string>>(new Set());
+  const slotNote = mon.filter(e => e.slot === slot && e.note && e.status !== 'void').sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]?.note
+    ?? (current['note'] && current['note'].status !== 'void' ? String(current['note'].value ?? '') : '');
+  const [note, setNote] = useState(slotNote || '');
   const set = (id: string, v: MonValue) => setDraft({ ...draft, [id]: v });
   const clear = (id: string) => { const n = new Set(cleared); n.add(id); setCleared(n); };
   const save = async (next: boolean) => {
     const results = applyCarryForward(rows.map(r => r.id).filter(id => !current[id] || current[id].carried || current[id].status === 'void' || !isEmptyValue(draft[id])), draft, prev, cleared);
     const at = new Date();
+    let wrote = 0;
     for (const r of results) {
       const c = current[r.rowId];
       if (c && JSON.stringify(c.value) === JSON.stringify(r.value) && !!c.carried === r.carried) continue;
       const group = groupOf(day, species);
       const flags = norms && group ? flagsFor(r.rowId, r.value, norms.data, group) : {};
       await addEvent({ patientDayId: day.id, kind: 'mon', rowId: r.rowId, slot, time: at.toISOString(), value: r.value, status: 'done', carried: r.carried, authorInitials: me,
-        ...(norms && group ? { normsVersionId: norms.id, flags } : {}) });
+        ...(note.trim() ? { note: note.trim() } : {}), ...(norms && group ? { normsVersionId: norms.id, flags } : {}) });
+      wrote++;
+    }
+    if (note.trim() && !wrote && (!current['note'] || current['note'].value !== note.trim())) {
+      await addEvent({ patientDayId: day.id, kind: 'mon', rowId: 'note', slot, time: at.toISOString(), value: note.trim(), status: 'done', authorInitials: me, note: note.trim() });
     }
     if (next && slot < SLOTS - 1) onSlot(slot + 1); else onClose();
   };
@@ -250,17 +262,24 @@ export function QuickEntry({ day, slot, events, species, onClose, onSlot }: { sp
               {!canClear && isEmptyValue(v) && p && <div className="muted small" style={{ marginTop: 8 }}>Прошлое: {p}</div>}
             </div></div>;
           }
+          const pmOn = (yes: boolean) => r.kind === 'pm' && (yes ? isPmYes(sv) : isPmNo(sv));
+          const chosen = r.kind === 'pm' ? (isPmYes(sv) || isPmNo(sv) || opts.includes(sv)) : opts.includes(sv);
           return <div className="qrow" key={r.id}><div className="ql">{r.label}{r.unit && <small>{r.unit}</small>}</div>
-            {r.kind === 'pm'
-              ? <div className="pmrow"><div className="seg">{['+', '−', ...opts].map(x => <button key={x} className={sv === x ? 'on' : ''} onClick={() => set(r.id, sv === x ? '' : x)}>{x}</button>)}</div>
-                <Field label="или текст" value={sv === '+' || sv === '−' || opts.includes(sv) ? '' : sv} placeholder={p} onChange={x => set(r.id, x)} onClear={canClear ? () => clear(r.id) : undefined} /></div>
-              : r.id === 'mental' && opts.length > 0
-                ? <div><div className="seg" style={{ marginBottom: 8 }}>{opts.map(x => <button key={x} className={sv === x ? 'on' : ''} onClick={() => set(r.id, sv === x ? '' : x)}>{x}</button>)}</div>
-                  <Field label="или текст" value={opts.includes(sv) ? '' : sv} placeholder={p} onChange={x => set(r.id, x)} onClear={canClear ? () => clear(r.id) : undefined} /></div>
+            {r.kind === 'pm' || (r.id === 'mental' && opts.length > 0)
+              ? <div>
+                  <div className="seg">{r.kind === 'pm' ? <>
+                    <button className={pmOn(true) ? 'on' : ''} onClick={() => set(r.id, pmOn(true) ? '' : PM_YES)}>{PM_YES}</button>
+                    <button className={pmOn(false) ? 'on' : ''} onClick={() => set(r.id, pmOn(false) ? '' : PM_NO)}>{PM_NO}</button>
+                  </> : null}
+                  {opts.map(x => <button key={x} className={sv === x ? 'on' : ''} onClick={() => set(r.id, sv === x ? '' : x)}>{x}</button>)}</div>
+                  {sv && !chosen && <div className="muted small" style={{ marginTop: 6 }}>Сейчас: {showPm(sv)}</div>}
+                  {canClear && <div className="muted small" style={{ marginTop: 6 }}>Прошлое: {showPm(p)} <button className="link" style={{ minHeight: 0 }} onClick={() => clear(r.id)}>не переносить ×</button></div>}
+                </div>
               : <Field label={r.label} value={sv} placeholder={p} inputMode={r.kind === 'num' ? (r.decimal ? 'decimal' : 'numeric') : 'text'} onChange={x => set(r.id, x)} onClear={canClear ? () => clear(r.id) : undefined} />}
           </div>;
         })}
       </div>
+      <Field label="Заметка к этому часу" value={note} onChange={setNote} wide />
       <MeLine />
       <div className="actions"><button className="btn sec" disabled={!me} onClick={() => save(true)}>Далее и след. час</button><button className="btn pri" disabled={!me} onClick={() => save(false)}>Далее</button></div>
     </Sheet>
@@ -289,7 +308,7 @@ export function MarkSheet({ day, task, rxs, events, weightKg, now, win, onClose,
   return (
     <Sheet key={task.rowId + task.slot} title={`${rx.drug} · ${hourLabel(task.slot)}:00`} onClose={onClose}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}><Dot st={st} /><b style={{ fontSize: 17 }}>{STATE_LABEL[st] || 'не запланировано'}</b></div>
-      <div className="info">{rxLine(rx)}
+      <div className="info"><RxLine rx={rx} />
         <div className="muted small">Назначил: {rx.prescribedBy} · вес дня: {weightKg ? `${String(weightKg).replace('.', ',')} кг` : 'не внесён'}</div></div>
       {closed && last ? <>
         <div className="info" style={{ marginTop: 10 }}>

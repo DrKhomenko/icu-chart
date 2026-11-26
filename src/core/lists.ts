@@ -29,9 +29,35 @@ export function parseMucosa(v: string): { mucosa: string; crt: string } {
 export function mucosaColor(list: readonly Mucosa[], name: string): string | null { return list.find(m => m.name.toLowerCase() === name.toLowerCase())?.color ?? null; }
 export const crtShort = (c: string): string => c.replace(' с', '');
 
-/** Строка назначения: «доза мг/кг · концентрация · путь · кратность», пропуск — «—». */
-export function rxLine(rx: { doseMgKg: string; concentration: string; concUnit: string; route: string; frequency: string }): string {
-  return [rx.doseMgKg ? `${rx.doseMgKg} мг/кг` : '—', rx.concentration ? `${rx.concentration} ${rx.concUnit}` : '—', rx.route || '—', rx.frequency || '—'].join(' · ');
+export const PM_YES = 'было';
+export const PM_NO = 'не было';
+export const isPmYes = (v: string) => v === '+' || v === PM_YES;
+export const isPmNo = (v: string) => v === '−' || v === '-' || v === PM_NO;
+/** Старые отметки «+» / «−» показываются словами. */
+export function showPm(v: string): string { return isPmYes(v) ? PM_YES : isPmNo(v) ? PM_NO : v; }
+
+export type RxPart = { kind: 'text' | 'nodose'; text: string };
+export type RxLike = { doseMgKg: string; concentration: string; concUnit: string; route: string; frequency: string };
+/** Части строки назначения: нет дозы — отдельный признак (в сетке янтарная плашка), остальное без значения — «—». */
+export function rxParts(rx: RxLike): RxPart[] {
+  return [
+    rx.doseMgKg.trim() ? { kind: 'text', text: `${rx.doseMgKg} мг/кг` } : { kind: 'nodose', text: 'нет дозы' },
+    { kind: 'text', text: rx.concentration.trim() ? `${rx.concentration} ${rx.concUnit}`.trim() : '—' },
+    { kind: 'text', text: rx.route.trim() || '—' },
+    { kind: 'text', text: rx.frequency.trim() || '—' },
+  ];
+}
+export function rxLine(rx: RxLike): string { return rxParts(rx).map(p => p.text).join(' · '); }
+
+/** Первые 4 пути кнопками; выбранный, если он не в четвёрке, тоже виден; остальные — за «ещё…». */
+export function visibleRoutes(routes: readonly string[], selected: string, expanded: boolean, top = 4): { shown: string[]; hasMore: boolean } {
+  if (expanded || routes.length <= top) return { shown: [...routes], hasMore: routes.length > top };
+  const shown = routes.slice(0, top);
+  if (selected && !shown.some(r => r.toLowerCase() === selected.toLowerCase())) {
+    const extra = routes.find(r => r.toLowerCase() === selected.toLowerCase());
+    if (extra) shown.push(extra);
+  }
+  return { shown, hasMore: routes.length > shown.length };
 }
 /** Путь введения для нового назначения: из справочника препарата, иначе последний использованный; только если он есть в справочнике путей. */
 export function initialRoute(routes: readonly string[], last: string, drugDefault = ''): string {

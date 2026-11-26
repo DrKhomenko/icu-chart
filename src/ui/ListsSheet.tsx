@@ -2,17 +2,19 @@ import { useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { applyReference, currentReference } from '../db/db';
 import { parseReference, REF_FORMAT, type Drug } from '../core/reference';
+import { FREQ_KIND_LABEL, type Freq, type FreqKind } from '../core/freq';
 import type { Mucosa, Staff } from '../core/lists';
 import { Field, InitialsPicker, Sheet, useInitials } from './common';
 
-type Key = 'drugs' | 'routes' | 'staff' | 'mucosa' | 'stool' | 'vomit' | 'mental';
+type Key = 'drugs' | 'routes' | 'frequencies' | 'staff' | 'mucosa' | 'stool' | 'vomit' | 'mental';
 const TABS: { k: Key; l: string; hint: string }[] = [
   { k: 'drugs', l: 'Препараты', hint: 'Название, концентрация и путь по умолчанию подставляются в назначение. Диапазон доз — по желанию, вносит клиника.' },
   { k: 'routes', l: 'Пути введения', hint: 'Эти пути появятся кнопками в назначении.' },
+  { k: 'frequencies', l: 'Кратности', hint: 'Кнопки кратности в назначении: число введений в сутки, интервал и необязательные фиксированные часы. BID по умолчанию — ровно каждые 12 часов.' },
   { k: 'staff', l: 'Сотрудники', hint: 'ФИО, инициалы и роль. Инициалы выбираются кнопками при отметке.' },
   { k: 'mucosa', l: 'Слизистые', hint: 'Описание и цвет плашки в быстром вводе. Свой список можно менять.' },
-  { k: 'stool', l: 'Стул', hint: 'Варианты для кнопок строки «Стул». Пока пусто — только + / −.' },
-  { k: 'vomit', l: 'Рвота', hint: 'Варианты для кнопок строки «Рвота». Пока пусто — только + / −.' },
+  { k: 'stool', l: 'Стул', hint: 'Дополнительные варианты для строки «Стул». Пока пусто — кнопки «было» / «не было».' },
+  { k: 'vomit', l: 'Рвота', hint: 'Дополнительные варианты для строки «Рвота». Пока пусто — кнопки «было» / «не было».' },
   { k: 'mental', l: 'Сознание / боль', hint: 'Варианты для кнопок строки «Сознание / боль». Пока пусто — только текст.' },
 ];
 const emptyDrug: Drug = { name: '', concentration: '', concUnit: 'мг/мл', defaultRoute: '', doseMin: '', doseMax: '', note: '' };
@@ -25,9 +27,9 @@ function Editor({ k, saved, onDone }: { k: Key; saved: unknown[]; onDone: (msg: 
   const [errs, setErrs] = useState<string[]>([]);
   const upd = (i: number, patch: object) => setItems(items.map((x, j) => (j === i ? (typeof x === 'string' ? (patch as { v: string }).v : { ...(x as object), ...patch }) : x)));
   const rm = (i: number) => setItems(items.filter((_, j) => j !== i));
-  const blank = (): unknown => k === 'drugs' ? { ...emptyDrug } : k === 'staff' ? { fullName: '', initials: '', role: '' } : k === 'mucosa' ? { name: '', color: '#CCCCCC' } : '';
+  const blank = (): unknown => k === 'drugs' ? { ...emptyDrug } : k === 'staff' ? { fullName: '', initials: '', role: '' } : k === 'mucosa' ? { name: '', color: '#CCCCCC' } : k === 'frequencies' ? { label: '', kind: 'timed', perDay: null, intervalH: null, fixedHours: [] } : '';
   const save = async () => {
-    const cleaned = items.filter(x => (typeof x === 'string' ? x.trim() : Object.values(x as object).some(v => String(v).trim() && v !== '#CCCCCC' && v !== 'мг/мл')));
+    const cleaned = items.filter(x => typeof x === 'string' ? x.trim() : k === 'frequencies' ? !!(x as Freq).label.trim() : Object.values(x as object).some(v => String(v).trim() && v !== '#CCCCCC' && v !== 'мг/мл' && v !== 'timed'));
     const r = parseReference(JSON.stringify({ format: REF_FORMAT, formatVersion: 1, [k]: cleaned }));
     if (!r.ok || !r.data) { setErrs(r.errors); return; }
     const res = await applyReference(r.data, me);
@@ -44,6 +46,7 @@ function Editor({ k, saved, onDone }: { k: Key; saved: unknown[]; onDone: (msg: 
             <Field label="Путь по умолчанию" value={d.defaultRoute} onChange={v => upd(i, { defaultRoute: v })} wide />
             <Field label="Доза от, мг/кг" value={d.doseMin ?? ''} inputMode="decimal" onChange={v => upd(i, { doseMin: v })} />
             <Field label="Доза до, мг/кг" value={d.doseMax ?? ''} inputMode="decimal" onChange={v => upd(i, { doseMax: v })} />
+            <Field label="Заметка" value={d.note ?? ''} onChange={v => upd(i, { note: v })} wide />
           </div>; })()}
           {k === 'staff' && (() => { const d = x as Staff; return <div className="fields">
             <Field label="ФИО" value={d.fullName} onChange={v => upd(i, { fullName: v })} wide />
@@ -54,6 +57,17 @@ function Editor({ k, saved, onDone }: { k: Key; saved: unknown[]; onDone: (msg: 
             <Field label="Описание" value={d.name} onChange={v => upd(i, { name: v })} />
             <div className="field"><label>Цвет плашки</label><input type="color" value={d.color} onChange={e => upd(i, { color: e.target.value.toUpperCase() })} style={{ height: 32 }} /></div>
           </div>; })()}
+
+          {k === 'frequencies' && (() => { const d = x as Freq; const num = (v: string) => { const t = v.replace(',', '.').trim(); return t && isFinite(Number(t)) ? Number(t) : null; };
+            return <div className="fields">
+              <Field label="Название" value={d.label} onChange={v => upd(i, { label: v })} />
+              <div className="field"><label>Тип</label><select value={d.kind} onChange={e => upd(i, { kind: e.target.value as FreqKind })}>
+                {(Object.keys(FREQ_KIND_LABEL) as FreqKind[]).map(k => <option key={k} value={k}>{FREQ_KIND_LABEL[k]}</option>)}
+              </select></div>
+              <Field label="Раз в сутки" value={d.perDay == null ? '' : String(d.perDay)} inputMode="numeric" onChange={v => upd(i, { perDay: num(v) })} />
+              <Field label="Интервал, ч" value={d.intervalH == null ? '' : String(d.intervalH)} inputMode="numeric" onChange={v => upd(i, { intervalH: num(v) })} />
+              <Field label="Фиксированные часы, через запятую" value={d.fixedHours.join(', ')} onChange={v => upd(i, { fixedHours: v.split(/[\s,]+/).filter(Boolean).map(Number) })} wide />
+            </div>; })()}
           {typeof x === 'string' && <Field label="Вариант" value={x} onChange={v => upd(i, { v })} />}
           <Del onClick={() => rm(i)} />
         </div>

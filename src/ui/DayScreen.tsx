@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, getDefaultWindow, livePhotos, type MarkEvent, type PatientDay, type Photo, type Prescription } from '../db/db';
 import { catheterDay, hhmm, hourLabel, isNightSlot, isThirdHour, minutesIntoDay, ruDate, SLOTS, slotIndexOf } from '../core/day';
-import { crtShort, mucosaColor, parseMucosa, rxLine, type Mucosa } from '../core/lists';
+import { crtShort, mucosaColor, parseMucosa, rxParts, showPm, type Mucosa, type RxLike } from '../core/lists';
 import { monSlots, rxSlots, stateOf, type Task } from '../core/compute';
 import { MON_ROWS } from '../core/rows';
 import { severityLabel, severityOf } from '../core/severity';
@@ -71,7 +71,8 @@ export function DayScreen({ dayId, onBack, topRight }: { dayId: string; onBack: 
             <div className="kv"><span>Дата</span><b>{ruDate(day.date)}</b></div>
             <div className="kv"><span>День стационара</span><b>{day.hospitalDay || '—'}</b></div>
             <div className="kv"><span>Статус</span><b>{day.status || '—'}</b></div>
-            <div className="kv"><span>Тяжесть</span><b>{severityLabel(severityOf(day))}</b></div>
+            <div className="kv"><span>Тяжесть</span><b>{severityLabel(severityOf(day))}</b>
+              {!w && <button className="pill amber" onClick={() => setOpen({ t: 'weight' })}>Нет веса на эти сутки</button>}</div>
             <div className="kv"><span>Группа норм</span><b>{groupLabel(groupOf(day, patient?.species))}</b></div>
             <div className="kv"><span>Код</span><b>{patient?.code || '—'}</b></div>
             <div className="kv"><span>Ответственный врач</span><b>{day.doctor || '—'}</b></div>
@@ -84,7 +85,6 @@ export function DayScreen({ dayId, onBack, topRight }: { dayId: string; onBack: 
             <div className="kv wide"><span>Проблемы</span><b>{day.problems || '—'}</b></div>
             {day.attention && <div className="kv wide att"><span>Внимание</span><b>{day.attention}</b></div>}
           </div>
-          {!w && <div className="banner">Вес на эти сутки не внесён. Без него дозы не считаются. <button className="link" onClick={() => setOpen({ t: 'weight' })}>Внести вес</button></div>}
           <div style={{ marginTop: 10 }}><button className="link" onClick={() => setOpen({ t: 'header' })}>Изменить шапку</button></div>
         </div>
 
@@ -93,7 +93,7 @@ export function DayScreen({ dayId, onBack, topRight }: { dayId: string; onBack: 
         <div className="legend">
           <span><Dot st="planned" small />запланировано</span><span><Dot st="due" small />пора</span><span><Dot st="overdue" />назначение просрочено</span><span><Dot st="overdue" mon />замер просрочен</span>
           <span><Dot st="done" small />сделано</span><span><Dot st="skipped" small />пропущено с причиной</span>
-          <span>серым — перенесено с прошлого часа · * — МАД вручную</span>
+          <span>серым — перенесено с прошлого часа · * — МАД вручную · касание часа — ввод</span>
         </div>
 
         <div className="blocks">
@@ -152,7 +152,7 @@ function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen }: { day: P
     <div className="gridwrap" ref={wrap}>
       <div className="grid">
         {mins != null && <div className="now" style={{ left: `calc(var(--lw) + var(--cw) * ${mins / 60})` }} />}
-        <div className="gr hr"><div className="gl"><span className="s">Касание часа — ввод</span></div>
+        <div className="gr hr"><div className="gl" />
           {slots.map(i => <button key={i} className={nc(i, nowSlot === i ? 'cur' : '')} onClick={() => setOpen({ t: 'quick', slot: i })}>{hourLabel(i)}</button>)}</div>
         <div className="gr sec"><div className="gl">Мониторинг</div>{slots.map(i => <div key={i} className={nc(i)} style={{ minHeight: 34 }} />)}</div>
         {MON_ROWS.map(r => (
@@ -165,7 +165,7 @@ function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen }: { day: P
               const st = planned && !val ? stateOf({ kind: 'mon', rowId: r.id, slot: i }, day, rxs, events, now, win) : 'none';
               return (
                 <button key={i} className={nc(i, `${e?.carried ? 'carried' : ''} ${r.kind === 'text' ? 'txt' : ''} ${r.kind === 'bp' ? 'bp' : ''} ${val?.oor ? 'oor' : ''}`)} onClick={() => setOpen({ t: 'quick', slot: i })} aria-label={`${r.label} ${hourLabel(i)}`}>
-                  {val ? (r.id === 'mucosa' ? <MucosaCell v={e!.value} list={mucosa} /> : <>{val.main}{val.sub && <span className="sub">{val.sub}</span>}</>) : <Dot st={st} small={st === 'planned'} mon />}
+                  {val ? (r.id === 'mucosa' ? <MucosaCell v={e!.value} list={mucosa} /> : <>{r.kind === 'pm' ? showPm(val.main) : val.main}{val.sub && <span className="sub">{val.sub}</span>}</>) : <Dot st={st} small={st === 'planned'} mon />}
                 </button>
               );
             })}
@@ -177,7 +177,7 @@ function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen }: { day: P
           <div className="gr" key={rx.id}>
             <button className={`gl ${rx.cancelledAt ? 'cx' : ''}`} onClick={() => setOpen({ t: 'rx', rx })}>
               <span className="n">{rx.drug}</span>
-              <span className="s rxl">{rxLine(rx)}</span>
+              <span className="s rxl"><RxLine rx={rx} /></span>
             </button>
             {(rx.freqKind === 'prn' || rx.freqKind === 'cri') && <div className="bandlab"><span className={rx.freqKind === 'cri' ? 'cri' : ''}>{rx.freqKind === 'cri' ? 'CRI — см. инфузию' : 'по требованию'}</span></div>}
             {slots.map(i => {
@@ -230,6 +230,10 @@ function Sheets(p: { open: Open; setOpen: (o: Open) => void; day: PatientDay; pa
     case 'diet': return <BlockSheet day={p.day} block="diet" weightKg={p.weightKg} onClose={close} />;
     case 'photo': return <PhotoSheet key={`${open.scope}${open.slot ?? ''}${open.caption ?? ''}`} day={p.day} patient={p.patient} scope={open.scope} slot={open.slot} caption={open.caption} nowSlot={slotIndexOf(p.day.date, p.now)} onClose={close} />;
   }
+}
+
+export function RxLine({ rx }: { rx: RxLike }) {
+  return <>{rxParts(rx).map((p, i) => <span key={i}>{i > 0 ? ' · ' : null}{p.kind === 'nodose' ? <span className="pill amber">нет дозы</span> : p.text}</span>)}</>;
 }
 
 function MucosaCell({ v, list }: { v: MonValue | null; list: readonly Mucosa[] }) {

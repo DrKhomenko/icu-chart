@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
-import { crtShort, DEFAULT_MUCOSA, doseWithUnit, fitSize, formatMucosa, infusionMlPerHour, initialRoute, mucosaColor, parseMucosa, rxLine } from './lists';
+import { crtShort, DEFAULT_MUCOSA, doseWithUnit, fitSize, formatMucosa, infusionMlPerHour, initialRoute, isPmNo, isPmYes, mucosaColor, parseMucosa, PM_NO, PM_YES, rxLine, rxParts, showPm, visibleRoutes } from './lists';
 import { hourLabel, HOURS, isThirdHour } from './day';
 import { MON_ROWS } from './rows';
 import { emptyTemplate, exportReference, parseReference, previewImport } from './reference';
@@ -17,10 +17,24 @@ describe('сетка и подписи', () => {
 });
 
 describe('строка назначения', () => {
-  it('«доза · концентрация · путь · кратность», пропуски — «—»', () => {
-    expect(rxLine({ doseMgKg: '', concentration: '', concUnit: 'мг/мл', route: '', frequency: '' })).toBe('— · — · — · —');
+  it('нет дозы — плашка, остальные пропуски — «—»', () => {
+    expect(rxLine({ doseMgKg: '', concentration: '', concUnit: 'мг/мл', route: '', frequency: '' })).toBe('нет дозы · — · — · —');
+    expect(rxParts({ doseMgKg: '', concentration: '10', concUnit: '%', route: 'п/к', frequency: '' })).toEqual([
+      { kind: 'nodose', text: 'нет дозы' }, { kind: 'text', text: '10 %' }, { kind: 'text', text: 'п/к' }, { kind: 'text', text: '—' },
+    ]);
     expect(rxLine({ doseMgKg: '2', concentration: '10', concUnit: 'мг/мл', route: 'в/в', frequency: 'BID' })).toBe('2 мг/кг · 10 мг/мл · в/в · BID');
-    expect(rxLine({ doseMgKg: '', concentration: '10', concUnit: '%', route: 'п/к', frequency: '' })).toBe('— · 10 % · п/к · —');
+  });
+  it('«было» / «не было» понимают старые «+» / «−»', () => {
+    expect(isPmYes('+') && isPmYes(PM_YES) && isPmNo('−') && isPmNo(PM_NO)).toBe(true);
+    expect(showPm('+')).toBe('было'); expect(showPm('−')).toBe('не было'); expect(showPm('жидкий')).toBe('жидкий');
+  });
+  it('пути: первые 4 и выбранный, остальные за «ещё…»', () => {
+    const r = ['в/в', 'в/м', 'п/к', 'п/о', 'ректально', 'местно'];
+    expect(visibleRoutes(r, '', false).shown).toEqual(['в/в', 'в/м', 'п/к', 'п/о']);
+    expect(visibleRoutes(r, '', false).hasMore).toBe(true);
+    expect(visibleRoutes(r, 'местно', false).shown).toEqual(['в/в', 'в/м', 'п/к', 'п/о', 'местно']);
+    expect(visibleRoutes(r, 'в/в', true).shown).toEqual(r);
+    expect(visibleRoutes(r.slice(0, 3), '', false).hasMore).toBe(false);
   });
   it('фактическая доза: только число + выбранная единица', () => {
     expect(doseWithUnit('0,47', 'мл')).toBe('0,47 мл'); expect(doseWithUnit('', 'мл')).toBe('');

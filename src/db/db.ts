@@ -28,6 +28,8 @@ export interface MarkEvent {
   value: MonValue | null; status: MarkStatus; reason?: string; carried?: boolean;
   /** Выход за норму, посчитанный в момент записи, и версия норм, по которой считали. Не пересчитывается. */
   flags?: Record<string, Flag>; normsVersionId?: string;
+  /** Общая заметка часа (быстрый ввод). Не заменяет значение строки. */
+  note?: string;
   authorInitials: string; createdAt: string; deviceId: string;
 }
 /** Фото: пациента (scope «patient») или строки/часа листа (scope «row», подпись — например «Рана»). Сжато на устройстве; удаление — только пометка. */

@@ -41,7 +41,7 @@ input,textarea,select{font:inherit;color:inherit;background:none;border:0;outlin
 .kv.wide{grid-column:1/-1}.kv.att b{color:var(--amber)}
 .bigw{font-size:30px!important;font-weight:700!important}
 /* сетка */
-.gridwrap{position:relative;overflow:auto;max-height:calc(100dvh - 150px);background:var(--card);border:1px solid var(--line);border-radius:18px;-webkit-overflow-scrolling:touch}
+.gridwrap{position:relative;overflow:auto;max-height:calc(100dvh - 150px);scroll-padding-top:42px;background:var(--card);border:1px solid var(--line);border-radius:18px;-webkit-overflow-scrolling:touch}
 .grid{position:relative;width:max-content;min-width:100%}
 .gr{display:flex;border-bottom:1px solid var(--gline)}
 .gr.sec{background:var(--field);font-size:12px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;color:var(--mut)}
@@ -134,7 +134,7 @@ input,textarea,select{font:inherit;color:inherit;background:none;border:0;outlin
 .swgrid{display:flex;flex-wrap:wrap;gap:8px}
 .swb{min-height:48px;padding:0 14px;border-radius:12px;background:var(--field);display:inline-flex;align-items:center;gap:8px;font-size:16px;font-weight:600;border:2px solid transparent}
 .swb i{width:22px;height:22px;border-radius:50%;border:1px solid rgba(0,0,0,.25);flex-shrink:0}
-.swb.on{border-color:var(--txt)}
+.swb.on{background:var(--blue);color:#fff;border-color:var(--blue)}.swb.on i{border-color:rgba(255,255,255,.55)}
 .crt{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 .crt button{min-height:64px;border-radius:14px;background:var(--field);font-size:22px;font-weight:700}
 .crt button.on{background:var(--blue);color:#fff}
@@ -153,3 +153,8 @@ input,textarea,select{font:inherit;color:inherit;background:none;border:0;outlin
 .viewer{z-index:70}
 .pmrow{flex-wrap:wrap}.pmrow .field{flex:1 1 150px}
 .info .btn.sec,.info .btn.danger{background:var(--card)}
+
+.pill{display:inline-flex;align-items:center;justify-content:center;min-height:22px;padding:1px 8px;border-radius:11px;font-size:11px;font-weight:700;line-height:1.2;white-space:nowrap;vertical-align:middle}
+.pill.amber{background:color-mix(in srgb,var(--amber) 22%,var(--card));color:var(--amber);border:1.5px solid color-mix(in srgb,var(--amber) 55%,transparent)}
+.kv .pill{margin-top:8px;align-self:flex-start;min-height:36px;padding:6px 12px;border-radius:14px;font-size:14px;white-space:normal;text-align:left;max-width:16em}
+.s.rxl .pill{font-size:10px;min-height:18px;padding:0 6px}
