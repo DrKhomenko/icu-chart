@@ -1,13 +1,19 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
-import approved from '../reference/approved-2026-11-26.json';
-import { APPROVED_BY, APPROVED_LOG, APPROVED_ON, parseApproved, approvedText } from './approved';
-import { parseReference } from './reference';
-import { applyApprovedReference, applyReference, db, isReferenceStoreEmpty, saveNorms, seedApprovedReference, setApprovedRefFlag } from '../db/db';
+import approved from '../reference/approved-2026-11-26-b.json';
+import previousApproved from '../reference/approved-2026-11-26.json';
+import { APPROVED_BY, APPROVED_LOG, APPROVED_ON, APPROVED_VERSION, parseApproved, approvedText } from './approved';
+import { parseReference, previewImport } from './reference';
+import { applyApprovedReference, applyReference, currentReference, db, isReferenceStoreEmpty, saveNorms, seedApprovedReference, setApprovedRefFlag, setApprovedRefFlagRaw } from '../db/db';
 import { emptyNorms } from './norms';
 import { comparePatients } from './severity';
 import { DEFAULT_FREQS, freqSlots, tapHour } from './freq';
 import { HOURS } from './day';
+
+async function sha256(text: string): Promise<string> {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
 
 beforeEach(async () => {
   setApprovedRefFlag('');
@@ -17,12 +23,15 @@ beforeEach(async () => {
 });
 
 describe('утверждённый справочник', () => {
-  it('файл читается, дата утверждения и утвердивший на месте, цифры как в исходном файле', () => {
+  it('встроенный файл побайтно совпадает с исходным утверждённым, парсер принимает без ошибок и предупреждений', async () => {
+    // SHA-256 исходного файла /workspace/icu-ref/approved-2026-11-26-format-b.json; встроенная копия и approvedText() должны совпасть с ним побайтно.
+    expect(await sha256(approvedText())).toBe('0ae7d55fb881f9aeaef79d002de49fe8e7b7ff8ef5680c5144dd2e2dae772903');
     const r = parseReference(approvedText());
     expect(r.ok).toBe(true);
-    expect(approved.approvedOn).toBe(APPROVED_ON);
-    expect(approved.approvedBy).toBe(APPROVED_BY);
+    expect(r.errors).toEqual([]);
+    expect(r.warnings).toEqual([]);
     expect(approved.norms.dog.approvedOn).toBe(APPROVED_ON);
+    expect(approved.norms.cat.approvedOn).toBe(APPROVED_ON);
     expect(approved.norms.dog.limits.temp).toEqual({ min: '37.5', max: '39.2' });
     expect(approved.norms.cat.limits.temp).toEqual({ min: '38.1', max: '39.2' });
     expect(approved.norms.cat.limits.pulse).toEqual({ min: '150', max: '220' });
@@ -32,9 +41,20 @@ describe('утверждённый справочник', () => {
     expect(approved.mucosa).toHaveLength(5);
     expect('staff' in approved).toBe(false);
     expect('stool' in approved).toBe(false);
+    expect(approved.title).toContain('Утверждено Александром 2026-11-26');
+    expect(approved.title).toContain('пропофол и алфаксалон как есть');
     const data = parseApproved();
     expect(data.drugs!.map(d => d.name)).toEqual(approved.drugs.map(d => d.name));
     expect(data.routes).toEqual(approved.routes);
+    const prop = data.drugs!.find(d => d.name === 'Пропофол')!;
+    const alfax = data.drugs!.find(d => d.name === 'Алфаксалон')!;
+    expect(prop.bolusDogMin).toBe('1'); expect(prop.bolusDogMax).toBe('2');
+    expect(prop.bolusCatMin).toBe('1'); expect(prop.bolusCatMax).toBe('2');
+    expect(alfax.bolusDogMin).toBe('1'); expect(alfax.bolusDogMax).toBe('2');
+    expect(alfax.bolusCatMin).toBe('1'); expect(alfax.bolusCatMax).toBe('2');
+    // предыдущий файл на месте, для истории
+    expect(previousApproved.drugs).toHaveLength(57);
+    expect(previousApproved.approvedBy).toBe(APPROVED_BY);
   });
 
   it('на пустом устройстве записывается сразу, журнал содержит строку импорта, значения совпадают с файлом', async () => {
@@ -80,6 +100,34 @@ describe('утверждённый справочник', () => {
     expect(cur.stool).toEqual(['оформленный']);
     expect(await seedApprovedReference()).toBe('done');
   });
+
+  it('на устройстве с предыдущим утверждённым справочником предлагает обновление с предпросмотром изменённых препаратов, ничего не затирая до подтверждения', async () => {
+    const prev = parseReference(JSON.stringify(previousApproved));
+    expect(prev.ok).toBe(true);
+    await applyReference(prev.data!, APPROVED_BY, 'предыдущий утверждённый');
+    setApprovedRefFlagRaw('applied'); // флаг старой версии, без 2026-11-26-b
+    const before = await currentReference();
+    expect(before.drugs).toHaveLength(57);
+    expect(await seedApprovedReference()).toBe('offered');
+    const after = await currentReference();
+    expect(after.drugs.map(d => [d.name, d.bolusDogMin ?? '', d.note ?? ''])).toEqual(before.drugs.map(d => [d.name, d.bolusDogMin ?? '', d.note ?? '']));
+    const preview = previewImport(after, parseApproved());
+    expect(preview.total).toBeGreaterThan(0);
+    expect(preview.drugs).toBeTruthy();
+    expect(preview.drugs!.changed.length).toBeGreaterThan(0);
+    expect(preview.drugs!.added).toEqual([]);
+    expect(preview.drugs!.removed).toEqual([]);
+    expect(preview.drugs!.changed).toEqual(expect.arrayContaining(['Пропофол', 'Алфаксалон']));
+    // до подтверждения флаг новой версии не ставится
+    expect(await seedApprovedReference()).toBe('offered');
+    const res = await applyApprovedReference();
+    expect(res.changes).toBeGreaterThan(0);
+    const cur = await currentReference();
+    expect(cur.drugs.find(d => d.name === 'Пропофол')?.bolusDogMin).toBe('1');
+    expect(cur.drugs.find(d => d.name === 'Алфаксалон')?.bolusCatMax).toBe('2');
+    expect(await seedApprovedReference()).toBe('done');
+  });
+
 });
 
 describe('сортировка пациентов и сетка часов', () => {

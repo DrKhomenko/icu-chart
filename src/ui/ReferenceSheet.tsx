@@ -74,7 +74,7 @@ export function ApprovedOffer({ onClose }: { onClose: () => void }) {
   const later = () => { setApprovedRefFlag('dismissed'); onClose(); };
   return (
     <Sheet title={`Доступен ${APPROVED_TITLE}`} onClose={later}>
-      <div className="muted small" style={{ marginBottom: 10 }}>На этом устройстве уже есть справочники. Файл утверждён 26.11.2026, А. Хоменко. Разделы из файла (нормы, препараты, пути, кратности, слизистые) заменят текущие; сотрудники и списки стула, рвоты и сознания, которых в файле нет, не изменятся. Нужно подтверждение.</div>
+      <div className="muted small" style={{ marginBottom: 10 }}>На этом устройстве уже есть справочники. Это обновление утверждённого файла от 26.11.2026 (А. Хоменко): видовые диапазоны доз, пропофол и алфаксалон оставлены как утверждены. Разделы из файла (нормы, препараты, пути, кратности, слизистые) заменят текущие; сотрудники и списки стула, рвоты и сознания, которых в файле нет, не изменятся. Нужно подтверждение.</div>
       {!me && <div style={{ marginBottom: 12 }}><div className="err" style={{ marginBottom: 8 }}>Для импорта выберите, кто вносит</div><InitialsPicker compact /></div>}
       {err && <div className="err">{err}</div>}
       {done && <div className="info">{done}<div className="actions"><button className="btn pri" onClick={onClose}>Закрыть</button></div></div>}

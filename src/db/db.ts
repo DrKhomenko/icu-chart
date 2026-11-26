@@ -2,7 +2,7 @@ import Dexie, { type Table } from 'dexie';
 import type { MonValue } from '../core/carry';
 import type { MarkStatus } from '../core/state';
 import { DEFAULT_FREQS, type Freq, type FreqKind } from '../core/freq';
-import { APPROVED_BY, APPROVED_LOG, parseApproved } from '../core/approved';
+import { APPROVED_BY, APPROVED_LOG, APPROVED_VERSION, parseApproved } from '../core/approved';
 import { diffDrugs, diffFreqs, diffMucosa, diffRoutes, diffStaff, mergeNorms, type Current, type Drug, type ParsedRef } from '../core/reference';
 import { DEFAULT_MUCOSA, type Mucosa, type Staff } from '../core/lists';
 import type { OutcomeKind } from '../core/outcome';
@@ -246,7 +246,19 @@ let approvedFlagMem = '';
 export function approvedRefFlag(): string {
   try { return localStorage.getItem(APPROVED_FLAG) || approvedFlagMem; } catch { return approvedFlagMem; }
 }
+/** Текущая версия: «applied»/«dismissed» пишутся с номером версии. Старый флаг без версии (предыдущий справочник) предложением не считается. */
+export function currentApprovedStatus(): 'applied' | 'dismissed' | '' {
+  const f = approvedRefFlag();
+  if (f === `${APPROVED_VERSION}:applied`) return 'applied';
+  if (f === `${APPROVED_VERSION}:dismissed`) return 'dismissed';
+  return '';
+}
 export function setApprovedRefFlag(v: 'applied' | 'dismissed' | '') {
+  approvedFlagMem = v ? `${APPROVED_VERSION}:${v}` : '';
+  try { if (approvedFlagMem) localStorage.setItem(APPROVED_FLAG, approvedFlagMem); else localStorage.removeItem(APPROVED_FLAG); } catch { /* нет хранилища */ }
+}
+/** Для тестов и редких случаев: записать сырое значение флага (например, «applied» предыдущей версии). */
+export function setApprovedRefFlagRaw(v: string) {
   approvedFlagMem = v;
   try { if (v) localStorage.setItem(APPROVED_FLAG, v); else localStorage.removeItem(APPROVED_FLAG); } catch { /* нет хранилища */ }
 }
@@ -259,10 +271,10 @@ export async function applyApprovedReference(): Promise<{ normsVersion: number |
   setApprovedRefFlag('applied');
   return r;
 }
-/** На пустом устройстве — записать сразу. Если справочники уже есть — не затирать, вернуть «offered». */
+/** На пустом устройстве — записать сразу. Если справочники уже есть (в том числе предыдущий утверждённый) — не затирать, вернуть «offered». */
 export async function seedApprovedReference(): Promise<'seeded' | 'offered' | 'done'> {
   if (await isReferenceStoreEmpty()) { await applyApprovedReference(); return 'seeded'; }
-  if (approvedRefFlag() === 'applied' || approvedRefFlag() === 'dismissed') return 'done';
+  if (currentApprovedStatus() === 'applied' || currentApprovedStatus() === 'dismissed') return 'done';
   return 'offered';
 }
 
