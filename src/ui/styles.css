@@ -103,3 +103,16 @@ input,textarea,select{font:inherit;color:inherit;background:none;border:0;outlin
 @media (max-width:600px){:root{--lw:118px;--cw:42px;--rh:52px}.main{padding:12px 12px 60px}.top{padding-left:14px;padding-right:14px}.top h1{font-size:19px}
 .gl .n{font-size:14px}.qrow{grid-template-columns:104px 1fr}.head{grid-template-columns:1fr 1fr}.kv b{font-size:17px}}
 .blocks .card{display:flex;flex-direction:column;justify-content:flex-start}
+/* тяжесть пациента: полоса слева и бледный фон; красный счётчик просрочек остаётся отдельной плашкой */
+:root{--sev-red:#e5484d;--sev-yellow:#e0a800;--sev-green:#2fa866}
+.pcard{border-left:7px solid var(--line2)}
+.pcard.sev-red{border-left-color:var(--sev-red);background:color-mix(in srgb,var(--sev-red) 9%,var(--card))}
+.pcard.sev-yellow{border-left-color:var(--sev-yellow);background:color-mix(in srgb,var(--sev-yellow) 12%,var(--card))}
+.pcard.sev-green{border-left-color:var(--sev-green);background:color-mix(in srgb,var(--sev-green) 9%,var(--card))}
+.sevbtn{min-height:36px;padding:0 12px;border-radius:18px;font-size:14px;font-weight:600;border:1.5px solid var(--line2);background:var(--card);display:inline-flex;align-items:center;gap:8px}
+.sevbtn:before{content:'';width:12px;height:12px;border-radius:50%;background:var(--line2)}
+.sevbtn.sev-red:before{background:var(--sev-red)}.sevbtn.sev-yellow:before{background:var(--sev-yellow)}.sevbtn.sev-green:before{background:var(--sev-green)}
+.sevpick{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.sevpick button{min-height:72px;border-radius:16px;font-size:18px;font-weight:700;border:3px solid transparent;color:var(--txt)}
+.sevpick .sev-red{background:color-mix(in srgb,var(--sev-red) 22%,var(--card))}.sevpick .sev-yellow{background:color-mix(in srgb,var(--sev-yellow) 28%,var(--card))}.sevpick .sev-green{background:color-mix(in srgb,var(--sev-green) 22%,var(--card))}
+.sevpick button.on{border-color:var(--txt)}.sevpick button:disabled{opacity:.4}

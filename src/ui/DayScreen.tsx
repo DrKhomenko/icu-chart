@@ -4,6 +4,7 @@ import { db, getDefaultWindow, type MarkEvent, type PatientDay, type Prescriptio
 import { catheterDay, hhmm, hourLabel, isNightSlot, minutesIntoDay, ruDate, SLOTS, slotIndexOf } from '../core/day';
 import { monSlots, rxSlots, stateOf, type Task } from '../core/compute';
 import { MON_ROWS } from '../core/rows';
+import { severityLabel, severityOf } from '../core/severity';
 import type { CellState } from '../core/state';
 import type { MonValue } from '../core/carry';
 import { useNow } from './common';
@@ -60,6 +61,7 @@ export function DayScreen({ dayId, onBack, topRight }: { dayId: string; onBack: 
             <div className="kv"><span>Дата</span><b>{ruDate(day.date)}</b></div>
             <div className="kv"><span>День стационара</span><b>{day.hospitalDay || '—'}</b></div>
             <div className="kv"><span>Статус</span><b>{day.status || '—'}</b></div>
+            <div className="kv"><span>Тяжесть</span><b>{severityLabel(severityOf(day))}</b></div>
             <div className="kv"><span>Код</span><b>{patient?.code || '—'}</b></div>
             <div className="kv"><span>Ответственный врач</span><b>{day.doctor || '—'}</b></div>
             <button className="kv" style={{ textAlign: 'left' }} onClick={() => setOpen({ t: 'weight' })}>

@@ -1,10 +1,11 @@
 import { useState, type ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { createNextDay, createPatientDay, db, getDefaultWindow } from '../db/db';
+import { createNextDay, createPatientDay, db, getDefaultWindow, updateWithLog, type PatientDay } from '../db/db';
+import { SEVERITIES, severityLabel, severityOf, type Severity } from '../core/severity';
 import { dayKeyFor, nextDayKey, ruDate } from '../core/day';
 import { overdueCount } from '../core/compute';
 import { SPECIES, STATUSES } from '../core/rows';
-import { Field, Sheet, useNow } from './common';
+import { Field, InitialsPicker, Sheet, useInitials, useNow } from './common';
 
 export function PatientList({ onOpen, topRight }: { onOpen: (id: string) => void; topRight: ReactNode }) {
   const now = useNow();
@@ -13,6 +14,7 @@ export function PatientList({ onOpen, topRight }: { onOpen: (id: string) => void
     return { patients, days, rxs, events };
   }, []);
   const [creating, setCreating] = useState(false);
+  const [sevDay, setSevDay] = useState<string | null>(null);
   const today = dayKeyFor(now);
   const win = getDefaultWindow();
   const rows = (data?.patients ?? []).map(p => {
@@ -34,7 +36,7 @@ export function PatientList({ onOpen, topRight }: { onOpen: (id: string) => void
         {data && rows.length === 0 && <div className="empty">Пациентов пока нет. Нажмите «+ Пациент».</div>}
         <div className="plist">
           {rows.map(({ p, days, last, od, hasW }) => (
-            <div key={p.id} className="card pcard">
+            <div key={p.id} className={`card pcard sev-${severityOf(last) || 'none'}`}>
               <button style={{ textAlign: 'left' }} onClick={() => onOpen(last!.id)}>
                 <div className="row1"><b>{p.name || 'Без клички'}</b><span className="muted">{p.species}</span>{od > 0 && <span className="red" style={{ marginLeft: 'auto' }} title="Просрочено">{od}</span>}</div>
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 6 }}>
@@ -47,6 +49,7 @@ export function PatientList({ onOpen, topRight }: { onOpen: (id: string) => void
                 {!hasW && <div className="small" style={{ color: 'var(--amber)', marginTop: 6, fontWeight: 600 }}>Нет веса на эти сутки</div>}
               </button>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                <button className={`sevbtn sev-${severityOf(last) || 'none'}`} onClick={() => setSevDay(last!.id)}>{severityOf(last) ? `Тяжесть: ${severityLabel(severityOf(last)).toLowerCase()}` : 'Тяжесть: не задана'}</button>
                 {last!.date < today && <button className="link" onClick={async () => { let k = last!.date; while (k < today) k = nextDayKey(k); onOpen((await createNextDay(last!, k)).id); }}>Новые сутки</button>}
                 {days.slice(1, 4).map(d => <button key={d.id} className="link muted small" onClick={() => onOpen(d.id)}>{ruDate(d.date)}</button>)}
               </div>
@@ -54,6 +57,7 @@ export function PatientList({ onOpen, topRight }: { onOpen: (id: string) => void
           ))}
         </div>
       </div>
+      {sevDay && data && <SeveritySheet day={data.days.find(d => d.id === sevDay)!} name={data.patients.find(p => p.id === data.days.find(d => d.id === sevDay)?.patientId)?.name ?? ''} onClose={() => setSevDay(null)} />}
       {creating && <NewPatient onClose={() => setCreating(false)} onCreated={id => { setCreating(false); onOpen(id); }} today={today} />}
     </>
   );
@@ -82,6 +86,22 @@ function NewPatient({ onClose, onCreated, today }: { onClose: () => void; onCrea
         const d = await createPatientDay({ code: f.code.trim(), name: f.name.trim(), species: f.species }, f.date, { hospitalDay: f.hospitalDay, doctor: f.doctor, status: f.status, problems: f.problems });
         onCreated(d.id);
       }}>Создать лист</button></div>
+    </Sheet>
+  );
+}
+
+function SeveritySheet({ day, name, onClose }: { day: PatientDay; name: string; onClose: () => void }) {
+  const [me] = useInitials();
+  const cur = severityOf(day);
+  const set = async (v: Severity) => { if (!me) return; await updateWithLog(db.days, 'тяжесть', day.id, day, { severity: v }, me); onClose(); };
+  return (
+    <Sheet title={`Тяжесть: ${name || 'пациент'}`} onClose={onClose}>
+      {!me && <div style={{ marginBottom: 12 }}><div className="err" style={{ marginBottom: 8 }}>Сначала выберите, кто отмечает</div><InitialsPicker compact /></div>}
+      <div className="sevpick">
+        {SEVERITIES.map(x => <button key={x.id} disabled={!me} className={`sev-${x.id} ${cur === x.id ? 'on' : ''}`} onClick={() => set(x.id)}>{x.label}</button>)}
+      </div>
+      <div className="muted small" style={{ marginTop: 10 }}>Врач ставит вручную, критериев программа не применяет. Изменение попадёт в журнал правок с инициалами и временем.</div>
+      <div className="actions"><button className="btn sec" disabled={!me || !cur} onClick={() => set('')}>Снять цвет</button></div>
     </Sheet>
   );
 }

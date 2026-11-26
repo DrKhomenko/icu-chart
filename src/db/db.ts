@@ -9,7 +9,7 @@ export interface Infusion { solution: string; rate: string; additives: string }
 export interface Diet { diet: string; dailyVolume: string; feedings: string; portion: string; percentRer: string; water: string }
 export interface PatientDay {
   id: string; patientId: string; date: string; hospitalDay: string; doctor: string; problems: string;
-  status: string; attention: string; catheter: Catheter; rowFreq: Record<string, RowFreq>;
+  status: string; attention: string; severity?: '' | 'red' | 'yellow' | 'green'; catheter: Catheter; rowFreq: Record<string, RowFreq>;
   infusion: Infusion; diet: Diet; createdAt: string; deviceId: string;
 }
 export interface Prescription {
@@ -52,7 +52,7 @@ export function deviceId(): string {
 }
 
 export const emptyDay = (patientId: string, date: string): PatientDay => ({
-  id: uuid(), patientId, date, hospitalDay: '1', doctor: '', problems: '', status: '', attention: '',
+  id: uuid(), patientId, date, hospitalDay: '1', doctor: '', problems: '', status: '', attention: '', severity: '',
   catheter: { type: '', size: '', placedOn: '' }, rowFreq: {},
   infusion: { solution: '', rate: '', additives: '' },
   diet: { diet: '', dailyVolume: '', feedings: '', portion: '', percentRer: '', water: '' },
@@ -69,7 +69,7 @@ export async function createPatientDay(p: { code: string; name: string; species:
 /** Следующие сутки: шапка копируется, день стационара +1. Перенос назначений — этап 4. */
 export async function createNextDay(prev: PatientDay, date: string): Promise<PatientDay> {
   const n = Number(prev.hospitalDay);
-  const day: PatientDay = { ...prev, id: uuid(), date, hospitalDay: isFinite(n) && prev.hospitalDay ? String(n + 1) : '', createdAt: nowIso(), deviceId: deviceId() };
+  const day: PatientDay = { ...prev, id: uuid(), date, hospitalDay: isFinite(n) && prev.hospitalDay ? String(n + 1) : '', severity: '', createdAt: nowIso(), deviceId: deviceId() };
   await db.days.add(day);
   return day;
 }

@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
-import { addEvent, createPatientDay, db, updateWithLog } from './db';
+import { addEvent, createNextDay, createPatientDay, db, updateWithLog } from './db';
+import { isSeverity, severityLabel, severityOf } from '../core/severity';
 
 describe('хранение', () => {
   it('отметки только добавляются, правки шапки пишутся в журнал', async () => {
@@ -14,5 +15,30 @@ describe('хранение', () => {
     expect(log.find(l => l.field === 'doctor')).toMatchObject({ oldValue: 'ВР', newValue: 'ИП', authorInitials: 'АК' });
     expect((await db.days.get(day.id))?.doctor).toBe('ИП');
     expect(await updateWithLog(db.days, 'сутки', day.id, (await db.days.get(day.id))!, { doctor: 'ИП' }, 'АК')).toBe(0);
+  });
+
+  it('тяжесть: ставится вручную, пишется в журнал с автором и временем, редактируется', async () => {
+    const day = await createPatientDay({ code: 'К-2', name: 'Бакс', species: 'собака' }, '2026-11-25', {});
+    expect(severityOf(day)).toBe('');
+    expect(await updateWithLog(db.days, 'тяжесть', day.id, day, { severity: 'red' }, 'АК')).toBe(1);
+    let cur = (await db.days.get(day.id))!;
+    expect(severityOf(cur)).toBe('red');
+    expect(await updateWithLog(db.days, 'тяжесть', day.id, cur, { severity: 'yellow' }, 'ИП')).toBe(1);
+    expect(await updateWithLog(db.days, 'тяжесть', day.id, (await db.days.get(day.id))!, { severity: 'yellow' }, 'ИП')).toBe(0);
+    cur = (await db.days.get(day.id))!;
+    const log = (await db.edits.where('patientDayId').equals(day.id).toArray()).filter(l => l.field === 'severity').sort((a, b) => a.at.localeCompare(b.at));
+    expect(log).toHaveLength(2);
+    expect(log[1]).toMatchObject({ oldValue: 'red', newValue: 'yellow', authorInitials: 'ИП' });
+    expect(log[1].at).toBeTruthy();
+    await updateWithLog(db.days, 'тяжесть', day.id, cur, { severity: '' }, 'ИП');
+    expect(severityOf((await db.days.get(day.id))!)).toBe('');
+  });
+  it('тяжесть: неизвестное значение нейтрально, новые сутки не наследуют цвет', async () => {
+    expect(isSeverity('blue')).toBe(false);
+    expect(severityOf({ severity: 'blue' })).toBe('');
+    expect(severityOf(undefined)).toBe('');
+    expect(severityLabel('green')).toBe('Зелёный');
+    const day = await createPatientDay({ code: 'К-3', name: 'Мурка', species: 'кошка' }, '2026-11-25', { severity: 'red' });
+    expect(severityOf(await createNextDay(day, '2026-11-26'))).toBe('');
   });
 });
