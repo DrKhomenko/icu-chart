@@ -34,7 +34,7 @@ describe('сутки 12:00 → 11:00', () => {
     expect(slotIndexOf('2026-11-25', new Date(2026, 10, 25, 11, 59))).toBeNull();
     expect(minutesIntoDay('2026-11-25', new Date(2026, 10, 25, 13, 30))).toBe(90);
     expect(dayStart('2026-12-31').getHours()).toBe(12);
-    expect(hourLabel(12)).toBe('24');
+    expect(hourLabel(12)).toBe('0');
   });
   it('ночь 18–06 затенена', () => {
     expect(isNightSlot(HOURS.indexOf(18))).toBe(true);

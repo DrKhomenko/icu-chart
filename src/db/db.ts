@@ -2,13 +2,14 @@ import Dexie, { type Table } from 'dexie';
 import type { MonValue } from '../core/carry';
 import type { MarkStatus } from '../core/state';
 import { DEFAULT_FREQS, type Freq, type FreqKind } from '../core/freq';
-import { diffDrugs, diffFreqs, diffRoutes, mergeNorms, type Drug, type ParsedRef } from '../core/reference';
+import { diffDrugs, diffFreqs, diffMucosa, diffRoutes, diffStaff, mergeNorms, type Current, type Drug, type ParsedRef } from '../core/reference';
+import { DEFAULT_MUCOSA, type Mucosa, type Staff } from '../core/lists';
 import { diffNorms, emptyNorms, type Flag, type NormSet, type NormsData } from '../core/norms';
 
 export interface Patient { id: string; code: string; name: string; species: string; createdAt: string; deviceId: string }
 export interface Catheter { type: string; size: string; placedOn: string }
 export interface RowFreq { everyH: number | null; fromHour: number | null }
-export interface Infusion { solution: string; rate: string; additives: string }
+export interface Infusion { solution: string; rate: string; rateUnit?: string; additives: string }
 export interface Diet { diet: string; dailyVolume: string; feedings: string; portion: string; percentRer: string; water: string }
 export interface PatientDay {
   id: string; patientId: string; date: string; hospitalDay: string; doctor: string; problems: string;
@@ -29,10 +30,17 @@ export interface MarkEvent {
   flags?: Record<string, Flag>; normsVersionId?: string;
   authorInitials: string; createdAt: string; deviceId: string;
 }
+/** Фото: пациента (scope «patient») или строки/часа листа (scope «row», подпись — например «Рана»). Сжато на устройстве; удаление — только пометка. */
+export interface Photo {
+  id: string; patientId: string; patientDayId: string; scope: 'patient' | 'row'; caption: string; slot: number; time: string;
+  authorInitials: string; thumb: string; full: string; createdAt: string; deviceId: string; voidedAt?: string; voidedBy?: string;
+}
 export interface EditLog { id: string; entity: string; entityId: string; patientDayId: string; field: string; oldValue: string; newValue: string; authorInitials: string; at: string; deviceId: string }
 
 /** Справочник препаратов / путей: каждая правка — новая версия целиком. */
-export interface RefSet { id: string; kind: 'drugs' | 'routes' | 'freqs'; version: number; createdAt: string; authorInitials: string; deviceId: string; items: Drug[] | string[] | Freq[] }
+export type RefKind = 'drugs' | 'routes' | 'freqs' | 'staff' | 'mucosa' | 'stool' | 'vomit' | 'mental';
+export interface RefMap { drugs: Drug[]; routes: string[]; freqs: Freq[]; staff: Staff[]; mucosa: Mucosa[]; stool: string[]; vomit: string[]; mental: string[] }
+export interface RefSet { id: string; kind: RefKind; version: number; createdAt: string; authorInitials: string; deviceId: string; items: RefMap[RefKind] }
 
 class IcuDb extends Dexie {
   patients!: Table<Patient, string>;
@@ -42,6 +50,7 @@ class IcuDb extends Dexie {
   edits!: Table<EditLog, string>;
   normSets!: Table<NormSet, string>;
   refSets!: Table<RefSet, string>;
+  photos!: Table<Photo, string>;
   constructor() {
     super('icu-chart');
     this.version(1).stores({
@@ -53,6 +62,7 @@ class IcuDb extends Dexie {
     });
     this.version(2).stores({ normSets: 'id, version' });
     this.version(3).stores({ refSets: 'id, kind, version' });
+    this.version(4).stores({ photos: 'id, patientId, patientDayId' });
   }
 }
 export const db = new IcuDb();
@@ -132,14 +142,22 @@ export async function saveNorms(data: NormsData, authorInitials: string): Promis
   return set;
 }
 
-export async function latestRef<K extends 'drugs' | 'routes' | 'freqs'>(kind: K): Promise<(K extends 'drugs' ? Drug[] : K extends 'freqs' ? Freq[] : string[]) | null> {
+export async function latestRef<K extends RefKind>(kind: K): Promise<RefMap[K] | null> {
   const all = await db.refSets.where('kind').equals(kind).sortBy('version');
   const last = all[all.length - 1];
-  return last ? (last.items as never) : null;
+  return last ? (last.items as RefMap[K]) : null;
 }
-export async function currentReference(): Promise<{ norms: NormsData; drugs: Drug[]; routes: string[]; frequencies: Freq[]; normsVersion: number | null }> {
+/** Список с запасным значением, пока клиника ничего не сохранила (кратности и слизистые — встроенные; остальное пусто). */
+export const REF_FALLBACK: { [K in RefKind]: () => RefMap[K] } = {
+  drugs: () => [], routes: () => [], staff: () => [], stool: () => [], vomit: () => [], mental: () => [],
+  freqs: () => DEFAULT_FREQS.map(x => ({ ...x, fixedHours: [...x.fixedHours] })),
+  mucosa: () => DEFAULT_MUCOSA.map(x => ({ ...x })),
+};
+export async function refList<K extends RefKind>(kind: K): Promise<RefMap[K]> { return (await latestRef(kind)) ?? REF_FALLBACK[kind](); }
+export async function currentReference(): Promise<Current & { normsVersion: number | null }> {
   const n = await latestNorms();
-  return { norms: n?.data ?? emptyNorms(), drugs: (await latestRef('drugs')) ?? [], routes: (await latestRef('routes')) ?? [], frequencies: (await latestRef('freqs')) ?? DEFAULT_FREQS.map(x => ({ ...x, fixedHours: [...x.fixedHours] })), normsVersion: n?.version ?? null };
+  return { norms: n?.data ?? emptyNorms(), drugs: await refList('drugs'), routes: await refList('routes'), frequencies: await refList('freqs'), staff: await refList('staff'),
+    mucosa: await refList('mucosa'), stool: await refList('stool'), vomit: await refList('vomit'), mental: await refList('mental'), normsVersion: n?.version ?? null };
 }
 /** Применить разобранный файл: нормы — новая версия норм, списки — новые версии; всё пишется в журнал правок. */
 export async function applyReference(imp: ParsedRef, authorInitials: string): Promise<{ normsVersion: number | null; changes: number }> {
@@ -147,13 +165,14 @@ export async function applyReference(imp: ParsedRef, authorInitials: string): Pr
   let changes = 0, normsVersion: number | null = null;
   if (imp.norms) { const set = await saveNorms(mergeNorms(cur.norms, imp.norms), authorInitials); if (set) { normsVersion = set.version; changes += diffNorms(cur.norms, set.data).length; } }
   const at = nowIso();
-  const addList = async (kind: 'drugs' | 'routes' | 'freqs', items: Drug[] | string[] | Freq[], log: { field: string; o: string; n: string }[]) => {
+  const ENT: Record<RefKind, string> = { drugs: 'препараты', freqs: 'кратности', routes: 'пути введения', staff: 'сотрудники', mucosa: 'слизистые', stool: 'стул', vomit: 'рвота', mental: 'сознание / боль' };
+  const addList = async (kind: RefKind, items: RefMap[RefKind], log: { field: string; o: string; n: string }[]) => {
     if (!log.length) return;
     const prev = await db.refSets.where('kind').equals(kind).sortBy('version');
     const set: RefSet = { id: uuid(), kind, version: (prev[prev.length - 1]?.version ?? 0) + 1, createdAt: at, authorInitials, deviceId: deviceId(), items: JSON.parse(JSON.stringify(items)) };
     await db.transaction('rw', db.refSets, db.edits, async () => {
       await db.refSets.add(set);
-      await db.edits.bulkAdd(log.map(l => ({ id: uuid(), entity: kind === 'drugs' ? 'препараты' : kind === 'freqs' ? 'кратности' : 'пути введения', entityId: set.id, patientDayId: '', field: l.field, oldValue: l.o, newValue: l.n, authorInitials, at, deviceId: set.deviceId })));
+      await db.edits.bulkAdd(log.map(l => ({ id: uuid(), entity: ENT[kind], entityId: set.id, patientDayId: '', field: l.field, oldValue: l.o, newValue: l.n, authorInitials, at, deviceId: set.deviceId })));
     });
     changes += log.length;
   };
@@ -169,5 +188,26 @@ export async function applyReference(imp: ParsedRef, authorInitials: string): Pr
     const d = diffFreqs(cur.frequencies, imp.frequencies);
     await addList('freqs', imp.frequencies, [...d.added.map(x => ({ field: x, o: '', n: 'добавлена' })), ...d.removed.map(x => ({ field: x, o: 'была', n: 'удалена' })), ...d.changed.map(x => ({ field: x, o: 'изменена', n: 'изменена' }))]);
   }
+  const lst = (kind: RefKind, d: { added: string[]; removed: string[]; changed: string[] }, items: RefMap[RefKind]) =>
+    addList(kind, items, [...d.added.map(x => ({ field: x, o: '', n: 'добавлено' })), ...d.removed.map(x => ({ field: x, o: 'было', n: 'удалено' })), ...d.changed.map(x => ({ field: x, o: 'изменено', n: 'изменено' }))]);
+  if (imp.staff) await lst('staff', diffStaff(cur.staff, imp.staff), imp.staff);
+  if (imp.mucosa) await lst('mucosa', diffMucosa(cur.mucosa, imp.mucosa), imp.mucosa);
+  for (const k of ['stool', 'vomit', 'mental'] as const) if (imp[k]) await lst(k, diffRoutes(cur[k], imp[k]!), imp[k]!);
   return { normsVersion, changes };
 }
+
+export async function addPhoto(p: Omit<Photo, 'id' | 'createdAt' | 'deviceId'>): Promise<Photo> {
+  const ph: Photo = { ...p, id: uuid(), createdAt: nowIso(), deviceId: deviceId() };
+  await db.transaction('rw', db.photos, db.edits, async () => {
+    await db.photos.add(ph);
+    await db.edits.add({ id: uuid(), entity: 'фото', entityId: ph.id, patientDayId: ph.patientDayId, field: 'добавлено', oldValue: '', newValue: ph.scope === 'patient' ? 'фото пациента' : `${ph.caption} · час ${ph.slot}`, authorInitials: ph.authorInitials, at: ph.createdAt, deviceId: ph.deviceId });
+  });
+  return ph;
+}
+/** Фото не стирается: ставится пометка «удалено» и запись в журнале. */
+export async function voidPhoto(ph: Photo, by: string): Promise<void> {
+  await updateWithLog(db.photos, 'фото', ph.patientDayId, ph, { voidedAt: nowIso(), voidedBy: by }, by);
+}
+export const livePhotos = (list: Photo[]) => list.filter(p => !p.voidedAt);
+export function getLastRoute(): string { try { return localStorage.getItem('icu.lastRoute') || ''; } catch { return ''; } }
+export function setLastRoute(r: string) { try { if (r) localStorage.setItem('icu.lastRoute', r); } catch { /* нет хранилища */ } }

@@ -29,8 +29,10 @@ export function slotIndexOf(key: string, at: Date): number | null {
 }
 /** Ночь 18–06 (как чёрные столбцы на бумажном листе). */
 export function isNightSlot(idx: number): boolean { const h = HOURS[idx]; return h >= 18 || h <= 6; }
-/** Подпись часа как на бумаге: полночь = 24. */
-export function hourLabel(idx: number): string { const h = HOURS[idx]; return h === 0 ? '24' : String(h); }
+/** Подпись часа: полночь = 0. */
+export function hourLabel(idx: number): string { return String(HOURS[idx]); }
+/** Утолщённая линия слева у каждого третьего часа (12, 15, 18, 21, 0, 3, 6, 9). */
+export function isThirdHour(idx: number): boolean { return idx % 3 === 0; }
 /** Минуты от 12:00 до момента, null — вне суток. */
 export function minutesIntoDay(key: string, at: Date): number | null {
   const m = (at.getTime() - dayStart(key).getTime()) / 60000;

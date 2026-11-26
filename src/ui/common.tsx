@@ -1,5 +1,10 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { getCurrentInitials, getInitialsList, setCurrentInitials, setInitialsList } from '../db/db';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { getCurrentInitials, getInitialsList, REF_FALLBACK, refList, setCurrentInitials, setInitialsList, type RefKind, type RefMap } from '../db/db';
+
+const FALLBACK = Object.fromEntries((Object.keys(REF_FALLBACK) as RefKind[]).map(k => [k, REF_FALLBACK[k]()])) as unknown as RefMap;
+/** Справочник из базы; пока не загружен или не сохранён — встроенное значение (кратности, слизистые) или пусто. */
+export function useRefList<K extends RefKind>(kind: K): RefMap[K] { return (useLiveQuery(() => refList(kind), [kind]) ?? FALLBACK[kind]) as RefMap[K]; }
 
 export function useNow(ms = 20000): Date {
   const [now, setNow] = useState(() => new Date());
@@ -38,28 +43,44 @@ export function Field({ label, value, onChange, placeholder, type = 'text', inpu
   );
 }
 
-/** Выбор инициалов прямо в листе: список хранится только на этом устройстве. */
+/** Выбор по справочнику сотрудников (если он заполнен): подставляет ФИО в поле. */
+export function StaffPick({ value, onPick }: { value: string; onPick: (v: string) => void }) {
+  const staff = useRefList('staff');
+  if (!staff.length) return null;
+  return <div className="w" style={{ gridColumn: '1/-1' }}><div className="seg">{staff.map(m => { const v = m.fullName || m.initials; return <button key={m.initials} className={value === v ? 'on' : ''} onClick={() => onPick(v)}>{v}{m.role ? <small style={{ opacity: .7, marginLeft: 6 }}>{m.role}</small> : null}</button>; })}</div></div>;
+}
+
+/** Выбор инициалов: сотрудники из справочника + локальные инициалы этого устройства. Удаление локальных — явной кнопкой с подтверждением. */
 export function InitialsPicker({ compact }: { compact?: boolean }) {
   const [me, setMe] = useInitials();
+  const staff = useRefList('staff');
   const [list, setList] = useState(getInitialsList());
   const [nw, setNw] = useState('');
+  const [confirmDel, setConfirmDel] = useState(false);
   const add = () => {
     const t = nw.trim().toUpperCase(); if (!t) return;
     const l = list.includes(t) ? list : [...list, t];
     setInitialsList(l); setList(l); setMe(t); setNw('');
   };
-  const del = (s: string) => { const l = list.filter(x => x !== s); setInitialsList(l); setList(l); if (me === s) setMe(''); };
+  const del = (s: string) => { const l = list.filter(x => x !== s); setInitialsList(l); setList(l); if (me === s) setMe(''); setConfirmDel(false); };
+  const all = [...staff.map(x => x.initials), ...list.filter(x => !staff.some(m => m.initials === x))];
+  const person = staff.find(x => x.initials === me);
+  const canDelete = !compact && !!me && list.includes(me) && !person;
   return (
     <div>
       {!compact && <div className="muted small" style={{ marginBottom: 8 }}>Кто отмечает</div>}
       <div className="seg">
-        {list.map(s => <button key={s} className={me === s ? 'on' : ''} onClick={() => setMe(s)} onDoubleClick={() => !compact && del(s)}>{s}</button>)}
+        {all.map(s => <button key={s} className={me === s ? 'on' : ''} onClick={() => { setMe(s); setConfirmDel(false); }}>{s}</button>)}
       </div>
+      {person && (person.fullName || person.role) && <div className="muted small" style={{ marginTop: 6 }}>{[person.fullName, person.role].filter(Boolean).join(' · ')}</div>}
       <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
         <Field label="Новые инициалы" value={nw} onChange={setNw} placeholder="например, АК" className="" />
         <button className="btn sec" onClick={add} disabled={!nw.trim()}>Добавить</button>
       </div>
-      {!compact && list.length > 0 && <div className="muted small" style={{ marginTop: 6 }}>Двойное касание по инициалам — удалить из списка.</div>}
+      {canDelete && !confirmDel && <div className="actions"><button className="btn danger" onClick={() => setConfirmDel(true)}>Удалить «{me}»</button></div>}
+      {canDelete && confirmDel && <div className="info" style={{ marginTop: 12 }}>Удалить «{me}» из списка на этом устройстве? Уже сделанные отметки останутся.
+        <div className="actions"><button className="btn danger" onClick={() => del(me)}>Да, удалить</button><button className="btn sec" onClick={() => setConfirmDel(false)}>Отмена</button></div></div>}
+      {!compact && staff.length > 0 && <div className="muted small" style={{ marginTop: 6 }}>Сотрудники из справочника не удаляются здесь — они правятся в Настройках → Справочники.</div>}
     </div>
   );
 }

@@ -1,0 +1,55 @@
+// Мелкие справочники листа: слизистые (с цветом), стул, рвота, сознание, сотрудники. Значения вносит клиника.
+export interface Staff { fullName: string; initials: string; role: string }
+export interface Mucosa { name: string; color: string }
+/** Описания слизистых — только названия и цвет плашки, редактируются в справочнике. Цифр и порогов нет. */
+export const DEFAULT_MUCOSA: readonly Mucosa[] = [
+  { name: 'Розовые', color: '#F4A6B0' },
+  { name: 'Бледные', color: '#F1E4E1' },
+  { name: 'Цианотичные', color: '#7C8CC4' },
+  { name: 'Гиперемированные', color: '#E0525C' },
+  { name: 'Желтушные', color: '#E6C84C' },
+];
+export const CRT_OPTIONS = ['<1 с', '1–2 с', '>2 с'] as const;
+export const SIMPLE_LISTS = [
+  { key: 'stool', rowId: 'stool', label: 'Стул' },
+  { key: 'vomit', rowId: 'vomit', label: 'Рвота' },
+  { key: 'mental', rowId: 'mental', label: 'Сознание / боль' },
+] as const;
+export type SimpleKey = (typeof SIMPLE_LISTS)[number]['key'];
+
+/** «Слизистые / СНК»: значение хранится одной строкой «Розовые / 1–2 с». */
+export function formatMucosa(mucosa: string, crt: string): string { return [mucosa, crt].filter(Boolean).join(' / '); }
+export function parseMucosa(v: string): { mucosa: string; crt: string } {
+  const t = v.trim(); if (!t) return { mucosa: '', crt: '' };
+  const i = t.lastIndexOf(' / ');
+  const isCrt = (x: string) => (CRT_OPTIONS as readonly string[]).includes(x);
+  if (i >= 0) { const a = t.slice(0, i), b = t.slice(i + 3); return isCrt(b) ? { mucosa: a, crt: b } : { mucosa: t, crt: '' }; }
+  return isCrt(t) ? { mucosa: '', crt: t } : { mucosa: t, crt: '' };
+}
+export function mucosaColor(list: readonly Mucosa[], name: string): string | null { return list.find(m => m.name.toLowerCase() === name.toLowerCase())?.color ?? null; }
+export const crtShort = (c: string): string => c.replace(' с', '');
+
+/** Строка назначения: «доза мг/кг · концентрация · путь · кратность», пропуск — «—». */
+export function rxLine(rx: { doseMgKg: string; concentration: string; concUnit: string; route: string; frequency: string }): string {
+  return [rx.doseMgKg ? `${rx.doseMgKg} мг/кг` : '—', rx.concentration ? `${rx.concentration} ${rx.concUnit}` : '—', rx.route || '—', rx.frequency || '—'].join(' · ');
+}
+/** Путь введения для нового назначения: из справочника препарата, иначе последний использованный; только если он есть в справочнике путей. */
+export function initialRoute(routes: readonly string[], last: string, drugDefault = ''): string {
+  const has = (r: string) => !!r && routes.some(x => x.toLowerCase() === r.toLowerCase());
+  return has(drugDefault) ? routes.find(x => x.toLowerCase() === drugDefault.toLowerCase())! : has(last) ? routes.find(x => x.toLowerCase() === last.toLowerCase())! : '';
+}
+/** Фактическая доза: число + выбранная единица; если уже есть буквы — как есть. */
+export function doseWithUnit(text: string, unit: string): string { const t = text.trim(); if (!t) return ''; return /[A-Za-zА-Яа-я]/.test(t) ? t : `${t} ${unit}`.trim(); }
+
+export const INFUSION_UNITS = ['мл/ч', 'мл/кг/ч', 'мкг/кг/мин'] as const;
+/** Для мл/кг/ч — пересчёт в мл/ч по весу дня (простое умножение, без допущений). */
+export function infusionMlPerHour(rate: string, unit: string, weightKg: number | null): number | null {
+  if (unit !== 'мл/кг/ч' || !weightKg) return null;
+  const n = Number(rate.replace(',', '.')); if (!isFinite(n) || n <= 0) return null;
+  return Math.round(n * weightKg * 10) / 10;
+}
+
+/** Размер сжатого снимка: длинная сторона не больше max, без увеличения. */
+export function fitSize(w: number, h: number, max: number): { w: number; h: number } {
+  const k = Math.min(1, max / Math.max(w, h)); return { w: Math.max(1, Math.round(w * k)), h: Math.max(1, Math.round(h * k)) };
+}

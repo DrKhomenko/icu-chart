@@ -1,10 +1,12 @@
 // Импорт/экспорт справочников (нормы, препараты, пути введения) одним JSON-файлом. Формат — REFERENCE-FORMAT.md.
 import { DEFAULT_FREQS, type Freq, type FreqKind } from './freq';
+import { DEFAULT_MUCOSA, type Mucosa, type Staff } from './lists';
 import { diffNorms, emptyNorms, NORM_GROUPS, NORM_PARAMS, validateNorms, type NormGroup, type NormsData } from './norms';
 
 export const REF_FORMAT = 'icu-reference';
-export interface Drug { name: string; concentration: string; concUnit: string; defaultRoute: string; note: string }
-export interface ParsedRef { norms?: Partial<Record<NormGroup, NormsData[NormGroup]>>; drugs?: Drug[]; routes?: string[]; frequencies?: Freq[] }
+/** Диапазон доз (мг/кг) поставляется пустым — его вносит клиника. */
+export interface Drug { name: string; concentration: string; concUnit: string; defaultRoute: string; doseMin?: string; doseMax?: string; note: string }
+export interface ParsedRef { norms?: Partial<Record<NormGroup, NormsData[NormGroup]>>; drugs?: Drug[]; routes?: string[]; frequencies?: Freq[]; staff?: Staff[]; mucosa?: Mucosa[]; stool?: string[]; vomit?: string[]; mental?: string[] }
 export interface ParseResult { ok: boolean; errors: string[]; warnings: string[]; data?: ParsedRef }
 
 const str = (v: unknown): string => (v == null ? '' : typeof v === 'number' ? String(v) : typeof v === 'string' ? v.trim() : '');
@@ -45,7 +47,10 @@ export function parseReference(text: string): ParseResult {
         const name = str(d.name), key = name.toLowerCase();
         if (seen.has(key)) { errors.push(`Препарат «${name}» повторяется`); return; }
         seen.add(key);
-        data.drugs!.push({ name, concentration: str(d.concentration), concUnit: str(d.concUnit), defaultRoute: str(d.defaultRoute), note: str(d.note) });
+        const dmin = str(d.doseMin).replace(',', '.'), dmax = str(d.doseMax).replace(',', '.');
+        if ((dmin && !isFinite(Number(dmin))) || (dmax && !isFinite(Number(dmax)))) { errors.push(`Препарат «${name}»: диапазон доз — числа`); return; }
+        if (dmin && dmax && Number(dmin) > Number(dmax)) { errors.push(`Препарат «${name}»: нижняя граница дозы больше верхней`); return; }
+        data.drugs!.push({ name, concentration: str(d.concentration), concUnit: str(d.concUnit), defaultRoute: str(d.defaultRoute), doseMin: dmin, doseMax: dmax, note: str(d.note) });
       });
     }
   }
@@ -77,11 +82,43 @@ export function parseReference(text: string): ParseResult {
       });
     }
   }
-  if (!data.norms && !data.drugs && !data.routes && !data.frequencies) warnings.push('В файле нет разделов norms, drugs, routes, frequencies');
+  for (const key of ['stool', 'vomit', 'mental'] as const) {
+    if (raw[key] === undefined) continue;
+    if (!Array.isArray(raw[key])) { errors.push(`«${key}» должен быть списком`); continue; }
+    const seen = new Set<string>(); data[key] = [];
+    for (const r of raw[key] as unknown[]) { const t = str(r); if (!t) { errors.push(`«${key}»: пустое значение`); continue; } if (seen.has(t.toLowerCase())) { errors.push(`«${key}»: «${t}» повторяется`); continue; } seen.add(t.toLowerCase()); data[key]!.push(t); }
+  }
+  if (raw.mucosa !== undefined) {
+    if (!Array.isArray(raw.mucosa)) errors.push('«mucosa» должен быть списком');
+    else {
+      const seen = new Set<string>(); data.mucosa = [];
+      raw.mucosa.forEach((m, i) => {
+        if (!isObj(m) || !str(m.name)) { errors.push(`Слизистые №${i + 1}: нет названия`); return; }
+        const name = str(m.name), color = str(m.color) || '#CCCCCC';
+        if (!/^#[0-9a-fA-F]{6}$/.test(color)) { errors.push(`Слизистые «${name}»: цвет в формате #RRGGBB`); return; }
+        if (seen.has(name.toLowerCase())) { errors.push(`Слизистые «${name}» повторяются`); return; }
+        seen.add(name.toLowerCase()); data.mucosa!.push({ name, color: color.toUpperCase() });
+      });
+    }
+  }
+  if (raw.staff !== undefined) {
+    if (!Array.isArray(raw.staff)) errors.push('«staff» должен быть списком');
+    else {
+      const seen = new Set<string>(); data.staff = [];
+      raw.staff.forEach((m, i) => {
+        if (!isObj(m)) { errors.push(`Сотрудник №${i + 1}: нужен объект`); return; }
+        const initials = str(m.initials).toUpperCase(), fullName = str(m.fullName);
+        if (!initials) { errors.push(`Сотрудник №${i + 1}: нет инициалов`); return; }
+        if (seen.has(initials)) { errors.push(`Инициалы «${initials}» повторяются`); return; }
+        seen.add(initials); data.staff!.push({ fullName, initials, role: str(m.role) });
+      });
+    }
+  }
+  if (!Object.keys(data).length) warnings.push('В файле нет известных разделов (norms, drugs, routes, frequencies, staff, mucosa, stool, vomit, mental)');
   return { ok: errors.length === 0, errors, warnings, data };
 }
 
-export interface Current { norms: NormsData; drugs: Drug[]; routes: string[]; frequencies: Freq[] }
+export interface Current { norms: NormsData; drugs: Drug[]; routes: string[]; frequencies: Freq[]; staff: Staff[]; mucosa: Mucosa[]; stool: string[]; vomit: string[]; mental: string[] }
 /** Нормы после импорта: группа из файла заменяет группу целиком, отсутствующие группы не трогаются. */
 export function mergeNorms(cur: NormsData, imp: ParsedRef['norms']): NormsData {
   const out: NormsData = JSON.parse(JSON.stringify(cur));
@@ -109,18 +146,31 @@ export function diffFreqs(a: Freq[], b: Freq[]): ListDiff {
     changed: b.filter(d => { const o = ka.get(d.label.toLowerCase()); return o && JSON.stringify(o) !== JSON.stringify(d); }).map(d => d.label),
   };
 }
-export interface Preview { normChanges: number; drugs: ListDiff | null; routes: ListDiff | null; freqs: ListDiff | null; total: number }
+export function diffStaff(a: Staff[], b: Staff[]): ListDiff {
+  const ka = new Map(a.map(d => [d.initials, d])), kb = new Map(b.map(d => [d.initials, d]));
+  return { added: b.filter(d => !ka.has(d.initials)).map(d => d.initials), removed: a.filter(d => !kb.has(d.initials)).map(d => d.initials), changed: b.filter(d => { const o = ka.get(d.initials); return o && JSON.stringify(o) !== JSON.stringify(d); }).map(d => d.initials) };
+}
+export function diffMucosa(a: Mucosa[], b: Mucosa[]): ListDiff {
+  const ka = new Map(a.map(d => [d.name.toLowerCase(), d])), kb = new Map(b.map(d => [d.name.toLowerCase(), d]));
+  return { added: b.filter(d => !ka.has(d.name.toLowerCase())).map(d => d.name), removed: a.filter(d => !kb.has(d.name.toLowerCase())).map(d => d.name), changed: b.filter(d => { const o = ka.get(d.name.toLowerCase()); return o && JSON.stringify(o) !== JSON.stringify(d); }).map(d => d.name) };
+}
+export interface Preview { normChanges: number; drugs: ListDiff | null; routes: ListDiff | null; freqs: ListDiff | null; staff: ListDiff | null; mucosa: ListDiff | null; stool: ListDiff | null; vomit: ListDiff | null; mental: ListDiff | null; total: number }
 export function previewImport(cur: Current, imp: ParsedRef): Preview {
   const normChanges = imp.norms ? diffNorms(cur.norms, mergeNorms(cur.norms, imp.norms)).length : 0;
   const drugs = imp.drugs ? diffDrugs(cur.drugs, imp.drugs) : null;
   const routes = imp.routes ? diffRoutes(cur.routes, imp.routes) : null;
   const freqs = imp.frequencies ? diffFreqs(cur.frequencies, imp.frequencies) : null;
+  const staff = imp.staff ? diffStaff(cur.staff, imp.staff) : null;
+  const mucosa = imp.mucosa ? diffMucosa(cur.mucosa, imp.mucosa) : null;
+  const stool = imp.stool ? diffRoutes(cur.stool, imp.stool) : null;
+  const vomit = imp.vomit ? diffRoutes(cur.vomit, imp.vomit) : null;
+  const mental = imp.mental ? diffRoutes(cur.mental, imp.mental) : null;
   const n = (d: ListDiff | null) => (d ? d.added.length + d.removed.length + d.changed.length : 0);
-  return { normChanges, drugs, routes, freqs, total: normChanges + n(drugs) + n(routes) + n(freqs) };
+  return { normChanges, drugs, routes, freqs, staff, mucosa, stool, vomit, mental, total: normChanges + [drugs, routes, freqs, staff, mucosa, stool, vomit, mental].reduce((t, d) => t + n(d), 0) };
 }
 export function exportReference(cur: Current, normsVersion: number | null, exportedAt: string): string {
-  return JSON.stringify({ format: REF_FORMAT, formatVersion: 1, exportedAt, normsVersion, norms: cur.norms, drugs: cur.drugs, routes: cur.routes, frequencies: cur.frequencies }, null, 2);
+  return JSON.stringify({ format: REF_FORMAT, formatVersion: 1, exportedAt, normsVersion, norms: cur.norms, drugs: cur.drugs, routes: cur.routes, frequencies: cur.frequencies, staff: cur.staff, mucosa: cur.mucosa, stool: cur.stool, vomit: cur.vomit, mental: cur.mental }, null, 2);
 }
 export function emptyTemplate(): string {
-  return JSON.stringify({ format: REF_FORMAT, formatVersion: 1, title: '', norms: emptyNorms(), drugs: [], routes: [], frequencies: DEFAULT_FREQS }, null, 2);
+  return JSON.stringify({ format: REF_FORMAT, formatVersion: 1, title: '', norms: emptyNorms(), drugs: [], routes: [], frequencies: DEFAULT_FREQS, staff: [], mucosa: DEFAULT_MUCOSA, stool: [], vomit: [], mental: [] }, null, 2);
 }

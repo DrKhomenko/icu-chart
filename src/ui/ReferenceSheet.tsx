@@ -29,7 +29,7 @@ export function ReferenceSheet({ onClose }: { onClose: () => void }) {
   const p = state?.preview;
   return (
     <Sheet title="Справочники: файл" onClose={onClose}>
-      <div className="muted small" style={{ marginBottom: 10 }}>Нормы, препараты и пути введения одним JSON-файлом. Формат описан в REFERENCE-FORMAT.md. Данные остаются на этом устройстве.</div>
+      <div className="muted small" style={{ marginBottom: 10 }}>Нормы, препараты, пути введения, кратности, сотрудники, слизистые, стул, рвота и сознание одним JSON-файлом. Формат описан в REFERENCE-FORMAT.md. Данные остаются на этом устройстве.</div>
       {!me && <div style={{ marginBottom: 12 }}><div className="err" style={{ marginBottom: 8 }}>Для импорта выберите, кто вносит</div><InitialsPicker compact /></div>}
       <div className="actions" style={{ marginTop: 0 }}>
         <button className="btn sec" onClick={exp}>Экспорт</button>
@@ -46,7 +46,7 @@ export function ReferenceSheet({ onClose }: { onClose: () => void }) {
           {p && <div className="info">
             {p.total === 0 ? 'Изменений нет: файл совпадает с текущими справочниками.' : <>
               {p.normChanges > 0 && <div>Нормы: изменится полей {p.normChanges} (будет новая версия)</div>}
-              {list(p.drugs, 'Препараты')}{list(p.routes, 'Пути введения')}{list(p.freqs, 'Кратности')}
+              {list(p.drugs, 'Препараты')}{list(p.routes, 'Пути введения')}{list(p.freqs, 'Кратности')}{list(p.staff, 'Сотрудники')}{list(p.mucosa, 'Слизистые')}{list(p.stool, 'Стул')}{list(p.vomit, 'Рвота')}{list(p.mental, 'Сознание / боль')}
               <div className="muted small">Раздел из файла заменяет текущий целиком; группы норм, которых нет в файле, не меняются. Всё попадёт в журнал правок.</div></>}
           </div>}
           {p && p.total > 0 && <div className="actions"><button className="btn pri" disabled={!me} onClick={run}>Импортировать</button></div>}

@@ -1,0 +1,123 @@
+import 'fake-indexeddb/auto';
+import { describe, expect, it } from 'vitest';
+import { crtShort, DEFAULT_MUCOSA, doseWithUnit, fitSize, formatMucosa, infusionMlPerHour, initialRoute, mucosaColor, parseMucosa, rxLine } from './lists';
+import { hourLabel, HOURS, isThirdHour } from './day';
+import { MON_ROWS } from './rows';
+import { emptyTemplate, exportReference, parseReference, previewImport } from './reference';
+import { addPhoto, applyReference, createPatientDay, currentReference, db, livePhotos, refList, voidPhoto } from '../db/db';
+
+const file = (x: object) => JSON.stringify({ format: 'icu-reference', formatVersion: 1, ...x });
+
+describe('сетка и подписи', () => {
+  it('полночь подписана 0, утолщённая линия каждые 3 часа', () => {
+    expect(hourLabel(12)).toBe('0'); expect(hourLabel(0)).toBe('12');
+    expect(HOURS.filter((_, i) => isThirdHour(i))).toEqual([12, 15, 18, 21, 0, 3, 6, 9]);
+  });
+  it('у каждой строки есть короткая подпись для iPhone', () => { expect(MON_ROWS.every(r => r.short && r.short.length <= 10)).toBe(true); });
+});
+
+describe('строка назначения', () => {
+  it('«доза · концентрация · путь · кратность», пропуски — «—»', () => {
+    expect(rxLine({ doseMgKg: '', concentration: '', concUnit: 'мг/мл', route: '', frequency: '' })).toBe('— · — · — · —');
+    expect(rxLine({ doseMgKg: '2', concentration: '10', concUnit: 'мг/мл', route: 'в/в', frequency: 'BID' })).toBe('2 мг/кг · 10 мг/мл · в/в · BID');
+    expect(rxLine({ doseMgKg: '', concentration: '10', concUnit: '%', route: 'п/к', frequency: '' })).toBe('— · 10 % · п/к · —');
+  });
+  it('фактическая доза: только число + выбранная единица', () => {
+    expect(doseWithUnit('0,47', 'мл')).toBe('0,47 мл'); expect(doseWithUnit('', 'мл')).toBe('');
+    expect(doseWithUnit('5 мг', 'мл')).toBe('5 мг');
+  });
+  it('путь: из справочника препарата, иначе последний использованный, иначе пусто; только из списка путей', () => {
+    const routes = ['в/в', 'п/к'];
+    expect(initialRoute(routes, 'п/к')).toBe('п/к');
+    expect(initialRoute(routes, 'п/к', 'в/в')).toBe('в/в');
+    expect(initialRoute(routes, 'п/о')).toBe('');
+    expect(initialRoute([], 'в/в')).toBe('');
+    expect(initialRoute(routes, '', 'В/В')).toBe('в/в');
+  });
+});
+
+describe('слизистые и СНК', () => {
+  it('значение «Слизистые / СНК» собирается и разбирается', () => {
+    expect(formatMucosa('Розовые', '1–2 с')).toBe('Розовые / 1–2 с');
+    expect(parseMucosa('Розовые / 1–2 с')).toEqual({ mucosa: 'Розовые', crt: '1–2 с' });
+    expect(parseMucosa('>2 с')).toEqual({ mucosa: '', crt: '>2 с' });
+    expect(parseMucosa('Бледные')).toEqual({ mucosa: 'Бледные', crt: '' });
+    expect(parseMucosa('розов/1,5')).toEqual({ mucosa: 'розов/1,5', crt: '' }); // старые записи читаются как текст
+    expect(formatMucosa('', '')).toBe('');
+    expect(crtShort('<1 с')).toBe('<1');
+  });
+  it('цвет плашки ищется по названию; справочник с описаниями, но без чисел', () => {
+    expect(mucosaColor(DEFAULT_MUCOSA, 'розовые')).toMatch(/^#[0-9A-F]{6}$/);
+    expect(mucosaColor(DEFAULT_MUCOSA, 'нет такого')).toBeNull();
+  });
+});
+
+describe('инфузия и фото', () => {
+  it('мл/кг/ч пересчитывается в мл/ч по весу; другие единицы не пересчитываются', () => {
+    expect(infusionMlPerHour('2', 'мл/кг/ч', 5)).toBe(10);
+    expect(infusionMlPerHour('2,5', 'мл/кг/ч', 4)).toBe(10);
+    expect(infusionMlPerHour('2', 'мл/ч', 5)).toBeNull();
+    expect(infusionMlPerHour('2', 'мл/кг/ч', null)).toBeNull();
+    expect(infusionMlPerHour('', 'мл/кг/ч', 5)).toBeNull();
+  });
+  it('сжатие: длинная сторона не больше максимума, пропорции сохраняются, увеличения нет', () => {
+    expect(fitSize(4000, 3000, 1280)).toEqual({ w: 1280, h: 960 });
+    expect(fitSize(3000, 4000, 1280)).toEqual({ w: 960, h: 1280 });
+    expect(fitSize(800, 600, 1280)).toEqual({ w: 800, h: 600 });
+  });
+  it('фото добавляется с автором и временем, удаление — пометка и журнал; запись остаётся', async () => {
+    const day = await createPatientDay({ code: 'Ф-1', name: 'Рекс', species: 'собака' }, '2026-11-25', {});
+    const ph = await addPhoto({ patientId: day.patientId, patientDayId: day.id, scope: 'row', caption: 'Рана', slot: 5, time: '2026-11-25T17:10:00Z', authorInitials: 'АК', thumb: 'data:image/jpeg;base64,AA', full: 'data:image/jpeg;base64,AAAA' });
+    expect(livePhotos(await db.photos.toArray()).filter(p => p.id === ph.id)).toHaveLength(1);
+    await voidPhoto(ph, 'ИП');
+    const all = await db.photos.where('patientId').equals(day.patientId).toArray();
+    expect(all).toHaveLength(1); expect(livePhotos(all)).toHaveLength(0);
+    expect(all[0]).toMatchObject({ voidedBy: 'ИП', caption: 'Рана', authorInitials: 'АК' });
+    const log = await db.edits.where('patientDayId').equals(day.id).toArray();
+    expect(log.map(l => l.entity === 'фото' && l.field)).toEqual(expect.arrayContaining(['добавлено', 'voidedAt']));
+  });
+});
+
+describe('справочники в файле: сотрудники, слизистые, стул/рвота/сознание, препараты с диапазоном', () => {
+  it('разбор и проверки', () => {
+    const ok = parseReference(file({ staff: [{ fullName: 'Иванов И. И.', initials: 'ии', role: 'врач' }], mucosa: [{ name: 'Розовые', color: '#f4a6b0' }], stool: ['оформленный'], vomit: ['пена'], mental: ['ясное'], drugs: [{ name: 'А', doseMin: '0,5', doseMax: '2' }] }));
+    expect(ok.ok).toBe(true);
+    expect(ok.data!.staff![0]).toEqual({ fullName: 'Иванов И. И.', initials: 'ИИ', role: 'врач' });
+    expect(ok.data!.mucosa![0].color).toBe('#F4A6B0');
+    expect(ok.data!.drugs![0]).toMatchObject({ doseMin: '0.5', doseMax: '2' });
+    const bad = (x: object) => parseReference(file(x)).ok;
+    expect(bad({ staff: [{ fullName: 'Без инициалов' }] })).toBe(false);
+    expect(bad({ staff: [{ initials: 'АК' }, { initials: 'ак' }] })).toBe(false);
+    expect(bad({ mucosa: [{ name: 'Х', color: 'красный' }] })).toBe(false);
+    expect(bad({ mucosa: [{ color: '#000000' }] })).toBe(false);
+    expect(bad({ stool: ['а', 'А'] })).toBe(false);
+    expect(bad({ vomit: [''] })).toBe(false);
+    expect(bad({ drugs: [{ name: 'А', doseMin: '5', doseMax: '1' }] })).toBe(false);
+    expect(bad({ drugs: [{ name: 'А', doseMin: 'много' }] })).toBe(false);
+  });
+  it('шаблон пуст по цифрам и спискам; слизистые — редактируемые описания', async () => {
+    const t = JSON.parse(emptyTemplate());
+    expect(t.staff).toEqual([]); expect(t.stool).toEqual([]); expect(t.vomit).toEqual([]); expect(t.mental).toEqual([]); expect(t.drugs).toEqual([]); expect(t.routes).toEqual([]);
+    expect(t.mucosa.length).toBeGreaterThan(0);
+    const cur = await currentReference();
+    expect(previewImport(cur, parseReference(emptyTemplate()).data!).total).toBe(0);
+  });
+  it('импорт: предпросмотр, применение, журнал, повтор — без изменений, экспорт возвращается без потерь', async () => {
+    const f = file({ staff: [{ fullName: 'Иванов И. И.', initials: 'ИИ', role: 'врач' }], mucosa: [{ name: 'Розовые', color: '#F4A6B0' }, { name: 'Бледные', color: '#EEEEEE' }], stool: ['оформленный'], vomit: ['пена'], mental: ['ясное', 'сопор'] });
+    const r = parseReference(f); expect(r.ok).toBe(true);
+    const before = await currentReference();
+    const pv = previewImport(before, r.data!);
+    expect(pv.staff!.added).toEqual(['ИИ']); expect(pv.stool!.added).toEqual(['оформленный']); expect(pv.mental!.added).toHaveLength(2);
+    expect(pv.mucosa!.removed.length).toBeGreaterThan(0); // раздел заменяет текущий целиком
+    const res = await applyReference(r.data!, 'АК'); expect(res.changes).toBeGreaterThan(5);
+    const after = await currentReference();
+    expect(after.staff).toHaveLength(1); expect(after.mucosa.map(m => m.name)).toEqual(['Розовые', 'Бледные']); expect(after.mental).toEqual(['ясное', 'сопор']);
+    expect((await refList('stool'))).toEqual(['оформленный']);
+    const log = (await db.edits.toArray()).filter(l => l.entity === 'сотрудники' || l.entity === 'слизистые' || l.entity === 'стул');
+    expect(log.length).toBeGreaterThan(2); expect(log.every(l => l.authorInitials === 'АК')).toBe(true);
+    expect((await applyReference(r.data!, 'АК')).changes).toBe(0);
+    const round = parseReference(exportReference(after, after.normsVersion, '2026-11-26T10:00:00Z'));
+    expect(round.ok).toBe(true); expect(previewImport(after, round.data!).total).toBe(0);
+    expect((await db.refSets.where('kind').equals('stool').toArray()).length).toBe(1); // старые версии не затираются
+  });
+});
