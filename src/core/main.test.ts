@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { crtShort, DEFAULT_MUCOSA, doseWithUnit, fitSize, formatMucosa, infusionMlPerHour, initialRoute, isPmNo, isPmYes, mucosaColor, parseMucosa, PM_NO, PM_YES, rxLine, rxParts, showPm, visibleRoutes } from './lists';
 import { hourLabel, HOURS, isThirdHour } from './day';
 import { MON_ROWS } from './rows';
-import { drugDoseHint, emptyTemplate, exportReference, parseReference, previewImport } from './reference';
+import { BOLUS_UNITS, CRI_UNITS, drugDoseHint, emptyTemplate, exportReference, parseReference, previewImport } from './reference';
 import { addPhoto, applyReference, createPatientDay, currentReference, db, livePhotos, refList, voidPhoto } from '../db/db';
 
 const file = (x: object) => JSON.stringify({ format: 'icu-reference', formatVersion: 1, ...x });
@@ -179,9 +179,50 @@ describe('диапазон CRI в справочнике препаратов', 
   });
   it('подсказка: при CRI — диапазон CRI, иначе болюс; пустой диапазон не показывается', () => {
     const d = { name: 'А', concentration: '', concUnit: '', defaultRoute: '', doseMin: '1', doseMax: '2', criMin: '3', criMax: '4', criUnit: 'мкг/кг/мин', note: '' };
-    expect(drugDoseHint(d, 'bolus')).toBe('Диапазон по справочнику: 1–2 мг/кг');
-    expect(drugDoseHint(d, 'cri')).toBe('Диапазон CRI по справочнику: 3–4 мкг/кг/мин');
-    expect(drugDoseHint({ ...d, doseMin: '', doseMax: '' }, 'bolus')).toBeNull();
-    expect(drugDoseHint({ ...d, criMin: '', criMax: '', criUnit: '' }, 'cri')).toBeNull();
+    expect(drugDoseHint(d, 'bolus', 'собака')).toBe('Диапазон по справочнику (собака): 1–2 мг/кг');
+    expect(drugDoseHint(d, 'cri', 'кошка')).toBe('Диапазон CRI по справочнику (кошка): 3–4 мкг/кг/мин');
+    expect(drugDoseHint({ ...d, doseMin: '', doseMax: '' }, 'bolus', 'собака')).toBeNull();
+    expect(drugDoseHint({ ...d, criMin: '', criMax: '', criUnit: '' }, 'cri', 'кошка')).toBeNull();
+  });
+  it('подсказка по виду: свои поля, пустой вид без подсказки, щенок и котёнок без переноса', () => {
+    const d = { name: 'А', concentration: '', concUnit: '', defaultRoute: '', note: '',
+      bolusUnit: 'мл/кг', bolusDogMin: '15', bolusDogMax: '20', bolusCatMin: '5', bolusCatMax: '10',
+      criUnit: 'мл/кг/сут', criDogMin: '60', criDogMax: '', criCatMin: '40', criCatMax: '' };
+    expect(drugDoseHint(d, 'bolus', 'собака')).toBe('Диапазон по справочнику (собака): 15–20 мл/кг');
+    expect(drugDoseHint(d, 'bolus', 'кошка')).toBe('Диапазон по справочнику (кошка): 5–10 мл/кг');
+    expect(drugDoseHint(d, 'cri', 'собака')).toBe('Диапазон CRI по справочнику (собака): 60–— мл/кг/сут');
+    expect(drugDoseHint(d, 'cri', 'кошка')).toBe('Диапазон CRI по справочнику (кошка): 40–— мл/кг/сут');
+    expect(drugDoseHint({ ...d, bolusCatMin: '', bolusCatMax: '' }, 'bolus', 'кошка')).toBeNull();
+    expect(drugDoseHint(d, 'bolus', 'другое')).toBeNull();
+    expect(drugDoseHint(d, 'bolus', 'собака', 'puppy')).toBeNull();
+    expect(drugDoseHint(d, 'bolus', 'кошка', 'kitten')).toBeNull();
+    expect(drugDoseHint(d, 'cri', 'собака', 'puppy')).toBeNull();
+  });
+  it('списки единиц и разбор видовых полей; неверная единица отклоняется', () => {
+    expect([...BOLUS_UNITS]).toEqual(['мг/кг', 'мкг/кг', 'мл/кг', 'Ед/кг', 'мэкв/кг']);
+    expect([...CRI_UNITS]).toEqual(['мкг/кг/мин', 'мг/кг/ч', 'мл/кг/ч', 'мл/кг/сут', 'мэкв/кг/ч', 'Ед/кг/ч']);
+    const ok = parseReference(file({ drugs: [{ name: 'Б', bolusUnit: 'Ед/кг', bolusDogMin: '0,2', bolusDogMax: '0,4', bolusCatMin: '0,1', bolusCatMax: '0,2', bolusSource: 'источник-пример', criUnit: 'мэкв/кг/ч', criDogMin: '1', criDogMax: '2', criSource: 'Y' }] }));
+    expect(ok.ok).toBe(true);
+    expect(ok.data!.drugs![0]).toMatchObject({ bolusUnit: 'Ед/кг', bolusDogMin: '0.2', bolusDogMax: '0.4', bolusCatMin: '0.1', bolusCatMax: '0.2', criUnit: 'мэкв/кг/ч', criDogMin: '1', criDogMax: '2' });
+    const bad = (x: object) => parseReference(file(x)).ok;
+    expect(bad({ drugs: [{ name: 'А', bolusUnit: 'мг' }] })).toBe(false);
+    expect(bad({ drugs: [{ name: 'А', criUnit: 'мл/ч' }] })).toBe(false);
+    expect(bad({ drugs: [{ name: 'А', bolusDogMin: '5', bolusDogMax: '1' }] })).toBe(false);
+    expect(bad({ drugs: [{ name: 'А', criCatMin: '5', criCatMax: '1' }] })).toBe(false);
+    expect(parseReference(file({ drugs: [{ name: 'А', criUnit: 'Ед/кг/ч', criCatMin: '1' }] })).ok).toBe(true);
+    expect(parseReference(file({ drugs: [{ name: 'А', criUnit: 'мл/кг/сут', criDogMin: '1' }] })).ok).toBe(true);
+  });
+  it('предпросмотр считает изменение видовых полей; legacy без них — без изменений', async () => {
+    const base = parseReference(file({ drugs: [{ name: 'В', doseMin: '1', doseMax: '2' }] }));
+    await applyReference(base.data!, 'АК');
+    const cur = await currentReference();
+    expect(previewImport(cur, parseReference(file({ drugs: [{ name: 'В', doseMin: '1', doseMax: '2' }] })).data!).total).toBe(0);
+    const upd = parseReference(file({ drugs: [{ name: 'В', bolusUnit: 'мл/кг', bolusDogMin: '15', bolusDogMax: '20', bolusCatMin: '5', bolusCatMax: '10' }] }));
+    expect(previewImport(cur, upd.data!).drugs!.changed).toEqual(['В']);
+    await applyReference(upd.data!, 'АК');
+    const after = await currentReference();
+    expect(after.drugs.find(x => x.name === 'В')).toMatchObject({ bolusUnit: 'мл/кг', bolusDogMin: '15', bolusDogMax: '20', bolusCatMin: '5', bolusCatMax: '10' });
+    const round = parseReference(exportReference(after, after.normsVersion, '2026-11-26T12:00:00Z'));
+    expect(round.data!.drugs!.find(x => x.name === 'В')).toMatchObject({ bolusDogMin: '15', bolusCatMin: '5', bolusUnit: 'мл/кг' });
   });
 });

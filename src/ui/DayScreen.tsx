@@ -222,7 +222,7 @@ function Sheets(p: { open: Open; setOpen: (o: Open) => void; day: PatientDay; pa
     case 'header': return <HeaderSheet day={p.day} patient={p.patient} onClose={close} />;
     case 'weight': return <WeightSheet day={p.day} onClose={close} />;
     case 'freq': return <FreqSheet day={p.day} rowId={open.rowId} onClose={close} />;
-    case 'rx': return <RxSheet day={p.day} rx={open.rx} onClose={close} />;
+    case 'rx': return <RxSheet day={p.day} rx={open.rx} species={p.patient?.species} onClose={close} />;
     case 'quick': return <QuickEntry key={open.slot} species={p.patient?.species} day={p.day} slot={open.slot} events={p.events} onClose={close} onSlot={s => setOpen({ t: 'quick', slot: s })} />;
     case 'mark': return <MarkSheet day={p.day} task={open.task} rxs={p.rxs} events={p.events} weightKg={p.weightKg} now={p.now} win={p.win} onClose={close} onNext={t => setOpen({ t: 'mark', task: t })} />;
     case 'lab': return <LabSheet day={p.day} slot={open.slot} events={p.events} onClose={close} />;

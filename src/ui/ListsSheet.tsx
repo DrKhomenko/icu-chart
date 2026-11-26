@@ -1,14 +1,14 @@
 import { useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { applyReference, currentReference } from '../db/db';
-import { CRI_UNITS, parseReference, REF_FORMAT, type Drug } from '../core/reference';
+import { BOLUS_UNITS, CRI_UNITS, parseReference, REF_FORMAT, type Drug } from '../core/reference';
 import { FREQ_KIND_LABEL, type Freq, type FreqKind } from '../core/freq';
 import type { Mucosa, Staff } from '../core/lists';
 import { Field, InitialsPicker, Sheet, useInitials } from './common';
 
 type Key = 'drugs' | 'routes' | 'frequencies' | 'staff' | 'mucosa' | 'stool' | 'vomit' | 'mental';
 const TABS: { k: Key; l: string; hint: string }[] = [
-  { k: 'drugs', l: 'Препараты', hint: 'Название, концентрация и путь по умолчанию подставляются в назначение. Диапазон болюса (мг/кг) и диапазон CRI — по желанию, вносит клиника.' },
+  { k: 'drugs', l: 'Препараты', hint: 'Название, концентрация и путь по умолчанию подставляются в назначение. Диапазоны болюса и CRI задаются отдельно для собаки и кошки. Щенку и котёнку взрослые диапазоны не переносятся.' },
   { k: 'routes', l: 'Пути введения', hint: 'Эти пути появятся кнопками в назначении.' },
   { k: 'frequencies', l: 'Кратности', hint: 'Кнопки кратности в назначении: число введений в сутки, интервал и необязательные фиксированные часы. BID по умолчанию — ровно каждые 12 часов.' },
   { k: 'staff', l: 'Сотрудники', hint: 'ФИО, инициалы и роль. Инициалы выбираются кнопками при отметке.' },
@@ -17,19 +17,30 @@ const TABS: { k: Key; l: string; hint: string }[] = [
   { k: 'vomit', l: 'Рвота', hint: 'Дополнительные варианты для строки «Рвота». Пока пусто — кнопки «было» / «не было».' },
   { k: 'mental', l: 'Сознание / боль', hint: 'Варианты для кнопок строки «Сознание / боль». Пока пусто — только текст.' },
 ];
-const emptyDrug: Drug = { name: '', concentration: '', concUnit: 'мг/мл', defaultRoute: '', doseMin: '', doseMax: '', criMin: '', criMax: '', criUnit: '', criSource: '', note: '' };
+const emptyDrug: Drug = { name: '', concentration: '', concUnit: 'мг/мл', defaultRoute: '', bolusUnit: 'мг/кг', bolusDogMin: '', bolusDogMax: '', bolusCatMin: '', bolusCatMax: '', bolusSource: '', criUnit: '', criDogMin: '', criDogMax: '', criCatMin: '', criCatMax: '', criSource: '', note: '' };
+/** В редакторе общие старые поля показываем как диапазон обоих видов; щенку/котёнку их не подставляем. */
+function showDrug(d: Drug): Drug {
+  return { ...emptyDrug, ...d,
+    bolusUnit: d.bolusUnit || 'мг/кг',
+    bolusDogMin: d.bolusDogMin || d.doseMin || '', bolusDogMax: d.bolusDogMax || d.doseMax || '',
+    bolusCatMin: d.bolusCatMin || d.doseMin || '', bolusCatMax: d.bolusCatMax || d.doseMax || '',
+    criDogMin: d.criDogMin || d.criMin || '', criDogMax: d.criDogMax || d.criMax || '',
+    criCatMin: d.criCatMin || d.criMin || '', criCatMax: d.criCatMax || d.criMax || '',
+    doseMin: '', doseMax: '', criMin: '', criMax: '' };
+}
+
 
 function Del({ onClick }: { onClick: () => void }) { return <button className="btn danger rowdel" aria-label="Убрать строку" onClick={onClick}>Убрать</button>; }
 
 function Editor({ k, saved, onDone }: { k: Key; saved: unknown[]; onDone: (msg: string) => void }) {
   const [me] = useInitials();
-  const [items, setItems] = useState<unknown[]>(() => JSON.parse(JSON.stringify(saved)));
+  const [items, setItems] = useState<unknown[]>(() => JSON.parse(JSON.stringify(k === 'drugs' ? (saved as Drug[]).map(showDrug) : saved)));
   const [errs, setErrs] = useState<string[]>([]);
   const upd = (i: number, patch: object) => setItems(items.map((x, j) => (j === i ? (typeof x === 'string' ? (patch as { v: string }).v : { ...(x as object), ...patch }) : x)));
   const rm = (i: number) => setItems(items.filter((_, j) => j !== i));
   const blank = (): unknown => k === 'drugs' ? { ...emptyDrug } : k === 'staff' ? { fullName: '', initials: '', role: '' } : k === 'mucosa' ? { name: '', color: '#CCCCCC' } : k === 'frequencies' ? { label: '', kind: 'timed', perDay: null, intervalH: null, fixedHours: [] } : '';
   const save = async () => {
-    const cleaned = items.filter(x => typeof x === 'string' ? x.trim() : k === 'frequencies' ? !!(x as Freq).label.trim() : Object.values(x as object).some(v => String(v).trim() && v !== '#CCCCCC' && v !== 'мг/мл' && v !== 'timed'));
+    const cleaned = items.filter(x => typeof x === 'string' ? x.trim() : k === 'frequencies' ? !!(x as Freq).label.trim() : Object.values(x as object).some(v => String(v).trim() && v !== '#CCCCCC' && v !== 'мг/мл' && v !== 'мг/кг' && v !== 'timed'));
     const r = parseReference(JSON.stringify({ format: REF_FORMAT, formatVersion: 1, [k]: cleaned }));
     if (!r.ok || !r.data) { setErrs(r.errors); return; }
     const res = await applyReference(r.data, me);
@@ -44,14 +55,22 @@ function Editor({ k, saved, onDone }: { k: Key; saved: unknown[]; onDone: (msg: 
             <Field label="Концентрация" value={d.concentration} inputMode="decimal" onChange={v => upd(i, { concentration: v })} />
             <div className="field"><label>Единица</label><select value={d.concUnit} onChange={e => upd(i, { concUnit: e.target.value })}><option>мг/мл</option><option>%</option><option>мкг/мл</option><option>ЕД/мл</option></select></div>
             <Field label="Путь по умолчанию" value={d.defaultRoute} onChange={v => upd(i, { defaultRoute: v })} wide />
-            <Field label="Болюс / прерывисто, от, мг/кг" value={d.doseMin ?? ''} inputMode="decimal" onChange={v => upd(i, { doseMin: v })} />
-            <Field label="Болюс / прерывисто, до, мг/кг" value={d.doseMax ?? ''} inputMode="decimal" onChange={v => upd(i, { doseMax: v })} />
-            <Field label="CRI от" value={d.criMin ?? ''} inputMode="decimal" onChange={v => upd(i, { criMin: v })} />
-            <Field label="CRI до" value={d.criMax ?? ''} inputMode="decimal" onChange={v => upd(i, { criMax: v })} />
+            <div className="field"><label>Единица болюса / прерывисто</label><select value={d.bolusUnit || 'мг/кг'} onChange={e => upd(i, { bolusUnit: e.target.value })}>
+              {BOLUS_UNITS.map(u => <option key={u} value={u}>{u}</option>)}
+            </select></div>
+            <Field label="Болюс, собака, от" value={d.bolusDogMin ?? ''} inputMode="decimal" onChange={v => upd(i, { bolusDogMin: v })} />
+            <Field label="Болюс, собака, до" value={d.bolusDogMax ?? ''} inputMode="decimal" onChange={v => upd(i, { bolusDogMax: v })} />
+            <Field label="Болюс, кошка, от" value={d.bolusCatMin ?? ''} inputMode="decimal" onChange={v => upd(i, { bolusCatMin: v })} />
+            <Field label="Болюс, кошка, до" value={d.bolusCatMax ?? ''} inputMode="decimal" onChange={v => upd(i, { bolusCatMax: v })} />
+            <Field label="Источник болюса" value={d.bolusSource ?? ''} onChange={v => upd(i, { bolusSource: v })} wide />
             <div className="field"><label>Единица CRI</label><select value={d.criUnit ?? ''} onChange={e => upd(i, { criUnit: e.target.value })}>
               <option value="">не задана</option>
               {CRI_UNITS.map(u => <option key={u} value={u}>{u}</option>)}
             </select></div>
+            <Field label="CRI, собака, от" value={d.criDogMin ?? ''} inputMode="decimal" onChange={v => upd(i, { criDogMin: v })} />
+            <Field label="CRI, собака, до" value={d.criDogMax ?? ''} inputMode="decimal" onChange={v => upd(i, { criDogMax: v })} />
+            <Field label="CRI, кошка, от" value={d.criCatMin ?? ''} inputMode="decimal" onChange={v => upd(i, { criCatMin: v })} />
+            <Field label="CRI, кошка, до" value={d.criCatMax ?? ''} inputMode="decimal" onChange={v => upd(i, { criCatMax: v })} />
             <Field label="Источник CRI" value={d.criSource ?? ''} onChange={v => upd(i, { criSource: v })} wide />
             <Field label="Заметка" value={d.note ?? ''} onChange={v => upd(i, { note: v })} wide />
           </div>; })()}

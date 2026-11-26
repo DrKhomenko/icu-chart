@@ -113,7 +113,7 @@ export function FreqSheet({ day, rowId, onClose }: { day: PatientDay; rowId: str
   );
 }
 
-export function RxSheet({ day, rx, onClose }: { day: PatientDay; rx?: Prescription; onClose: () => void }) {
+export function RxSheet({ day, rx, species, onClose }: { day: PatientDay; rx?: Prescription; species?: string; onClose: () => void }) {
   const [me] = useInitials();
   const routes = useRefList('routes'); const drugs = useRefList('drugs'); const freqs: readonly Freq[] = useRefList('freqs');
   const routeTouched = useRef(!!rx);
@@ -156,8 +156,16 @@ export function RxSheet({ day, rx, onClose }: { day: PatientDay; rx?: Prescripti
           <datalist id="drug-ref">{drugs.map(d => <option key={d.name} value={d.name} />)}</datalist></div>
         <Field label="Концентрация" value={f.concentration} inputMode="decimal" onChange={s('concentration')} />
         <div className="field"><label>Единица</label><select value={f.concUnit} onChange={e => s('concUnit')(e.target.value)}><option>мг/мл</option><option>%</option><option>мкг/мл</option><option>ЕД/мл</option></select></div>
-        <Field label="Доза, мг/кг" value={f.doseMgKg} inputMode="decimal" onChange={s('doseMgKg')} />
-        {(() => { const d = drugs.find(x => x.name.toLowerCase() === f.drug.trim().toLowerCase()); const hint = d ? drugDoseHint(d, kind === 'cri' ? 'cri' : 'bolus') : null; return hint ? <div className="info w" style={{ alignSelf: 'center' }}>{hint}</div> : null; })()}
+        {(() => {
+          const d = drugs.find(x => x.name.toLowerCase() === f.drug.trim().toLowerCase());
+          const mode = kind === 'cri' ? 'cri' as const : 'bolus' as const;
+          const unit = mode === 'cri' ? (d?.criUnit || '') : (d?.bolusUnit || 'мг/кг');
+          const hint = d ? drugDoseHint(d, mode, species, day.normGroup) : null;
+          return <>
+            <Field label={unit ? `Доза, ${unit}` : 'Доза'} value={f.doseMgKg} inputMode="decimal" onChange={s('doseMgKg')} />
+            {hint ? <div className="info w" style={{ alignSelf: 'center' }}>{hint}</div> : null}
+          </>;
+        })()}
         {routes.length > 0
           ? <div className="w"><div className="muted small" style={{ margin: '4px 2px 6px' }}>Путь введения</div><div className="seg">{visibleRoutes(routes, f.route, moreRoutes).shown.map(r => <button key={r} className={f.route === r ? 'on' : ''} onClick={() => { routeTouched.current = true; s('route')(f.route === r ? '' : r); }}>{r}</button>)}
             {visibleRoutes(routes, f.route, moreRoutes).hasMore && !moreRoutes && <button onClick={() => setMoreRoutes(true)}>ещё…</button>}</div></div>
@@ -366,12 +374,13 @@ export function BlockSheet({ day, block, weightKg, onClose }: { day: PatientDay;
   const [me] = useInitials(); const cfg = BLOCKS[block];
   const [f, setF] = useState<Record<string, string>>({ ...day[block] });
   const drugs = useRefList('drugs');
+  const patient = useLiveQuery(() => db.patients.get(day.patientId), [day.patientId]);
   const rxs = useLiveQuery(() => db.prescriptions.where('patientDayId').equals(day.id).toArray(), [day.id]) ?? [];
   const save = async () => { await updateWithLog(db.days, cfg.title.toLowerCase(), day.id, day, { [block]: f } as Partial<PatientDay>, me); onClose(); };
   const ml = block === 'infusion' ? infusionMlPerHour(f.rate ?? '', f.rateUnit ?? '', weightKg) : null;
   const criHints = block === 'infusion' ? [...new Set(rxs.filter(r => !r.cancelledAt && (r.freqKind === 'cri' || r.frequency.toLowerCase() === 'cri')).map(r => {
     const d = drugs.find(x => x.name.toLowerCase() === r.drug.trim().toLowerCase());
-    return d ? drugDoseHint(d, 'cri') : null;
+    return d ? drugDoseHint(d, 'cri', patient?.species, day.normGroup) : null;
   }).filter((x): x is string => !!x))] : [];
   return (
     <Sheet title={cfg.title} onClose={onClose}>
