@@ -11,7 +11,10 @@ input,textarea,select{font:inherit;color:inherit;background:none;border:0;outlin
 .brand-mark-wrap{display:flex;align-items:center;flex:0 0 auto;line-height:0}
 .brand-mark{height:32px;width:32px;object-fit:contain;display:block;flex:0 0 auto}
 .brand-logo-wrap{display:block;line-height:0}
-.brand-logo{display:block;height:56px;width:auto;max-width:min(100%,280px)}
+.brand-logo{display:block;width:min(100%,360px);min-width:240px;height:auto}
+.about-brand{display:flex;flex-direction:column;align-items:center;text-align:center;margin-top:20px;padding:18px 0 4px;border-top:1px solid var(--line)}
+.about-brand-h{font-size:13px;letter-spacing:.5px;text-transform:uppercase;color:var(--mut);font-weight:600;margin-bottom:12px}
+.about-ver{margin-top:10px;font-size:13px;color:var(--mut)}
 .brand-mark-wrap .dark-only,.brand-logo-wrap .dark-only{display:none}
 :root.dark .brand-mark-wrap .light-only,:root.dark .brand-logo-wrap .light-only{display:none}
 :root.dark .brand-mark-wrap .dark-only,:root.dark .brand-logo-wrap .dark-only{display:block}
@@ -203,6 +206,14 @@ input,textarea,select{font:inherit;color:inherit;background:none;border:0;outlin
 .backupbar .bb-text{flex:1;min-width:0;display:flex;flex-direction:column;font-size:13px;color:var(--mut)}.backupbar .bb-text b{font-size:16px;color:var(--txt)}
 .backupbar .btn.sm{min-height:40px;padding:0 16px;font-size:15px}
 .bb-x{width:40px;height:40px;border-radius:20px;font-size:22px;color:var(--mut)}
+.backupbar .bb-title-short{display:none}
+@media (max-width:600px){
+  .backupbar{flex-wrap:nowrap;gap:8px;padding:calc(env(safe-area-inset-top) + 6px) 10px 6px 12px}
+  .backupbar .bb-text{flex-direction:row;align-items:center}
+  .backupbar .bb-title-full,.backupbar .bb-since{display:none}
+  .backupbar .bb-title-short{display:inline;font-size:16px;color:var(--txt)}
+  .backupbar .bb-err{display:block}
+}
 .setcard{margin-top:14px;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--card)}
 .setcard h3{font-size:17px;margin-bottom:6px}
 .chkrow{display:flex;gap:10px;align-items:center;margin-top:10px;font-size:16px}.chkrow input{width:22px;height:22px}

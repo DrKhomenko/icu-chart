@@ -1,5 +1,9 @@
+import pkg from '../../package.json';
+
 const base = import.meta.env.BASE_URL;
 const ALT = 'Крымский ветеринарный госпиталь';
+export const APP_VERSION = pkg.version;
+export const APP_NAME = 'Лист ОРИТ';
 
 /** Плоский знак 28–32 px для светлой шапки списка; белый — для тёмной. */
 export function BrandMark() {
@@ -11,12 +15,23 @@ export function BrandMark() {
   );
 }
 
-/** Полный логотип для Настроек: цветной на светлом, белый на тёмном, без подложки. */
+/** Полный логотип: цветной на светлом, белый на тёмном, без подложки. */
 export function BrandLogo() {
   return (
     <span className="brand-logo-wrap" role="img" aria-label={ALT}>
       <img className="brand-logo light-only" src={`${base}brand/logo-full.svg`} alt="" />
       <img className="brand-logo dark-only" src={`${base}brand/logo-full-white.svg`} alt="" />
     </span>
+  );
+}
+
+/** Низ Настроек: «О программе», логотип по центру ≥240 px и версия модуля. */
+export function BrandAbout() {
+  return (
+    <section className="about-brand" aria-label="О программе">
+      <div className="about-brand-h">О программе</div>
+      <BrandLogo />
+      <div className="about-ver">{APP_NAME} · версия {APP_VERSION}</div>
+    </section>
   );
 }
