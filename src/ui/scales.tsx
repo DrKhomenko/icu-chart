@@ -3,8 +3,8 @@ import { addEvent, type MarkEvent, type PatientDay } from '../db/db';
 import { slotIndexOf } from '../core/day';
 import {
   DOCTOR_DECIDES, FGS_ATTRIBUTION, MGCS_CAT_FOOTNOTE,
-  eventSummary, formatTotal, scaleById, scalesForSpecies, scoreAssessment,
-  sourceLine, sourceUrl, thresholdFootnotes, thresholdFor,
+  eventSummary, formatTotal, patientSpecies, resultDetails, scaleById, scalesForSpecies, scoreAssessment,
+  sourceLine, sourceUrl,
   type ScaleAnswer, type ScaleAssessment, type ScaleDef,
 } from '../core/scales';
 import { Sheet, useInitials } from './common';
@@ -82,17 +82,12 @@ function ResultBlock({ scale, a, species }: { scale: ScaleDef; a: ScaleAssessmen
     return <div className="info">{st?.text_ru}</div>;
   }
   if (a.total == null) return <div className="muted small">Чтобы получить итог, заполните все пункты.</div>;
-  const th = thresholdFor(scale, a.total);
-  const notes = thresholdFootnotes(scale, a.total, species);
+  const { meaning, footnotes } = resultDetails(scale, a, species);
   return (
     <div className="info scale-result">
       <div><b>Итог: {formatTotal(scale, a)}</b></div>
-      {th && <div>{th.meaning_ru}</div>}
-      {notes.map(n => <div key={n} className="scale-fn">Сноска: {n}</div>)}
-      {scale.id === 'feline_grimace_scale' && a.aboveCutoff != null && (
-        <div>{a.aboveCutoff ? 'Выше порога (> 0,39).' : 'Не выше порога (≤ 0,39).'}</div>
-      )}
-      {scale.threshold_note_ru && <div className="muted small">{scale.threshold_note_ru}</div>}
+      {meaning ? <div>{meaning}</div> : null}
+      {footnotes.map(n => <div key={n} className="scale-fn">Сноска: {n}</div>)}
     </div>
   );
 }
@@ -134,7 +129,7 @@ export function ScaleSheet({ day, species, scaleId, existing, locked, onClose }:
     await addEvent({
       patientDayId: day.id, kind: 'scale', rowId: scale.id,
       slot: slotIndexOf(day.date, at) ?? 0, time: at.toISOString(),
-      value: eventSummary(scale, a), status: 'done', authorInitials: me, scale: a,
+      value: eventSummary(scale, a, species), status: 'done', authorInitials: me, scale: a,
     });
     onClose();
   };
@@ -155,7 +150,7 @@ export function ScaleSheet({ day, species, scaleId, existing, locked, onClose }:
       <NeedInitials />
       {existing?.status === 'void' && <div className="info" style={{ marginBottom: 10 }}>Эта оценка отменена.</div>}
       {scale.id === 'feline_grimace_scale' && <div className="scale-fn" style={{ marginBottom: 8 }}>{FGS_ATTRIBUTION}</div>}
-      {scale.id === 'modified_glasgow_coma_scale' && <div className="scale-fn" style={{ marginBottom: 8 }}>Сноска: {MGCS_CAT_FOOTNOTE}</div>}
+      {scale.id === 'modified_glasgow_coma_scale' && patientSpecies(species) === 'cat' && <div className="scale-fn" style={{ marginBottom: 8 }}>Сноска: {MGCS_CAT_FOOTNOTE}</div>}
       {scale.selection_rule_ru && <div className="muted small" style={{ marginBottom: 8 }}>{scale.selection_rule_ru}</div>}
       {scale.scoring_rule_ru && <div className="muted small" style={{ marginBottom: 8 }}>{scale.scoring_rule_ru}</div>}
       {scale.species_note_ru && <div className="muted small" style={{ marginBottom: 8 }}>{scale.species_note_ru}</div>}
@@ -237,9 +232,6 @@ export function ScaleSheet({ day, species, scaleId, existing, locked, onClose }:
       <div style={{ marginTop: 14 }}>
         <ResultBlock scale={scale} a={existing && readonly ? (existing.scale ?? a) : a} species={species} />
       </div>
-      {scale.caveats_ru && scale.caveats_ru.length > 0 && (
-        <div className="muted small" style={{ marginTop: 8 }}>{scale.caveats_ru.join(' ')}</div>
-      )}
       <SourceBlock scale={scale} />
       <div className="muted small" style={{ marginTop: 8 }}>{DOCTOR_DECIDES}</div>
       <div className="actions sticky-actions">

@@ -92,8 +92,8 @@ export function thresholdFor(scale: ScaleDef, total: number | null): ScaleThresh
 export function thresholdFootnotes(scale: ScaleDef, total: number | null, species?: string): string[] {
   const out: string[] = [];
   if (isCsuScale(scale.id) && total != null && total >= 2) out.push(CSU_REASSESS_FOOTNOTE);
-  if (scale.id === 'modified_glasgow_coma_scale') out.push(MGCS_CAT_FOOTNOTE);
-  const th = thresholdFor(scale, total);
+  // Сноска mGCS — только у кошки, как просила Клиника.
+  if (scale.id === 'modified_glasgow_coma_scale' && patientSpecies(species) === 'cat') out.push(MGCS_CAT_FOOTNOTE);
   // сноски чарта, относящиеся к выбранному баллу (например BCS кошки 6/9)
   if (scale.footnotes) {
     for (const f of scale.footnotes) {
@@ -101,7 +101,6 @@ export function thresholdFootnotes(scale: ScaleDef, total: number | null, specie
       else if (scale.id !== 'wsava_bcs_cat_9') out.push(f.text_ru);
     }
   }
-  void species;
   return out;
 }
 
@@ -164,11 +163,19 @@ export function formatTotal(scale: ScaleDef, a: ScaleAssessment): string {
   return `${a.total}/${a.totalMax}`;
 }
 
-export function eventSummary(scale: ScaleDef, a: ScaleAssessment): string {
+/** Текст под итогом в окне и в истории: только meaning_ru и короткие сноски, без рабочих заметок сверки. */
+export function resultDetails(scale: ScaleDef, a: ScaleAssessment, species?: string): { meaning: string; footnotes: string[] } {
+  if (a.specialState || a.total == null) return { meaning: '', footnotes: [] };
+  return {
+    meaning: thresholdFor(scale, a.total)?.meaning_ru ?? '',
+    footnotes: thresholdFootnotes(scale, a.total, species),
+  };
+}
+
+export function eventSummary(scale: ScaleDef, a: ScaleAssessment, species?: string): string {
   const head = `${scale.name_ru}: ${formatTotal(scale, a)}`;
-  const notes = thresholdFootnotes(scale, a.total);
-  const th = a.specialState ? '' : (thresholdFor(scale, a.total)?.meaning_ru ?? '');
-  return [head, th, ...notes].filter(Boolean).join(' · ');
+  const { meaning, footnotes } = resultDetails(scale, a, species);
+  return [head, meaning, ...footnotes].filter(Boolean).join(' · ');
 }
 
 export const sourceLine = (scale: ScaleDef): string => scale.source.citation;

@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
 import {
   CSU_REASSESS_FOOTNOTE, DOCTOR_DECIDES, FGS_ATTRIBUTION, MGCS_CAT_FOOTNOTE, SCALES,
-  eventSummary, formatTotal, patientSpecies, scaleById, scalesForSpecies, scoreAssessment, thresholdFootnotes, thresholdFor,
+  eventSummary, formatTotal, patientSpecies, resultDetails, scaleById, scalesForSpecies, scoreAssessment, thresholdFootnotes, thresholdFor,
 } from './scales';
 import { addEvent, createPatientDay, db } from '../db/db';
 
@@ -76,7 +76,9 @@ describe('подсчёт и пороги — только из json', () => {
     expect(thresholdFor(s, 6)?.meaning_ru).toMatch(/Тяжёл/i);
     expect(thresholdFor(s, 10)?.meaning_ru).toMatch(/Осторожн/i);
     expect(thresholdFor(s, 16)?.meaning_ru).toMatch(/Благоприятн/i);
-    expect(thresholdFootnotes(s, 10)).toContain(MGCS_CAT_FOOTNOTE);
+    expect(thresholdFootnotes(s, 10, 'кошка')).toContain(MGCS_CAT_FOOTNOTE);
+    expect(thresholdFootnotes(s, 10, 'собака')).not.toContain(MGCS_CAT_FOOTNOTE);
+    expect(thresholdFootnotes(s, 10)).not.toContain(MGCS_CAT_FOOTNOTE);
     expect(s.species_note_ru).toMatch(/валидац/i);
     expect(scoreAssessment(s, { [a]: 6, [b]: 6 }).total).toBeNull();
   });
@@ -126,5 +128,55 @@ describe('сохранение оценки как event.kind = scale', () => {
     expect(e1.scale?.total).toBe(2);
     expect(String(e1.value)).toContain(CSU_REASSESS_FOOTNOTE);
     expect(e1.time).toBe('2026-11-27T14:10:00.000Z');
+  });
+});
+
+
+describe('правки Клиники до выкладки', () => {
+  it('threshold_note_ru и caveats_ru не попадают в итог и историю оценок ни на одной из 7 шкал', () => {
+    const markers = ['арифметика составителя', 'статьи не читались', 'сами статьи в этой работе не читались', 'В модуле лучше показывать', 'ВНИМАНИЕ: в текстовом слое PDF', 'не открыт, поэтому где именно'];
+    for (const scale of SCALES) {
+      const answers: Record<string, number | null> = {};
+      if (scale.scoring_mode === 'sum_of_items') {
+        for (const it of scale.items) answers[it.id] = it.options.find(o => o.score != null)!.score;
+        if (scale.id === 'feline_grimace_scale') {
+          const ids = scale.items.map(i => i.id);
+          answers[ids[0]] = 1; answers[ids[1]] = 1; answers[ids[2]] = 1; answers[ids[3]] = 1; answers[ids[4]] = 0;
+        }
+      } else {
+        const mid = scale.items[0].options.find(o => o.score != null && o.score >= (scale.totalMin + scale.totalMax) / 2) ?? scale.items[0].options.find(o => o.score != null)!;
+        for (const it of scale.items) answers[it.id] = mid.score;
+      }
+      for (const sp of ['собака', 'кошка', undefined]) {
+        const a = scoreAssessment(scale, answers);
+        const text = [eventSummary(scale, a, sp), resultDetails(scale, a, sp).meaning, ...resultDetails(scale, a, sp).footnotes].join('\n');
+        for (const m of markers) expect(text, `${scale.id} / ${sp} содержит «${m}»`).not.toContain(m);
+        const note = scale.threshold_note_ru ?? '';
+        const caveats = (scale.caveats_ru ?? []).join(' ');
+        if (note) expect(text).not.toContain(note.slice(0, 40));
+        if (caveats) expect(text).not.toContain(caveats.slice(0, 40));
+      }
+    }
+  });
+
+  it('FGS: «Выше порога» под итогом один раз (meaning_ru, без второй строки)', () => {
+    const s = scaleById('feline_grimace_scale')!;
+    const ids = s.items.map(i => i.id);
+    const a = scoreAssessment(s, { [ids[0]]: 1, [ids[1]]: 1, [ids[2]]: 1, [ids[3]]: 1, [ids[4]]: 0 });
+    const { meaning, footnotes } = resultDetails(s, a, 'кошка');
+    const body = [meaning, ...footnotes].join('\n');
+    expect((body.match(/Выше порога/g) ?? []).length).toBe(1);
+    expect(eventSummary(s, a, 'кошка').match(/Выше порога/g)?.length).toBe(1);
+  });
+
+  it('mGCS: сноска только у кошки, в том числе в истории (сводка события)', () => {
+    const s = scaleById('modified_glasgow_coma_scale')!;
+    const [a, b, c] = s.items.map(i => i.id);
+    const scored = scoreAssessment(s, { [a]: 3, [b]: 3, [c]: 3 });
+    expect(resultDetails(s, scored, 'кошка').footnotes).toContain(MGCS_CAT_FOOTNOTE);
+    expect(resultDetails(s, scored, 'собака').footnotes).not.toContain(MGCS_CAT_FOOTNOTE);
+    expect(eventSummary(s, scored, 'кошка')).toContain(MGCS_CAT_FOOTNOTE);
+    expect(eventSummary(s, scored, 'собака')).not.toContain(MGCS_CAT_FOOTNOTE);
+    expect(eventSummary(s, scored, 'Бакс' as string)).not.toContain(MGCS_CAT_FOOTNOTE);
   });
 });
