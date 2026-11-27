@@ -8,20 +8,24 @@ import { SPECIES, STATUSES } from '../core/rows';
 import { activeOutcome, outcomeLabel } from '../core/outcome';
 import { validateBirth } from '../core/age';
 import { Field, InitialsPicker, Sheet, useInitials, useNow } from './common';
+import { DaysSheet } from './DaysSheet';
+import { countsByDay, sortDaysNewest } from '../core/audit';
 
 export function PatientList({ onOpen, topRight }: { onOpen: (id: string) => void; topRight: ReactNode }) {
   const now = useNow();
   const data = useLiveQuery(async () => {
-    const [patients, days, rxs, events, outcomes] = await Promise.all([db.patients.toArray(), db.days.toArray(), db.prescriptions.toArray(), db.events.toArray(), db.outcomes.toArray()]);
-    return { patients, days, rxs, events, outcomes };
+    const [patients, days, rxs, events, outcomes, infs] = await Promise.all([db.patients.toArray(), db.days.toArray(), db.prescriptions.toArray(), db.events.toArray(), db.outcomes.toArray(), db.infEvents.toArray()]);
+    return { patients, days, rxs, events, outcomes, infs };
   }, []);
   const [creating, setCreating] = useState(false);
   const [sevDay, setSevDay] = useState<string | null>(null);
   const [showClosed, setShowClosed] = useState(false);
+  const [daysOf, setDaysOf] = useState<string | null>(null);
   const today = dayKeyFor(now);
   const win = getDefaultWindow();
+  const allCounts = data ? countsByDay(data.days, data.events, data.rxs, data.infs) : {};
   const rows = (data?.patients ?? []).map(p => {
-    const days = data!.days.filter(d => d.patientId === p.id).sort((a, b) => b.date.localeCompare(a.date));
+    const days = sortDaysNewest(data!.days.filter(d => d.patientId === p.id), allCounts);
     const last = days[0];
     const od = last ? overdueSplit(last, data!.rxs.filter(r => r.patientDayId === last.id), data!.events.filter(e => e.patientDayId === last.id), now, win) : { rx: 0, mon: 0 };
     const hasW = last ? data!.events.some(e => e.patientDayId === last.id && e.kind === 'weight' && e.status !== 'void') : false;
@@ -60,7 +64,7 @@ export function PatientList({ onOpen, topRight }: { onOpen: (id: string) => void
                 <button className={`sevbtn sev-${severityOf(last) || 'none'}`} onClick={() => setSevDay(last!.id)}>{severityOf(last) ? `Тяжесть: ${severityLabel(severityOf(last)).toLowerCase()}` : 'Тяжесть: не задана'}</button>
                 {!hasW && <span className="pill amber">Нет веса на эти сутки</span>}
                 {last!.date < today && <button className="link" onClick={async () => { let k = last!.date; while (k < today) k = nextDayKey(k); onOpen((await createNextDay(last!, k)).id); }}>Новые сутки</button>}
-                {days.slice(1, 4).map(d => <button key={d.id} className="link muted small" onClick={() => onOpen(d.id)}>{ruDate(d.date)}</button>)}
+                <button className="dayslink" onClick={() => setDaysOf(p.id)}>Все сутки ({days.length})</button>
               </div>
             </div>
           ))}
@@ -77,12 +81,18 @@ export function PatientList({ onOpen, topRight }: { onOpen: (id: string) => void
                   <span className="tag">{outcome!.doctor}</span>
                 </div>
               </button>
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>{days.slice(0, 4).map(d => <button key={d.id} className="link muted small" onClick={() => onOpen(d.id)}>{ruDate(d.date)}</button>)}</div>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}><button className="dayslink" onClick={() => setDaysOf(p.id)}>Все сутки ({days.length})</button></div>
             </div>))}</div>}
         </>}
       </div>
       {sevDay && data && <SeveritySheet day={data.days.find(d => d.id === sevDay)!} name={data.patients.find(p => p.id === data.days.find(d => d.id === sevDay)?.patientId)?.name ?? ''} onClose={() => setSevDay(null)} />}
       {creating && <NewPatient onClose={() => setCreating(false)} onCreated={id => { setCreating(false); onOpen(id); }} today={today} />}
+      {daysOf && data && (() => {
+        const p = data.patients.find(x => x.id === daysOf);
+        const days = data.days.filter(d => d.patientId === daysOf);
+        const last = days[0];
+        return <DaysSheet patient={p} days={days} currentId={last?.id ?? ''} counts={allCounts} locked={!!active.find(r => r.p.id === daysOf)?.outcome || !!closed.find(r => r.p.id === daysOf)?.outcome} onOpen={id => { setDaysOf(null); onOpen(id); }} onClose={() => setDaysOf(null)} />;
+      })()}
     </>
   );
 }

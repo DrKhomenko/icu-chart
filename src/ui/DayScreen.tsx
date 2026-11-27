@@ -13,13 +13,15 @@ import { ageText } from '../core/age';
 import { activeOutcome, outcomeLabel } from '../core/outcome';
 import { buildInfusions, fmtMl, infusionTotal, overlapsDay, rateText, segEnd, sumTotals, type InfusionView } from '../core/infusion';
 import { InfusionSheet, OutcomeSheet } from './lifecycle';
+import { DayNav, DaysSheet } from './DaysSheet';
+import { countsByDay, type DayCounts } from '../core/audit';
 import { useNow, useRefList } from './common';
 import { PhotoSheet } from './PhotoSheet';
 import { FreqSheet, HeaderSheet, LabSheet, MarkSheet, QuickEntry, RxSheet, BlockSheet, WeightSheet } from './sheets';
 
 export type Open =
   | { t: 'header' } | { t: 'weight' } | { t: 'freq'; rowId: string } | { t: 'rx'; rx?: Prescription }
-  | { t: 'quick'; slot: number } | { t: 'mark'; task: Task } | { t: 'lab'; slot: number } | { t: 'inf'; infusionId: string | null } | { t: 'outcome' } | { t: 'diet' }
+  | { t: 'quick'; slot: number } | { t: 'mark'; task: Task } | { t: 'lab'; slot: number } | { t: 'inf'; infusionId: string | null } | { t: 'outcome' } | { t: 'diet' } | { t: 'days' }
   | { t: 'photo'; scope: 'patient' | 'row'; slot?: number; caption?: string } | null;
 
 /** mon — замер: просрочка только красным контуром, без заливки и «!». Красная заливка с «!» — только у назначений. */
@@ -37,29 +39,32 @@ export function showValue(v: MonValue | null, rowId = '', flags?: Record<string,
   return { main: `${v.sys}/${v.dia}${ar('sys') || ar('dia')}`, sub: v.map ? `(${v.map})${v.mapManual ? '*' : ''}${ar('map')}` : undefined, oor };
 }
 
-export function DayScreen({ dayId, onBack, topRight }: { dayId: string; onBack: () => void; topRight: ReactNode }) {
+export function DayScreen({ dayId, onBack, onOpen, topRight }: { dayId: string; onBack: () => void; onOpen: (id: string) => void; topRight: ReactNode }) {
   const now = useNow();
   const data = useLiveQuery(async () => {
     const day = await db.days.get(dayId);
     if (!day) return null;
-    const [patient, rxs, events, edits, photos, outcomes, infEvents] = await Promise.all([
+    const [patient, rxs, events, edits, photos, outcomes, infEvents, allDays, allEvents, allRxs] = await Promise.all([
       db.patients.get(day.patientId), db.prescriptions.where('patientDayId').equals(dayId).sortBy('createdAt'),
       db.events.where('patientDayId').equals(dayId).toArray(), db.edits.where('patientDayId').equals(dayId).reverse().sortBy('at'),
       db.photos.where('patientId').equals(day.patientId).toArray(),
       db.outcomes.where('patientId').equals(day.patientId).toArray(), db.infEvents.where('patientId').equals(day.patientId).toArray(),
+      db.days.where('patientId').equals(day.patientId).toArray(),
+      db.events.toArray(), db.prescriptions.toArray(),
     ]);
-    return { day, patient, rxs, events, edits, photos: livePhotos(photos), outcomes, infEvents };
+    return { day, patient, rxs, events, edits, photos: livePhotos(photos), outcomes, infEvents, allDays, allEvents, allRxs };
   }, [dayId]);
   const [open, setOpenRaw] = useState<Open>(null);
   const [showLog, setShowLog] = useState(false);
   const win = getDefaultWindow();
   if (data === undefined) return null;
   if (data === null) return <div className="main"><button className="back" onClick={onBack}>‹ Пациенты</button><div className="empty">Лист не найден</div></div>;
-  const { day, patient, rxs, events, edits, photos, outcomes, infEvents } = data;
+  const { day, patient, rxs, events, edits, photos, outcomes, infEvents, allDays, allEvents, allRxs } = data;
+  const dayCounts = countsByDay(allDays, allEvents, allRxs, infEvents);
   const outcome = activeOutcome(outcomes);
   const locked = !!outcome || !!day.closedAt;
   // После исхода открываются только шапка (правка), исход (просмотр/отмена) и инфузия (просмотр).
-  const setOpen = (o: Open) => { if (locked && o && !['header', 'outcome', 'inf'].includes(o.t)) return; setOpenRaw(o); };
+  const setOpen = (o: Open) => { if (locked && o && !['header', 'outcome', 'inf', 'days'].includes(o.t)) return; setOpenRaw(o); };
   const dayFrom = dayStart(day.date).getTime(), dayTo = dayFrom + 24 * 3600000;
   const infViews = buildInfusions(infEvents).filter(v => overlapsDay(v, dayFrom, dayTo));
   const pPhoto = photos.filter(p => p.scope === 'patient').sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
@@ -77,9 +82,9 @@ export function DayScreen({ dayId, onBack, topRight }: { dayId: string; onBack: 
       </div>
       <div className="main">
         <div className="card">
-          <div className="head">
+          <DayNav day={day} days={allDays} counts={dayCounts} onOpen={onOpen} onList={() => setOpen({ t: 'days' })} />
+          <div className="head" style={{ marginTop: 12 }}>
             <button className="ppic" onClick={() => setOpen({ t: 'photo', scope: 'patient' })} aria-label="Фото пациента">{pPhoto ? <img src={pPhoto.thumb} alt="Фото пациента" /> : <span>＋<br />фото</span>}</button>
-            <div className="kv"><span>Дата</span><b>{ruDate(day.date)}</b></div>
             <div className="kv"><span>Возраст</span><b>{ageText(patient, day.date) || '—'}</b>{patient?.birthDate && <span>р. {ruDate(patient.birthDate)}</span>}</div>
             <div className="kv"><span>День стационара</span><b>{day.hospitalDay || '—'}</b></div>
             <div className="kv"><span>Статус</span><b>{day.status || '—'}</b></div>
@@ -134,7 +139,7 @@ export function DayScreen({ dayId, onBack, topRight }: { dayId: string; onBack: 
         {showLog && <div className="card log">{edits.length === 0 ? <span className="muted">Правок нет</span> : edits.map(e =>
           <div key={e.id}><b>{hhmm(e.at)} {e.authorInitials}</b> · {e.entity}.{e.field}: <span className="muted">{e.oldValue || '∅'}</span> → {e.newValue || '∅'}</div>)}</div>}
       </div>
-      <Sheets outcome={outcome} locked={locked} open={open} setOpen={setOpen} day={day} patient={patient} rxs={rxs} events={events} weightKg={w ? Number(w.value) : null} now={now} win={win} />
+      <Sheets outcome={outcome} locked={locked} open={open} setOpen={setOpen} onOpen={onOpen} allDays={allDays} dayCounts={dayCounts} day={day} patient={patient} rxs={rxs} events={events} weightKg={w ? Number(w.value) : null} now={now} win={win} />
     </>
   );
 }
@@ -160,7 +165,7 @@ function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen, infViews, 
   }, [mins]);
   const mucosa = useRefList('mucosa');
   const nc = (i: number, extra = '') => `gc ${isNightSlot(i) ? 'nt' : ''} ${isThirdHour(i) ? 'g3' : ''} ${extra}`;
-  const rowPhotos = photos.filter(p => p.scope === 'row');
+  const rowPhotos = photos.filter(p => p.scope === 'row' && p.patientDayId === day.id);
   const captions = [...new Map(rowPhotos.sort((a, b) => a.createdAt.localeCompare(b.createdAt)).map(p => [p.caption.toLowerCase(), p.caption])).values()];
   const freqText = (id: string) => { const f = day.rowFreq[id]; return f?.everyH ? `каждые ${f.everyH} ч с ${f.fromHour}:00` : 'кратность не задана'; };
   const freqShort = (id: string) => { const f = day.rowFreq[id]; return f?.everyH ? ` · ${f.everyH} ч` : ''; };
@@ -234,7 +239,7 @@ function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen, infViews, 
   );
 }
 
-function Sheets(p: { outcome: Outcome | null; locked: boolean; open: Open; setOpen: (o: Open) => void; day: PatientDay; patient: Patient | undefined; rxs: Prescription[]; events: MarkEvent[]; weightKg: number | null; now: Date; win: number | null }) {
+function Sheets(p: { outcome: Outcome | null; locked: boolean; onOpen: (id: string) => void; allDays: PatientDay[]; dayCounts: Record<string, DayCounts>; open: Open; setOpen: (o: Open) => void; day: PatientDay; patient: Patient | undefined; rxs: Prescription[]; events: MarkEvent[]; weightKg: number | null; now: Date; win: number | null }) {
   const { open, setOpen } = p; const close = () => setOpen(null);
   if (!open) return null;
   switch (open.t) {
@@ -247,6 +252,7 @@ function Sheets(p: { outcome: Outcome | null; locked: boolean; open: Open; setOp
     case 'lab': return <LabSheet day={p.day} slot={open.slot} events={p.events} onClose={close} />;
     case 'inf': return <InfusionSheet key={open.infusionId ?? 'new'} day={p.day} infusionId={open.infusionId} weightKg={p.weightKg} locked={p.locked} onClose={close} />;
     case 'outcome': return <OutcomeSheet day={p.day} patient={p.patient} outcome={p.outcome} onClose={close} />;
+    case 'days': return <DaysSheet patient={p.patient} days={p.allDays} currentId={p.day.id} counts={p.dayCounts} locked={p.locked} onOpen={p.onOpen} onClose={close} />;
     case 'diet': return <BlockSheet day={p.day} block="diet" weightKg={p.weightKg} onClose={close} />;
     case 'photo': return <PhotoSheet key={`${open.scope}${open.slot ?? ''}${open.caption ?? ''}`} day={p.day} patient={p.patient} scope={open.scope} slot={open.slot} caption={open.caption} nowSlot={slotIndexOf(p.day.date, p.now)} onClose={close} />;
   }

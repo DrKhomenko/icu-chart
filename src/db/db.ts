@@ -125,9 +125,14 @@ export async function createPatientDay(p: { code: string; name: string; species:
   return day;
 }
 
-/** Следующие сутки: шапка копируется, день стационара +1. Перенос назначений — этап 4. */
+export async function dayOnDate(patientId: string, date: string): Promise<PatientDay | undefined> {
+  return (await db.days.where('patientId').equals(patientId).toArray()).find(d => d.date === date);
+}
+/** Следующие сутки: шапка копируется, день стационара +1. Если лист на эту дату уже есть — возвращаем его, второй не создаём. */
 export async function createNextDay(prev: PatientDay, date: string): Promise<PatientDay> {
   if (prev.closedAt || await activeOutcomeFor(prev.patientId)) throw new Error('Карта закрыта исходом — новые сутки не создаются');
+  const existing = await dayOnDate(prev.patientId, date);
+  if (existing) return existing;
   const n = Number(prev.hospitalDay);
   // Диета (diet.diet), хронические проблемы и аллергии переносятся автоматически; исход и тяжесть — нет.
   const day: PatientDay = { ...prev, id: uuid(), date, hospitalDay: isFinite(n) && prev.hospitalDay ? String(n + 1) : '', severity: '',

@@ -7,13 +7,14 @@ import { NormsSheet } from './NormsSheet';
 import { ApprovedOffer, ReferenceSheet } from './ReferenceSheet';
 import { APPROVED_FILE, APPROVED_TITLE, approvedText } from '../core/approved';
 import { ListsSheet } from './ListsSheet';
+import { AuditSheet } from './AuditSheet';
 
 function applyTheme(t: string) { document.documentElement.classList.toggle('dark', t === 'dark'); }
 
 export function App() {
   const [dayId, setDayId] = useState<string | null>(() => sessionStorage.getItem('icu.open'));
   const [me] = useInitials();
-  const [sheet, setSheet] = useState<'' | 'me' | 'settings' | 'norms' | 'ref' | 'lists' | 'approved'>('');
+  const [sheet, setSheet] = useState<'' | 'me' | 'settings' | 'norms' | 'ref' | 'lists' | 'approved' | 'audit'>('');
   const [theme, setTheme] = useState(() => localStorage.getItem('icu.theme') || 'light');
   const [win, setWin] = useState(() => String(getDefaultWindow() ?? ''));
   useEffect(() => { applyTheme(theme); localStorage.setItem('icu.theme', theme); }, [theme]);
@@ -25,13 +26,14 @@ export function App() {
   return (
     <>
       {dayId
-        ? <DayScreen dayId={dayId} onBack={() => setDayId(null)} topRight={<>{meChip}{gear}</>} />
+        ? <DayScreen dayId={dayId} onBack={() => setDayId(null)} onOpen={setDayId} topRight={<>{meChip}{gear}</>} />
         : <PatientList onOpen={setDayId} topRight={<>{meChip}{gear}</>} />}
       {sheet === 'me' && <Sheet title="Кто отмечает" onClose={() => setSheet('')}><InitialsPicker /></Sheet>}
       {sheet === 'ref' && <ReferenceSheet onClose={() => setSheet('')} />}
       {sheet === 'approved' && <ApprovedOffer onClose={() => setSheet('')} />}
       {sheet === 'lists' && <ListsSheet onClose={() => setSheet('')} />}
       {sheet === 'norms' && <NormsSheet onClose={() => setSheet('')} />}
+      {sheet === 'audit' && <AuditSheet onOpen={id => { setSheet(''); setDayId(id); }} onClose={() => setSheet('')} />}
       {sheet === 'settings' && (
         <Sheet title="Настройки" onClose={() => setSheet('')}>
           <div className="qe">
@@ -41,6 +43,7 @@ export function App() {
             <button className="btn sec" onClick={() => setSheet('norms')}>Нормы…</button>
             <button className="btn sec" onClick={() => setSheet('lists')}>Справочники: препараты, пути, сотрудники…</button>
             <button className="btn sec" onClick={() => setSheet('ref')}>Справочники: импорт / экспорт…</button>
+            <button className="btn sec" onClick={() => setSheet('audit')}>Проверка данных</button>
             <button className="btn sec" onClick={() => {
               const url = URL.createObjectURL(new Blob([approvedText()], { type: 'application/json' }));
               const a = document.createElement('a'); a.href = url; a.download = APPROVED_FILE; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000);

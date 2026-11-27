@@ -41,8 +41,10 @@ export function HeaderSheet({ day, patient, onClose }: { day: PatientDay; patien
     birthDate: patient?.birthDate ?? '', ageYears: patient?.ageYears ?? '', ageMonths: patient?.ageMonths ?? '', diet: day.diet.diet, chronic: day.chronic ?? '', allergies: day.allergies ?? '' });
   const [err, setErr] = useState('');
   const s = (k: keyof typeof f) => (v: string) => { setF({ ...f, [k]: v }); setErr(''); };
+  const otherDates = useLiveQuery(async () => (await db.days.where('patientId').equals(day.patientId).toArray()).filter(d => d.id !== day.id).map(d => d.date), [day.patientId, day.id]) ?? [];
   const save = async () => {
     const be = validateBirth(f.birthDate, f.date); if (be) { setErr(be); return; }
+    if (otherDates.includes(f.date)) { setErr('На эту дату уже есть другой лист этого пациента. Откройте его из списка суток — дату этого листа не меняю.'); return; }
     await updateWithLog(db.days, 'сутки', day.id, day, { date: f.date, chronic: f.chronic.trim(), allergies: f.allergies.trim(), diet: { ...day.diet, diet: f.diet.trim() }, hospitalDay: f.hospitalDay, doctor: f.doctor, problems: f.problems, status: f.status, attention: f.attention, normGroup: f.normGroup as NormGroup | '',
       catheter: { type: f.cType, size: f.cSize, placedOn: f.cPlaced } }, me);
     if (patient) {
