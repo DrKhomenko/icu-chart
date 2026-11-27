@@ -12,6 +12,7 @@ import { BackupSection } from './BackupSection';
 import { BackupBanner } from './BackupBanner';
 import { SyncSection } from './SyncSection';
 import { startAutoSync } from '../sync/run';
+import { BrandLogo } from './brand';
 
 function applyTheme(t: string) { document.documentElement.classList.toggle('dark', t === 'dark'); }
 
@@ -43,6 +44,7 @@ export function App() {
       {sheet === 'settings' && (
         <Sheet title="Настройки" onClose={() => setSheet('')}>
           <div className="qe">
+            <BrandLogo />
             <Field label="Окно выполнения назначения, ± мин" value={win} inputMode="numeric" placeholder="пусто — весь час клетки"
               onChange={v => { const c = v.replace(/\D/g, ''); setWin(c); setDefaultWindow(c ? Number(c) : null); }} />
             <div className="muted small">Пока окно не задано, кружок «пора» горит весь час клетки, после — «просрочено». Значение выбирает клиника.</div>

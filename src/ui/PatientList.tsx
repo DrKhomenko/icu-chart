@@ -10,6 +10,7 @@ import { validateBirth } from '../core/age';
 import { Field, InitialsPicker, Sheet, useInitials, useNow } from './common';
 import { DaysSheet } from './DaysSheet';
 import { countsByDay, sortDaysNewest } from '../core/audit';
+import { BrandMark } from './brand';
 
 export function PatientList({ onOpen, topRight }: { onOpen: (id: string) => void; topRight: ReactNode }) {
   const now = useNow();
@@ -41,7 +42,7 @@ export function PatientList({ onOpen, topRight }: { onOpen: (id: string) => void
 
   return (
     <>
-      <div className="top"><h1>Пациенты ОРИТ</h1>{topRight}</div>
+      <div className="top"><BrandMark /><h1>Пациенты ОРИТ</h1>{topRight}</div>
       <div className="main">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '4px 4px 14px' }}>
           <span className="muted">Сутки {ruDate(today)} · 12:00–11:00</span>

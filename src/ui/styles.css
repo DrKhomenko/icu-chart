@@ -8,6 +8,13 @@ button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 input,textarea,select{font:inherit;color:inherit;background:none;border:0;outline:0;width:100%}
 .top{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:12px;padding:calc(env(safe-area-inset-top) + 10px) 20px 10px;background:var(--bg);border-bottom:1px solid var(--line)}
 .top h1{font-size:22px;font-weight:700;letter-spacing:-.4px;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.brand-mark-wrap{display:flex;align-items:center;flex:0 0 auto;line-height:0}
+.brand-mark{height:32px;width:32px;object-fit:contain;display:block;flex:0 0 auto}
+.brand-logo-wrap{display:block;line-height:0}
+.brand-logo{display:block;height:56px;width:auto;max-width:min(100%,280px)}
+.brand-mark-wrap .dark-only,.brand-logo-wrap .dark-only{display:none}
+:root.dark .brand-mark-wrap .light-only,:root.dark .brand-logo-wrap .light-only{display:none}
+:root.dark .brand-mark-wrap .dark-only,:root.dark .brand-logo-wrap .dark-only{display:block}
 .back{color:var(--blue);font-size:17px;font-weight:600;min-height:44px;padding-right:6px}
 .chip{min-height:40px;padding:0 14px;border-radius:20px;background:var(--card);border:1px solid var(--line);font-size:15px;font-weight:600;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
 .chip.warn{color:var(--amber);border-color:color-mix(in srgb,var(--amber) 40%,transparent)}
