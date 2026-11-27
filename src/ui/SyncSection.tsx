@@ -97,7 +97,7 @@ export function SyncSection() {
         <button className="btn sec" disabled={busy} onClick={() => void syncSignOut().then(() => setMsg('Вы вышли. Данные на устройстве остались, отправка остановлена.'))}>Выйти</button>
       </div>}
       {msg && <div className="info" style={{ marginTop: 8 }}>{msg}</div>}
-      <div className="muted small" style={{ marginTop: 8 }}>Записи только добавляются и сливаются по номеру и времени правки, ничего не удаляется. Фото не синхронизируются — остаются на устройстве, где сделаны.</div>
+      <div className="muted small" style={{ marginTop: 8 }}>Записи только добавляются и сливаются по номеру и времени правки, ничего не удаляется. Фото не синхронизируются — они переносятся файлом резервной копии.</div>
     </section>
   );
 }

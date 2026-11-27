@@ -191,7 +191,13 @@ input,textarea,select{font:inherit;color:inherit;background:none;border:0;outlin
 .dayitem.is-empty{opacity:.85}
 .dayitem .row1{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .dayitem b{font-size:18px}
-/* синхронизация */
+/* резервная копия и синхронизация */
+.backupbar{display:flex;align-items:center;gap:10px;padding:calc(env(safe-area-inset-top) + 8px) 14px 8px 20px;background:color-mix(in srgb,var(--amber) 18%,var(--card));border-bottom:1px solid color-mix(in srgb,var(--amber) 45%,transparent)}
+.backupbar .bb-text{flex:1;min-width:0;display:flex;flex-direction:column;font-size:13px;color:var(--mut)}.backupbar .bb-text b{font-size:16px;color:var(--txt)}
+.backupbar .btn.sm{min-height:40px;padding:0 16px;font-size:15px}
+.bb-x{width:40px;height:40px;border-radius:20px;font-size:22px;color:var(--mut)}
 .setcard{margin-top:14px;padding:14px;border:1px solid var(--line);border-radius:14px;background:var(--card)}
 .setcard h3{font-size:17px;margin-bottom:6px}
+.chkrow{display:flex;gap:10px;align-items:center;margin-top:10px;font-size:16px}.chkrow input{width:22px;height:22px}
 .syncst{border-left:4px solid var(--mut);padding:6px 10px;background:var(--field);border-radius:8px;font-size:16px}
+.pvtab{width:100%;border-collapse:collapse;margin-top:8px;font-size:15px}.pvtab td{padding:3px 6px;text-align:right}.pvtab td:first-child{text-align:left}

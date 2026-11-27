@@ -8,6 +8,8 @@ import { ApprovedOffer, ReferenceSheet } from './ReferenceSheet';
 import { APPROVED_FILE, APPROVED_TITLE, approvedText } from '../core/approved';
 import { ListsSheet } from './ListsSheet';
 import { AuditSheet } from './AuditSheet';
+import { BackupSection } from './BackupSection';
+import { BackupBanner } from './BackupBanner';
 import { SyncSection } from './SyncSection';
 import { startAutoSync } from '../sync/run';
 
@@ -28,6 +30,7 @@ export function App() {
   const gear = <button className="icon" aria-label="Настройки" onClick={() => setSheet('settings')}>⚙︎</button>;
   return (
     <>
+      <BackupBanner />
       {dayId
         ? <DayScreen dayId={dayId} onBack={() => setDayId(null)} onOpen={setDayId} topRight={<>{meChip}{gear}</>} />
         : <PatientList onOpen={setDayId} topRight={<>{meChip}{gear}</>} />}
@@ -51,6 +54,7 @@ export function App() {
               const url = URL.createObjectURL(new Blob([approvedText()], { type: 'application/json' }));
               const a = document.createElement('a'); a.href = url; a.download = APPROVED_FILE; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000);
             }}>Скачать {APPROVED_TITLE}</button>
+            <BackupSection />
             <SyncSection />
             <div className="fl muted small" style={{ marginTop: 8 }}>Тема</div>
             <div className="seg">
