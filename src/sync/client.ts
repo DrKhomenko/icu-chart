@@ -62,3 +62,30 @@ export function httpClient(url: string, anonKey: string, accessToken: string): S
     },
   };
 }
+
+// ---------- Сервер клиники (свой VPS): те же правила слияния, другой протокол ----------
+export async function icuSignIn(url: string, email: string, password: string): Promise<Session> {
+  return toSession(await send(`${normalizeUrl(url)}/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password }) }, 'signin'));
+}
+export async function icuRefresh(url: string, refreshToken: string): Promise<Session> {
+  return toSession(await send(`${normalizeUrl(url)}/auth/refresh`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ refresh_token: refreshToken }) }, 'refresh'));
+}
+export function icuClient(url: string, accessToken: string): SyncClient {
+  const base = normalizeUrl(url);
+  const h = { Authorization: `Bearer ${accessToken}`, Accept: 'application/json' };
+  return {
+    async push(rows) {
+      if (!rows.length) return [];
+      const res = await send(`${base}/sync/push`, { method: 'POST', headers: { ...h, 'Content-Type': 'application/json' }, body: JSON.stringify({ rows }) }, 'push');
+      return Array.isArray(res?.rejected) ? res.rejected.map(String) : [];
+    },
+    async pull({ since, limit, afterId }) {
+      const q = new URLSearchParams({ limit: String(limit) });
+      if (since) q.set('since', since);
+      if (since && afterId) q.set('after_id', afterId);
+      const res = await send(`${base}/sync/pull?${q}`, { headers: h }, 'pull');
+      if (!Array.isArray(res?.rows)) throw new SyncHttpError(200, 'Сервер вернул неожиданный ответ при получении записей', '', clip(JSON.stringify(res)), 'pull');
+      return res.rows as RemoteRow[];
+    },
+  };
+}

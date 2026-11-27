@@ -1,6 +1,12 @@
 import { db } from './db';
 
 export interface SyncSettings {
+  /** Куда синхронизируемся: 'icu' — сервер клиники, 'supabase' — запасной вариант. Нет поля — настройки от версии до переезда. */
+  provider?: 'icu' | 'supabase';
+  /** provider|адрес, с которым уже работали: при смене сервера курсор сбрасывается и все записи уходят заново. */
+  serverKey?: string;
+  /** Устройство было подключено к прежнему серверу — показать «Войдите на новый сервер клиники». */
+  migratedFrom?: 'supabase' | null;
   url?: string; anonKey?: string; email?: string; refreshToken?: string; enabled?: boolean;
   /** Курсор забора: «server_updated_at» последней полученной строки. */
   cursor?: string | null;

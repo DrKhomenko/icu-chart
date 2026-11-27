@@ -5,6 +5,13 @@ export type SyncTable = typeof SYNC_TABLES[number];
 /** Фото в синхронизацию не входят: тяжёлые, остаются на своём устройстве (переносятся файлом резервной копии). */
 export const REMOTE_TABLE = 'icu_records';
 export const DEFAULT_SUPABASE_URL = 'https://zaunkcdfafctqmyqmnhv.supabase.co';
+/** Сервер клиники (VPS Александра) — основной. Адрес меняется в Настройках → Синхронизация → «Сервер синхронизации». */
+export const DEFAULT_ICU_URL = 'https://icu.152-234-212-35.sslip.io';
+export type Provider = 'icu' | 'supabase';
+export const PROVIDER_LABEL: Record<Provider, string> = { icu: 'Сервер клиники', supabase: 'Supabase (запасной)' };
+/** Ключ сервера: при его смене курсор забора сбрасывается, а все локальные записи снова встают в очередь на отправку. */
+export const serverKeyOf = (provider: Provider, url: string): string => `${provider}|${normalizeUrl(url).toLowerCase()}`;
+export const hostOf = (url: string): string => normalizeUrl(url).replace(/^https?:\/\//i, '');
 /** Публичный (anon) ключ проекта — не секрет; доступ к данным даёт только вход пользователя клиники и RLS. */
 export const DEFAULT_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InphdW5rY2RmYWZjdHFteXFtbmh2Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU2ODI1MDIsImV4cCI6MjExMTI1ODUwMn0.3QMDxaDqKvyzXlLJRX1CyCoJTLo175IzZim1-0et6iA';
 
@@ -88,6 +95,9 @@ export class SyncHttpError extends Error {
   constructor(public status: number, msg: string, public code = '', public body = '', public step: SyncStep = 'unknown') { super(msg); this.name = 'SyncHttpError'; }
 }
 
+/** Ошибка ввода пользователя (неверный адрес и т. п.): показывается как есть, без технической строки. */
+export class UserInputError extends Error { constructor(msg: string) { super(msg); this.name = 'UserInputError'; } }
+
 export class SyncStepError extends Error {
   constructor(public step: SyncStep, cause: unknown) {
     const msg = cause instanceof Error ? cause.message : String(cause);
@@ -132,10 +142,11 @@ function techLine(e: unknown, step: SyncStep): string {
 export interface ExplainedError { message: string; tech: string; network: boolean; step: SyncStep }
 
 /** Человеческое объяснение + техническая строка (имя, текст, HTTP, шаг). «Нет связи» — только у сетевых сбоев. */
-export function explainSyncError(e: unknown, opts?: { online?: boolean; step?: SyncStep }): ExplainedError {
+export function explainSyncError(e: unknown, opts?: { online?: boolean; step?: SyncStep; provider?: Provider }): ExplainedError {
   const step = opts?.step ?? stepOf(e);
   const online = opts?.online ?? (typeof navigator !== 'undefined' ? navigator.onLine : true);
   const tech = techLine(e, step);
+  if (e instanceof UserInputError) return { message: e.message, tech: '', network: false, step };
   const at = `на шаге «${STEP_RU[step]}»`;
   const intact = 'Данные сохранены на устройстве и уйдут при следующей синхронизации.';
 
@@ -146,6 +157,8 @@ export function explainSyncError(e: unknown, opts?: { online?: boolean; step?: S
     else if (/refresh_token|invalid refresh|session.*(expired|not found)/i.test(e.message) || e.code === 'refresh_token_not_found') message = `Вход устарел — войдите заново. ${raw}`;
     else if (/invalid api key/i.test(e.message)) message = `Неверный публичный ключ проекта (раздел «Адрес проекта и ключ»). ${raw}`;
     else if (e.status === 401 || e.status === 403) message = `Нет доступа ${at} (вход не принят сервером или запрещено правилами доступа). ${raw}`;
+    else if (e.status === 429) message = `${e.message} (HTTP 429)`;
+    else if (opts?.provider === 'icu' && (e.status === 404 || e.status === 405)) message = `Сервер клиники не нашёл нужный адрес ${at} — проверьте адрес сервера в Настройках. ${raw}`;
     else if (e.status === 404 || e.status === 405 || /PGRST20[25]|42P01|42883|could not find the (table|function)/i.test(e.message)) message = `В Supabase не найдены таблицы ОРИТ (icu_) — не применена миграция. ${raw}`;
     else if (e.status >= 500) message = `Сервер Supabase временно не отвечает ${at}. ${raw}`;
     else message = `Ошибка сервера ${at}. ${raw}`;
@@ -163,7 +176,7 @@ export function explainSyncError(e: unknown, opts?: { online?: boolean; step?: S
 }
 
 /** Совместимая однострочная форма (человеческий текст + техническая строка). */
-export function describeSyncError(e: unknown, opts?: { online?: boolean; step?: SyncStep }): string {
+export function describeSyncError(e: unknown, opts?: { online?: boolean; step?: SyncStep; provider?: Provider }): string {
   const x = explainSyncError(e, opts);
   return `${x.message} ${x.tech}`.trim();
 }
@@ -172,7 +185,9 @@ export function describeSyncError(e: unknown, opts?: { online?: boolean; step?: 
 export const needsRelogin = (e: unknown): boolean => e instanceof SyncHttpError && (/refresh_token|invalid refresh|session.*(expired|not found)/i.test(e.message) || e.code === 'refresh_token_not_found' || (e.status === 400 && /refresh/i.test(e.message)));
 
 export function normalizeUrl(u: string): string { return u.trim().replace(/\/+$/, ''); }
-export function validSupabaseUrl(u: string): boolean { return /^https:\/\/[^\s/]+$/i.test(normalizeUrl(u)); }
+/** Только https; http допустим лишь для localhost (проверка на своём компьютере). */
+export function validSupabaseUrl(u: string): boolean { return /^(https:\/\/[^\s/]+|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?)$/i.test(normalizeUrl(u)); }
+export const validServerUrl = validSupabaseUrl;
 
 export function ruRecords(n: number): string {
   const a = Math.abs(n) % 100, b = a % 10;
