@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { IcuDb, db as A, installStampHooks } from '../db/db';
 import { getSyncSettings, updateSyncSettings } from '../db/syncSettings';
 import { syncOnce, pendingRows, countPending } from './engine';
-import { SyncHttpError, compareVersions, decideMerge, describeSyncError, needsRelogin, stampOf, toRemote, fromRemote, cursorBack, SYNC_TABLES, DEFAULT_ANON_KEY, DEFAULT_SUPABASE_URL, type RemoteRow } from './core';
+import { SyncHttpError, compareVersions, decideMerge, describeSyncError, needsRelogin, stampOf, toRemote, fromRemote, normalizeRemote, jsonSafe, cursorBack, ruRecords, SYNC_TABLES, DEFAULT_ANON_KEY, DEFAULT_SUPABASE_URL, type RemoteRow } from './core';
 import type { SyncClient } from './client';
 import { syncSkipReason } from './run';
 
@@ -26,9 +26,20 @@ function fakeServer() {
       }
       return rejected;
     },
-    async pull(since, limit) {
+    async pull({ since, limit, afterId }) {
       if (this.failWith) throw this.failWith;
-      return [...rows.values()].filter(r => !since || Date.parse(r.server_updated_at) > Date.parse(since)).sort((a, b) => a.server_updated_at.localeCompare(b.server_updated_at)).slice(0, limit);
+      const all = [...rows.values()].sort((a, b) => a.server_updated_at.localeCompare(b.server_updated_at) || a.id.localeCompare(b.id));
+      const filtered = all.filter(r => {
+        if (!since) return true;
+        const cmp = r.server_updated_at.localeCompare(since);
+        if (afterId) {
+          if (cmp > 0) return true;
+          if (cmp === 0) return r.id > afterId;
+          return false;
+        }
+        return Date.parse(r.server_updated_at) > Date.parse(since);
+      });
+      return filtered.slice(0, limit);
     },
   };
   return { rows, client };
@@ -67,7 +78,15 @@ describe('ядро синхронизации', () => {
     expect(describeSyncError(new SyncHttpError(404, 'Could not find the function public.icu_sync_push'))).toMatch(/не применена миграция/);
     expect(describeSyncError(new SyncHttpError(401, 'JWT expired'))).toMatch(/Нет доступа.*JWT expired/);
     expect(describeSyncError(new SyncHttpError(503, 'down'))).toMatch(/временно не отвечает/);
-    expect(describeSyncError(new TypeError('Failed to fetch'))).toMatch(/Нет связи/);
+    expect(describeSyncError(new TypeError('Failed to fetch'), { online: false, step: 'push' })).toMatch(/Нет связи/);
+    expect(describeSyncError(new TypeError('Failed to fetch'), { online: false, step: 'push' })).toMatch(/отправка/);
+    expect(describeSyncError(new TypeError('Failed to fetch'), { online: true, step: 'pull' })).toMatch(/блокировк/);
+    expect(describeSyncError(new TypeError('Failed to fetch'), { online: true })).not.toMatch(/Нет связи с сервером/);
+    expect(describeSyncError(new TypeError('x.at is not a function'), { step: 'push' })).toMatch(/x\.at is not a function/);
+    expect(describeSyncError(new TypeError('x.at is not a function'), { step: 'push' })).toMatch(/отправка/);
+    expect(describeSyncError(new TypeError('x.at is not a function'))).not.toMatch(/Нет связи/);
+    expect(describeSyncError(new SyncHttpError(401, 'permission denied for table icu_records', '42501', '{"code":"42501"}', 'pull'))).toMatch(/Нет доступа/);
+    expect(describeSyncError(new SyncHttpError(401, 'permission denied for table icu_records', '42501', '{"code":"42501"}', 'pull'))).toMatch(/HTTP 401/);
     expect(needsRelogin(new SyncHttpError(400, 'Invalid Refresh Token: Refresh Token Not Found', 'refresh_token_not_found'))).toBe(true);
     expect(needsRelogin(new SyncHttpError(503, 'down'))).toBe(false);
   });
@@ -118,6 +137,7 @@ describe('обмен между двумя устройствами через �
     expect(r1.pushed).toBe(3); expect(await countPending(A)).toBe(0);
     const r2 = await syncOnce(s.client, r1.cursor, B);
     expect(r2.pulled).toBe(3);
+    expect(r2.received).toBeGreaterThanOrEqual(3);
     expect((await B.events.get('e1'))!.value).toBe('38,6');
     expect(await countPending(B)).toBe(0);
     const r3 = await syncOnce(s.client, r1.cursor, A);
@@ -200,10 +220,13 @@ describe('статус в Настройках говорит правду', () 
     expect(syncStatus({ needsLogin: true }, false, true).level).toBe('login');
     expect(syncStatus({ ...on, needsLogin: true }, false, true).level).toBe('login');
     expect(syncStatus(on, true, true).level).toBe('running');
-    expect(syncStatus({ ...on, lastError: 'сбой', lastOkAt: '2026-11-27T10:00:00Z' }, false, true).level).toBe('error');
+    expect(syncStatus({ ...on, lastError: 'сбой', lastOkAt: '2026-11-27T10:00:00Z' }, false, true, 101).level).toBe('error');
+    expect(syncStatus({ ...on, lastError: 'сбой' }, false, true, 101).text).toMatch(/Не синхронизировано · ждёт отправки 101 запись/);
+    expect(syncStatus({ ...on, lastError: 'сбой' }, false, true, 101).tone).toBe('amber');
+    expect(syncStatus({ ...on, lastError: 'сбой', localSaveFailed: true }, false, true, 0).tone).toBe('red');
     expect(syncStatus({ ...on, lastOkAt: '2026-11-27T10:00:00Z' }, false, false).level).toBe('wait');
     expect(syncStatus(on, false, true).text).toMatch(/ещё не синхронизировалось/);
-    expect(syncStatus({ ...on, lastOkAt: '2026-11-27T10:00:00Z' }, false, true)).toEqual({ level: 'ok', text: 'Работает' });
+    expect(syncStatus({ ...on, lastOkAt: '2026-11-27T10:00:00Z', lastReceived: 322 }, false, true, 0)).toMatchObject({ level: 'ok', text: 'Синхронизировано · получено с сервера: 322', tone: 'green' });
     expect(syncStatus({ ...on, enabled: false }, false, true).level).toBe('off');
   });
 });
@@ -222,5 +245,93 @@ describe('метка времени правки (updatedAt)', () => {
     vi.setSystemTime(new Date('2026-11-27T09:00:00.000Z'));   // часы ушли назад
     await updateWithLog(A.days, 'сутки', day.id, d1, { doctor: 'Б' }, 'АК');
     expect(Date.parse((await A.days.get(day.id))!.updatedAt!)).toBeGreaterThan(Date.parse(d1.updatedAt!));
+  });
+});
+
+describe('ошибка показывает настоящую причину, а не общее «нет связи»', () => {
+  it('TypeError программы не маскируется; сетевой сбой помечается отдельно', () => {
+    const prog = describeSyncError(new TypeError("undefined is not an object (evaluating 'x.id')"), { step: 'apply', online: true });
+    expect(prog).toMatch(/применение/);
+    expect(prog).toMatch(/undefined is not an object/);
+    expect(prog).not.toMatch(/Нет связи/);
+    const netOff = describeSyncError(new TypeError('Failed to fetch'), { step: 'push', online: false });
+    expect(netOff).toMatch(/Нет связи/);
+    expect(netOff).toMatch(/Failed to fetch/);
+  });
+  it('нормализация строки data и jsonSafe для Date', () => {
+    const n = normalizeRemote({ tbl: 'patients', id: 'p1', data: JSON.stringify({ id: 'p1', name: 'К' }), updated_at: '2026-11-27T10:00:00.000Z', device_id: 'd' });
+    expect(n?.data).toMatchObject({ id: 'p1', name: 'К' });
+    expect(normalizeRemote({ tbl: 'nope', id: 'x', data: {}, updated_at: '', device_id: '' })).toBeNull();
+    expect(normalizeRemote({ tbl: 'patients', data: {}, updated_at: '', device_id: '' })).toBeNull();
+    const d = new Date('2026-11-27T10:00:00.000Z');
+    expect(jsonSafe({ at: d })).toEqual({ at: '2026-11-27T10:00:00.000Z' });
+  });
+  it('ruRecords', () => {
+    expect(ruRecords(1)).toBe('1 запись');
+    expect(ruRecords(2)).toBe('2 записи');
+    expect(ruRecords(101)).toBe('101 запись');
+  });
+});
+
+describe('одна плохая запись не блокирует остальные', () => {
+  it('toRemote падает на циклической ссылке и не портит соседние записи при сериализации', () => {
+    const ok = mkPatient('p1', 'Честер', 'devA');
+    expect(toRemote('patients', ok).id).toBe('p1');
+    const bad = mkPatient('pBad', 'Плохой', 'devA') as ReturnType<typeof mkPatient> & { loop?: unknown };
+    bad.loop = bad;
+    expect(() => toRemote('patients', bad)).toThrow();
+  });
+
+  it('ошибка сервера на одной записи в пачке не останавливает остальные', async () => {
+    const s = fakeServer();
+    const orig = s.client.push.bind(s.client);
+    s.client.push = async (batch) => {
+      if (batch.some(r => r.id === 'pBad')) {
+        if (batch.length > 1) throw new Error('batch rejected');
+        throw new Error('row pBad rejected');
+      }
+      return orig(batch);
+    };
+    await A.patients.add(mkPatient('p1', 'Честер', 'devA'));
+    await A.patients.add(mkPatient('pBad', 'Плохой', 'devA'));
+    await A.patients.add(mkPatient('p3', 'Мурка', 'devA'));
+    const r = await syncOnce(s.client, null, A);
+    expect(r.pushed).toBe(2);
+    expect(r.failed.map(f => f.key)).toEqual(['patients:pBad']);
+    expect(s.rows.has('patients:p1')).toBe(true);
+    expect(s.rows.has('patients:p3')).toBe(true);
+    expect(s.rows.has('patients:pBad')).toBe(false);
+  });
+
+  it('битая строка с сервера не откатывает остальные: пациент и сутки с другого устройства применяются', async () => {
+    const s = fakeServer();
+    await A.patients.add(mkPatient('p1', 'С компьютера', 'devA'));
+    await A.days.add(mkDay('d1', 'p1', 'devA'));
+    await syncOnce(s.client, null, A);
+    const orig = s.client.pull.bind(s.client);
+    s.client.pull = async (opts) => {
+      const rows = await orig(opts);
+      return [{ tbl: 'patients', id: '', data: null as never, updated_at: '2026-11-27T10:00:00.000Z', device_id: 'x' } as RemoteRow, ...rows];
+    };
+    const r = await syncOnce(s.client, null, B);
+    expect(r.failed.length).toBeGreaterThanOrEqual(1);
+    expect(r.pulled).toBe(2);
+    expect((await B.patients.get('p1'))!.name).toBe('С компьютера');
+    expect((await B.days.get('d1'))!.patientId).toBe('p1');
+  });
+
+  it('повторный проход считает полученные с сервера строки, даже если все уже есть (same)', async () => {
+    const s = fakeServer();
+    await A.patients.add(mkPatient('p1', 'Честер', 'devA'));
+    const r1 = await syncOnce(s.client, null, A);
+    expect(r1.received).toBeGreaterThanOrEqual(1);
+    expect(r1.pulled).toBe(0); // свои только что отправленные — same
+    const r2 = await syncOnce(s.client, r1.cursor, B);
+    expect(r2.pulled).toBe(1);
+    expect(r2.received).toBe(1);
+    const r3 = await syncOnce(s.client, r2.cursor, B);
+    expect(r3.pulled).toBe(0);
+    expect(r3.received).toBeGreaterThanOrEqual(1); // cursorBack повторно забирает недавние
+    expect((await B.patients.get('p1'))!.name).toBe('Честер');
   });
 });

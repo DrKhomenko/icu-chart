@@ -5,7 +5,7 @@ import { Field, InitialsPicker, Sheet, useInitials } from './common';
 import { getDefaultWindow, seedApprovedReference, setDefaultWindow } from '../db/db';
 import { NormsSheet } from './NormsSheet';
 import { ApprovedOffer, ReferenceSheet } from './ReferenceSheet';
-import { APPROVED_FILE, APPROVED_TITLE, approvedText } from '../core/approved';
+import { APPROVED_FILE, approvedText } from '../core/approved';
 import { ListsSheet } from './ListsSheet';
 import { AuditSheet } from './AuditSheet';
 import { BackupSection } from './BackupSection';
@@ -53,7 +53,7 @@ export function App() {
             <button className="btn sec" onClick={() => {
               const url = URL.createObjectURL(new Blob([approvedText()], { type: 'application/json' }));
               const a = document.createElement('a'); a.href = url; a.download = APPROVED_FILE; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000);
-            }}>Скачать {APPROVED_TITLE}</button>
+            }}>Скачать справочник (утверждён 26.11.2026)</button>
             <BackupSection />
             <SyncSection />
             <div className="fl muted small" style={{ marginTop: 8 }}>Тема</div>

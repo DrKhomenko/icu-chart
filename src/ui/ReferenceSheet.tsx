@@ -35,7 +35,7 @@ export function ReferenceSheet({ onClose }: { onClose: () => void }) {
       <div className="actions" style={{ marginTop: 0 }}>
         <button className="btn sec" onClick={exp}>Экспорт</button>
         <button className="btn sec" onClick={() => download('icu-reference-template.json', emptyTemplate())}>Пустой шаблон</button>
-        <button className="btn sec" onClick={() => download(APPROVED_FILE, approvedText())}>Скачать {APPROVED_TITLE}</button>
+        <button className="btn sec" onClick={() => download(APPROVED_FILE, approvedText())}>Скачать справочник (утверждён 26.11.2026)</button>
         <button className="btn sec" onClick={() => file.current?.click()}>Импорт…</button>
       </div>
       <input ref={file} type="file" accept="application/json,.json" style={{ display: 'none' }} onChange={e => { void pick(e.target.files?.[0]); e.target.value = ''; }} />

@@ -17,6 +17,7 @@ export function stampOf(r: Row): string { return r.updatedAt || r.createdAt || r
 export function stampMs(r: Row): number { const t = Date.parse(stampOf(r)); return Number.isFinite(t) ? t : 0; }
 export const isoOf = (s: string): string => { const t = Date.parse(s); return new Date(Number.isFinite(t) ? t : 0).toISOString(); };
 export const keyOf = (t: SyncTable, id: string) => `${t}:${id}`;
+export const isSyncTable = (t: string): t is SyncTable => (SYNC_TABLES as readonly string[]).includes(t);
 
 /** >0: a новее b. Сначала время, при равенстве — id устройства (одинаково на всех устройствах). */
 export function compareVersions(a: { ms: number; dev: string }, b: { ms: number; dev: string }): number {
@@ -33,37 +34,148 @@ export function decideMerge(local: Row | undefined, remote: { ms: number; dev: s
   return sentMs !== stampMs(local) ? 'conflict' : 'apply';
 }
 
-export function toRemote(tbl: SyncTable, rec: Row): RemoteRow {
-  const data: Record<string, unknown> = { ...rec, updatedAt: stampOf(rec) };
-  return { tbl, id: rec.id, data, updated_at: isoOf(stampOf(rec)), device_id: String(rec.deviceId ?? '') };
+/** Копия, которую можно отправить JSON-ом: Date → ISO, без функций и циклических ссылок. */
+export function jsonSafe<T>(v: T): T {
+  return JSON.parse(JSON.stringify(v, (_k, val) => {
+    if (typeof val === 'bigint') return String(val);
+    if (val instanceof Date) return val.toISOString();
+    if (typeof val === 'undefined' || typeof val === 'function' || typeof val === 'symbol') return undefined;
+    return val;
+  }));
 }
+
+export function toRemote(tbl: SyncTable, rec: Row): RemoteRow {
+  if (!rec || typeof rec !== 'object') throw new Error(`запись ${tbl} пуста`);
+  if (!rec.id) throw new Error(`запись ${tbl} без id`);
+  const data = jsonSafe({ ...rec, updatedAt: stampOf(rec) }) as Record<string, unknown>;
+  return { tbl, id: String(rec.id), data, updated_at: isoOf(stampOf(rec)), device_id: String(rec.deviceId ?? '') };
+}
+
+/** Привести ответ сервера к RemoteRow. data может прийти строкой; неизвестная таблица — null. */
+export function normalizeRemote(raw: unknown): RemoteRow | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const o = raw as Record<string, unknown>;
+  let data: unknown = o.data;
+  if (typeof data === 'string') {
+    try { data = JSON.parse(data); } catch { data = {}; }
+  }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) data = {};
+  const tbl = String(o.tbl ?? '').trim();
+  const id = String(o.id ?? (data as Row).id ?? '').trim();
+  if (!isSyncTable(tbl) || !id) return null;
+  return { tbl, id, data: data as Record<string, unknown>, updated_at: String(o.updated_at ?? ''), device_id: String(o.device_id ?? ''), server_updated_at: o.server_updated_at ? String(o.server_updated_at) : undefined };
+}
+
 export function fromRemote(r: RemoteRow): Row {
-  return { ...(r.data as Row), id: r.id, updatedAt: isoOf(r.updated_at) };
+  const data = (r.data && typeof r.data === 'object' && !Array.isArray(r.data)) ? r.data : {};
+  return { ...(data as Row), id: r.id, updatedAt: isoOf(r.updated_at) };
 }
 export const remoteVersion = (r: RemoteRow) => ({ ms: Date.parse(r.updated_at) || 0, dev: r.device_id ?? '' });
 
 export const cursorBack = (cursor: string | null): string | null => (cursor ? new Date((Date.parse(cursor) || 0) - 120_000).toISOString() : null);
 
+export type SyncStep = 'signin' | 'refresh' | 'push' | 'pull' | 'apply' | 'unknown';
+export const STEP_RU: Record<SyncStep, string> = {
+  signin: 'вход',
+  refresh: 'обновление входа',
+  push: 'отправка',
+  pull: 'получение',
+  apply: 'применение',
+  unknown: 'синхронизация',
+};
+
 export class SyncHttpError extends Error {
-  constructor(public status: number, msg: string, public code = '') { super(msg); }
+  constructor(public status: number, msg: string, public code = '', public body = '', public step: SyncStep = 'unknown') { super(msg); this.name = 'SyncHttpError'; }
 }
-/** Человеческое объяснение ошибки + технический текст, чтобы причина была видна. */
-export function describeSyncError(e: unknown): string {
+
+export class SyncStepError extends Error {
+  constructor(public step: SyncStep, cause: unknown) {
+    const msg = cause instanceof Error ? cause.message : String(cause);
+    super(msg);
+    this.name = cause instanceof Error ? cause.name : 'SyncStepError';
+    this.cause = cause;
+  }
+}
+
+export function stepOf(e: unknown): SyncStep {
+  if (e instanceof SyncHttpError || e instanceof SyncStepError) return e.step;
+  return 'unknown';
+}
+
+const NET_RE = /failed to fetch|networkerror|load failed|network request failed|the internet connection appears to be offline|отказ в подключении|networkerror when attempting to fetch/i;
+
+/** Настоящий сетевой сбой: отказ fetch / NetworkError / нет сети. Обычный TypeError сюда не входит. */
+export function isNetworkError(e: unknown, online = true): boolean {
+  const msg = String((e as Error)?.message ?? e);
+  const name = (e as Error)?.name ?? '';
+  const looksNet = name === 'NetworkError' || name === 'AbortError' || NET_RE.test(msg);
+  if (!looksNet) return false;
+  if (!online) return true;
+  return looksNet;
+}
+
+function techLine(e: unknown, step: SyncStep): string {
+  const parts = [`шаг: ${STEP_RU[step]}`];
+  if (e instanceof SyncHttpError) {
+    parts.push(`HTTP ${e.status}`);
+    if (e.code) parts.push(`код ${e.code}`);
+    const body = (e.body || e.message).replace(/\s+/g, ' ').slice(0, 280);
+    if (body) parts.push(body);
+  } else {
+    const name = e instanceof Error ? e.name : typeof e;
+    const msg = e instanceof Error ? e.message : String(e);
+    parts.push(`${name}: ${msg}`.slice(0, 280));
+  }
+  return parts.join(' · ');
+}
+
+export interface ExplainedError { message: string; tech: string; network: boolean; step: SyncStep }
+
+/** Человеческое объяснение + техническая строка (имя, текст, HTTP, шаг). «Нет связи» — только у сетевых сбоев. */
+export function explainSyncError(e: unknown, opts?: { online?: boolean; step?: SyncStep }): ExplainedError {
+  const step = opts?.step ?? stepOf(e);
+  const online = opts?.online ?? (typeof navigator !== 'undefined' ? navigator.onLine : true);
+  const tech = techLine(e, step);
+  const at = `на шаге «${STEP_RU[step]}»`;
+  const intact = 'Данные сохранены на устройстве и уйдут при следующей синхронизации.';
+
   if (e instanceof SyncHttpError) {
     const raw = `${e.message}${e.status ? ` (HTTP ${e.status})` : ''}`;
-    if (/invalid login|invalid_credentials/i.test(e.message) || e.code === 'invalid_credentials') return `Неверная почта или пароль. ${raw}`;
-    if (/refresh_token|invalid refresh|session.*(expired|not found)/i.test(e.message) || e.code === 'refresh_token_not_found') return `Вход устарел — войдите заново. ${raw}`;
-    if (/invalid api key/i.test(e.message)) return `Неверный публичный ключ проекта (раздел «Адрес проекта и ключ»). ${raw}`;
-    if (e.status === 404 || /icu_records|icu_sync_push|PGRST20[25]|42P01|42883|could not find the (table|function)/i.test(e.message)) return `В Supabase не найдены таблицы ОРИТ (icu_) — не применена миграция. ${raw}`;
-    if (e.status === 401 || e.status === 403) return `Нет доступа (вход не принят сервером или запрещено правилами доступа). ${raw}`;
-    if (e.status >= 500) return `Сервер Supabase временно не отвечает. ${raw}`;
-    return raw;
+    let message: string;
+    if (/invalid login|invalid_credentials/i.test(e.message) || e.code === 'invalid_credentials') message = `Неверная почта или пароль ${at}. ${raw}`;
+    else if (/refresh_token|invalid refresh|session.*(expired|not found)/i.test(e.message) || e.code === 'refresh_token_not_found') message = `Вход устарел — войдите заново. ${raw}`;
+    else if (/invalid api key/i.test(e.message)) message = `Неверный публичный ключ проекта (раздел «Адрес проекта и ключ»). ${raw}`;
+    else if (e.status === 401 || e.status === 403) message = `Нет доступа ${at} (вход не принят сервером или запрещено правилами доступа). ${raw}`;
+    else if (e.status === 404 || e.status === 405 || /PGRST20[25]|42P01|42883|could not find the (table|function)/i.test(e.message)) message = `В Supabase не найдены таблицы ОРИТ (icu_) — не применена миграция. ${raw}`;
+    else if (e.status >= 500) message = `Сервер Supabase временно не отвечает ${at}. ${raw}`;
+    else message = `Ошибка сервера ${at}. ${raw}`;
+    return { message, tech, network: false, step };
   }
-  if (e instanceof TypeError || /failed to fetch|networkerror|load failed/i.test(String((e as Error)?.message))) return 'Нет связи с сервером Supabase — проверьте интернет. Данные сохранены на устройстве и уйдут при следующей синхронизации.';
-  return e instanceof Error ? e.message : String(e);
+
+  if (isNetworkError(e, online)) {
+    if (!online) return { message: `Нет связи с сервером ${at} — проверьте интернет. ${intact}`, tech, network: true, step };
+    return { message: `Не удалось обратиться к серверу ${at}. Интернет на устройстве есть — возможна блокировка запроса сетью или браузером. ${intact}`, tech, network: true, step };
+  }
+
+  const msg = e instanceof Error ? e.message : String(e);
+  const name = e instanceof Error ? e.name : 'Error';
+  return { message: `Сбой в программе ${at}: ${name}: ${msg}. Данные на устройстве целы.`, tech, network: false, step };
 }
+
+/** Совместимая однострочная форма (человеческий текст + техническая строка). */
+export function describeSyncError(e: unknown, opts?: { online?: boolean; step?: SyncStep }): string {
+  const x = explainSyncError(e, opts);
+  return `${x.message} ${x.tech}`.trim();
+}
+
 /** Ошибка, после которой нужен новый вход (токен недействителен). */
 export const needsRelogin = (e: unknown): boolean => e instanceof SyncHttpError && (/refresh_token|invalid refresh|session.*(expired|not found)/i.test(e.message) || e.code === 'refresh_token_not_found' || (e.status === 400 && /refresh/i.test(e.message)));
 
 export function normalizeUrl(u: string): string { return u.trim().replace(/\/+$/, ''); }
 export function validSupabaseUrl(u: string): boolean { return /^https:\/\/[^\s/]+$/i.test(normalizeUrl(u)); }
+
+export function ruRecords(n: number): string {
+  const a = Math.abs(n) % 100, b = a % 10;
+  const w = a > 10 && a < 20 ? 'записей' : b === 1 ? 'запись' : b >= 2 && b <= 4 ? 'записи' : 'записей';
+  return `${n} ${w}`;
+}

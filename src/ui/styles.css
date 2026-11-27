@@ -208,3 +208,9 @@ input,textarea,select{font:inherit;color:inherit;background:none;border:0;outlin
 .daychoice button.on{border-color:var(--blue);background:color-mix(in srgb,var(--blue) 12%,var(--card))}
 
 .sticky-actions{position:sticky;bottom:0;z-index:3;background:var(--card);margin-top:12px;padding-top:12px;padding-bottom:4px;border-top:1px solid var(--line)}
+
+.sync-reason{margin-top:8px;padding:8px 10px;border-left:4px solid var(--amber);font-size:16px;line-height:1.4}
+.sync-tech{margin-top:4px;word-break:break-word}
+.sync-account{margin-top:10px}
+.sync-out{color:var(--blue);font:inherit;font-size:13px;font-weight:600;min-height:0;padding:0;background:none;border:0;cursor:pointer}
+.sync-out:disabled{opacity:.4}

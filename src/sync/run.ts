@@ -1,8 +1,9 @@
 import { getSyncSettings, updateSyncSettings, type SyncSettings } from '../db/syncSettings';
+import { db } from '../db/db';
 import { httpClient, refreshSession, signIn, type Session } from './client';
 import { syncOnce, type SyncResult } from './engine';
-import { describeSyncError, needsRelogin, normalizeUrl, validSupabaseUrl, DEFAULT_ANON_KEY, DEFAULT_SUPABASE_URL } from './core';
-import { onLocalChange } from './bus';
+import { explainSyncError, needsRelogin, normalizeUrl, validSupabaseUrl, ruRecords, DEFAULT_ANON_KEY, DEFAULT_SUPABASE_URL, SyncStepError } from './core';
+import { notifyLocalChange, onLocalChange } from './bus';
 
 let session: Session | null = null;
 let running: Promise<SyncResult | null> | null = null;
@@ -25,14 +26,21 @@ export async function syncSignIn(email: string, password: string, url = DEFAULT_
   if (!validSupabaseUrl(url)) throw new Error('Адрес проекта должен начинаться с https://');
   const s = await signIn(url, anonKey, email.trim(), password);
   session = s;
-  await updateSyncSettings({ url: normalizeUrl(url), anonKey: anonKey.trim(), email: email.trim(), refreshToken: s.refreshToken, enabled: true, needsLogin: false, lastError: null });
+  await updateSyncSettings({ url: normalizeUrl(url), anonKey: anonKey.trim(), email: email.trim(), refreshToken: s.refreshToken, enabled: true, needsLogin: false, lastError: null, lastErrorTech: null });
   emit();
 }
 /** Выход: убирает только вход. Данные на устройстве, адрес проекта и почта остаются. */
 export async function syncSignOut(): Promise<void> {
   session = null;
-  await updateSyncSettings({ refreshToken: '', enabled: false, lastError: null, needsLogin: false });
+  await updateSyncSettings({ refreshToken: '', enabled: false, lastError: null, lastErrorTech: null, needsLogin: false });
   emit();
+}
+
+function partialNote(r: SyncResult): string | null {
+  if (!r.failed.length) return null;
+  const n = r.failed.length;
+  const sample = r.failed.slice(0, 3).map(f => `${f.key}: ${f.error}`).join('; ');
+  return `Не удалось обработать ${ruRecords(n)} (${r.failed[0].step === 'apply' ? 'применение' : 'отправка'}). ${sample}`;
 }
 
 /** Один проход синхронизации. Ошибки не ломают работу листа — попадают в статус с причиной. */
@@ -41,19 +49,33 @@ export function runSync(opts: { manual?: boolean } = {}): Promise<SyncResult | n
   const p: Promise<SyncResult | null> = (async () => {
     const st = await getSyncSettings();
     const skip = syncSkipReason(st, navigator.onLine);
-    if (skip) { if (opts.manual && st.enabled) await updateSyncSettings({ lastError: `Не выполнено: ${skip}`, lastAttemptAt: new Date().toISOString() }); return null; }
+    if (skip) { if (opts.manual && st.enabled) await updateSyncSettings({ lastError: `Не выполнено: ${skip}`, lastErrorTech: null, lastAttemptAt: new Date().toISOString() }); return null; }
     await updateSyncSettings({ lastAttemptAt: new Date().toISOString() });
     try {
       if (!session || session.expiresAt - Date.now() < 60_000) {
-        session = await refreshSession(st.url!, st.anonKey!, st.refreshToken!);
+        try {
+          session = await refreshSession(st.url!, st.anonKey!, st.refreshToken!);
+        } catch (e) { throw e instanceof SyncStepError ? e : new SyncStepError('refresh', e); }
         await updateSyncSettings({ refreshToken: session.refreshToken });
       }
-      const r = await syncOnce(httpClient(st.url!, st.anonKey!, session.accessToken), st.cursor ?? null);
-      await updateSyncSettings({ cursor: r.cursor, lastOkAt: new Date().toISOString(), lastError: null, needsLogin: false, lastPushed: r.pushed, lastPulled: r.pulled, lastConflicts: r.conflicts });
+      const r = await syncOnce(httpClient(st.url!, st.anonKey!, session.accessToken), st.cursor ?? null, db, st.cursorId ?? null);
+      const part = partialNote(r);
+      await updateSyncSettings({
+        cursor: r.cursor, cursorId: r.cursorId,
+        lastOkAt: new Date().toISOString(),
+        lastError: part, lastErrorTech: part ? r.failed.map(f => `${f.step} ${f.key}: ${f.error}`).join(' · ').slice(0, 400) : null,
+        needsLogin: false,
+        lastPushed: r.pushed, lastPulled: r.pulled, lastReceived: r.received, lastConflicts: r.conflicts,
+        lastFailedCount: r.failed.length, lastFailedDetail: r.failed[0] ? `${r.failed[0].key}: ${r.failed[0].error}` : null,
+        localSaveFailed: false,
+      });
+      await db.kv.put({ key: 'syncTick', value: Date.now() });
+      notifyLocalChange();
       return r;
     } catch (e) {
       session = null;
-      await updateSyncSettings({ lastError: describeSyncError(e), needsLogin: needsRelogin(e) ? true : undefined });
+      const x = explainSyncError(e, { online: navigator.onLine });
+      await updateSyncSettings({ lastError: x.message, lastErrorTech: x.tech, needsLogin: needsRelogin(e) ? true : undefined, localSaveFailed: false });
       return null;
     }
   })().finally(() => { running = null; emit(); });

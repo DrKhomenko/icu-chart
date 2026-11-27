@@ -4,8 +4,13 @@ export interface SyncSettings {
   url?: string; anonKey?: string; email?: string; refreshToken?: string; enabled?: boolean;
   /** Курсор забора: «server_updated_at» последней полученной строки. */
   cursor?: string | null;
-  lastOkAt?: string | null; lastAttemptAt?: string | null; lastError?: string | null; needsLogin?: boolean;
-  lastPushed?: number; lastPulled?: number; lastConflicts?: number;
+  lastOkAt?: string | null; lastAttemptAt?: string | null; lastError?: string | null; lastErrorTech?: string | null; needsLogin?: boolean;
+  lastPushed?: number; lastPulled?: number; lastReceived?: number; lastConflicts?: number;
+  lastFailedCount?: number; lastFailedDetail?: string | null;
+  /** Красная полоса только если запись не сохранилась на этом устройстве. */
+  localSaveFailed?: boolean;
+  /** Id последней полученной строки — для пагинации при одинаковом server_updated_at. */
+  cursorId?: string | null;
 }
 const KEY = 'sync';
 export async function getSyncSettings(d = db): Promise<SyncSettings> {

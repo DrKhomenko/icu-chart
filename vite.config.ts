@@ -17,6 +17,7 @@ export default defineConfig({
       clientsClaim: true,
     },
   })],
+  build: { target: ['es2020', 'safari15'] },
   preview: { host: true, allowedHosts: true },
   server: { host: true, allowedHosts: true },
 });

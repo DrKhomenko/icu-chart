@@ -107,8 +107,13 @@ function fakeServer() {
       }
       return rejected;
     },
-    async pull(since, limit) {
-      return [...rows.values()].filter(r => !since || Date.parse(r.server_updated_at) > Date.parse(since)).sort((a, b) => a.server_updated_at.localeCompare(b.server_updated_at)).slice(0, limit);
+    async pull({ since, limit, afterId }) {
+      return [...rows.values()].filter(r => {
+        if (!since) return true;
+        const cmp = r.server_updated_at.localeCompare(since);
+        if (afterId) return cmp > 0 || (cmp === 0 && r.id > afterId);
+        return Date.parse(r.server_updated_at) > Date.parse(since);
+      }).sort((a, b) => a.server_updated_at.localeCompare(b.server_updated_at) || a.id.localeCompare(b.id)).slice(0, limit);
     },
   };
   return { rows, client };

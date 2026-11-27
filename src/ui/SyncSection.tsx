@@ -4,22 +4,33 @@ import { db } from '../db/db';
 import { getSyncSettings, type SyncSettings } from '../db/syncSettings';
 import { countPending } from '../sync/engine';
 import { isSyncRunning, onSyncChange, runSync, syncSignIn, syncSignOut } from '../sync/run';
-import { DEFAULT_ANON_KEY, DEFAULT_SUPABASE_URL, describeSyncError } from '../sync/core';
+import { DEFAULT_ANON_KEY, DEFAULT_SUPABASE_URL, describeSyncError, ruRecords } from '../sync/core';
 import { onLocalChange } from '../sync/bus';
 
 const fmt = (d: string) => new Date(d).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' });
 
 export type SyncLevel = 'off' | 'login' | 'running' | 'error' | 'ok' | 'wait';
-/** Правдивый статус: что известно на самом деле, без «всё хорошо» по умолчанию. */
-export function syncStatus(s: SyncSettings, running: boolean, online: boolean): { level: SyncLevel; text: string } {
-  if (!s.refreshToken?.trim()) return { level: s.needsLogin ? 'login' : 'off', text: s.needsLogin ? 'Нужно войти заново — данные не отправляются' : 'Выключена — данные только на этом устройстве' };
-  if (s.needsLogin) return { level: 'login', text: 'Нужно войти заново — данные не отправляются' };
-  if (running) return { level: 'running', text: 'Идёт синхронизация…' };
-  if (!s.enabled) return { level: 'off', text: 'Выключена — данные только на этом устройстве' };
-  if (s.lastError) return { level: 'error', text: 'Ошибка — данные сохранены на устройстве, но не синхронизированы' };
-  if (!online) return { level: 'wait', text: 'Нет сети — отправим, когда появится' };
-  if (!s.lastOkAt) return { level: 'wait', text: 'Включена, ещё не синхронизировалось' };
-  return { level: 'ok', text: 'Работает' };
+export type SyncTone = 'mut' | 'amber' | 'blue' | 'red' | 'green';
+
+/** Одна строка статуса. Полоса янтарная, пока данные целы на устройстве; красная — только если запись не сохранилась. */
+export function syncStatus(s: SyncSettings, running: boolean, online: boolean, pending: number | null = null): { level: SyncLevel; text: string; tone: SyncTone; reason: string | null } {
+  const n = pending ?? 0;
+  const wait = pending == null ? '' : ` · ждёт отправки ${ruRecords(n)}`;
+  const received = s.lastReceived ?? s.lastPulled;
+  const got = received != null ? ` · получено с сервера: ${received}` : '';
+  const failN = s.lastFailedCount ?? 0;
+  const problems = failN > 0 ? ` · проблемных: ${failN}` : '';
+  const amber: SyncTone = s.localSaveFailed ? 'red' : 'amber';
+
+  if (!s.refreshToken?.trim()) return { level: s.needsLogin ? 'login' : 'off', text: s.needsLogin ? 'Нужно войти заново — данные не отправляются' : 'Выключена — данные только на этом устройстве', tone: s.needsLogin ? 'amber' : 'mut', reason: null };
+  if (s.needsLogin) return { level: 'login', text: 'Нужно войти заново — данные не отправляются', tone: 'amber', reason: null };
+  if (running) return { level: 'running', text: 'Идёт синхронизация…', tone: 'blue', reason: null };
+  if (!s.enabled) return { level: 'off', text: 'Выключена — данные только на этом устройстве', tone: 'mut', reason: null };
+  if (s.lastError) return { level: 'error', text: `Не синхронизировано${wait}`, tone: amber, reason: s.lastError };
+  if (!online) return { level: 'wait', text: `Нет сети — отправим, когда появится${wait}`, tone: 'amber', reason: null };
+  if (!s.lastOkAt) return { level: 'wait', text: `Включена, ещё не синхронизировалось${wait}`, tone: 'amber', reason: null };
+  if (failN > 0) return { level: 'error', text: `Синхронизировано частично${got}${wait}${problems}`, tone: amber, reason: s.lastError ?? s.lastFailedDetail ?? null };
+  return { level: 'ok', text: `Синхронизировано${got}${n > 0 ? wait : ''}`, tone: 'green', reason: null };
 }
 
 /** Настройки → «Синхронизация»: вход пользователем клиники (почта и пароль вводятся здесь), статус и причина ошибки. */
@@ -47,9 +58,9 @@ export function SyncSection() {
   }, [dbTick]);
   if (!s) return null;
 
-  const st = syncStatus(s, running, online);
+  const st = syncStatus(s, running, online, pending);
   const signedIn = !!s.refreshToken?.trim();
-  const colors: Record<SyncLevel, string> = { off: 'var(--mut)', login: 'var(--amber)', running: 'var(--blue)', error: 'var(--red)', ok: 'var(--green)', wait: 'var(--amber)' };
+  const colors: Record<SyncTone, string> = { mut: 'var(--mut)', amber: 'var(--amber)', blue: 'var(--blue)', red: 'var(--red)', green: 'var(--green)' };
 
   const doSignIn = async () => {
     setBusy(true); setMsg(null);
@@ -57,7 +68,7 @@ export function SyncSection() {
       await syncSignIn(email, password, url, key); setPassword('');
       const r = await runSync({ manual: true });
       const cur = await getSyncSettings();
-      setMsg(r ? `Вход выполнен. Отправлено ${r.pushed}, получено ${r.pulled}.` : (cur.lastError ?? 'Вход выполнен, но синхронизация не выполнена'));
+      setMsg(r ? `Вход выполнен. Отправлено ${r.pushed}, получено с сервера: ${r.received}${r.failed.length ? `, проблемных: ${r.failed.length}` : ''}.` : (cur.lastError ?? 'Вход выполнен, но синхронизация не выполнена'));
     } catch (e) { setMsg(`Не удалось войти: ${describeSyncError(e)}`); }
     finally { setBusy(false); }
   };
@@ -65,20 +76,26 @@ export function SyncSection() {
     setBusy(true); setMsg(null);
     const r = await runSync({ manual: true });
     const cur = await getSyncSettings();
-    setMsg(r ? `Отправлено ${r.pushed}, получено ${r.pulled}${r.conflicts ? `, конфликтов ${r.conflicts} (ранняя версия сохранена в журнале правок)` : ''}` : (cur.lastError ?? 'Синхронизация не выполнена'));
+    setMsg(r
+      ? `Отправлено ${r.pushed}, получено с сервера: ${r.received} (новых на устройстве: ${r.pulled})${r.conflicts ? `, конфликтов ${r.conflicts} (ранняя версия сохранена в журнале правок)` : ''}${r.failed.length ? `, проблемных: ${r.failed.length}` : ''}`
+      : (cur.lastError ?? 'Синхронизация не выполнена'));
     setBusy(false);
   };
 
   return (
     <section className="setcard" aria-label="Синхронизация">
       <h3>Синхронизация</h3>
-      <div className="syncst" role="status" style={{ borderLeftColor: colors[st.level] }}><b>{st.text}</b>{signedIn && <span className="muted small"> · вход: {s.email}</span>}</div>
+      <div className="syncst" role="status" style={{ borderLeftColor: colors[st.tone] }}><b>{st.text}</b></div>
+      {st.reason && (
+        <div className="sync-reason" style={{ borderLeftColor: colors[st.tone] }}>
+          <div>{st.reason}</div>
+          {s.lastErrorTech && <div className="muted small sync-tech">{s.lastErrorTech}</div>}
+        </div>
+      )}
       <div className="muted small" style={{ marginTop: 6 }}>
-        {s.lastOkAt ? `Последняя успешная: ${fmt(s.lastOkAt)} (отправлено ${s.lastPushed ?? 0}, получено ${s.lastPulled ?? 0})` : 'Успешной синхронизации ещё не было'}
+        {s.lastOkAt ? `Последняя успешная: ${fmt(s.lastOkAt)}${s.lastPushed != null ? ` (отправлено ${s.lastPushed})` : ''}` : 'Успешной синхронизации ещё не было'}
         {s.lastAttemptAt && s.lastAttemptAt !== s.lastOkAt ? ` · последняя попытка: ${fmt(s.lastAttemptAt)}` : ''}
       </div>
-      {signedIn && <div className="muted small">Ждёт отправки: {pending == null ? '…' : `${pending} ${pending === 1 ? 'запись' : 'записей'}`}</div>}
-      {s.lastError && <div className="info" style={{ marginTop: 8, borderLeft: '4px solid var(--red)' }}><b>Причина ошибки:</b> {s.lastError}</div>}
       {!signedIn ? <>
         <div className="muted small" style={{ margin: '8px 0' }}>Войдите тем же пользователем клиники, что и в наркозной карте. Почта и пароль вводятся только здесь, пароль не сохраняется.</div>
         <div className="qe">
@@ -92,10 +109,12 @@ export function SyncSection() {
           </details>
           <button className="btn pri" disabled={busy || !email.trim() || !password} onClick={() => void doSignIn()}>{busy ? 'Вхожу…' : 'Войти и включить'}</button>
         </div>
-      </> : <div className="actions">
-        <button className="btn pri" disabled={busy || running} onClick={() => void doNow()}>{busy || running ? 'Синхронизирую…' : 'Синхронизировать сейчас'}</button>
-        <button className="btn sec" disabled={busy} onClick={() => void syncSignOut().then(() => setMsg('Вы вышли. Данные на устройстве остались, отправка остановлена.'))}>Выйти</button>
-      </div>}
+      </> : <>
+        <div className="actions">
+          <button className="btn pri" disabled={busy || running} onClick={() => void doNow()}>{busy || running ? 'Синхронизирую…' : 'Синхронизировать сейчас'}</button>
+        </div>
+        <div className="sync-account muted small">вход: {s.email}{' · '}<button type="button" className="sync-out" disabled={busy} onClick={() => void syncSignOut().then(() => setMsg('Вы вышли. Данные на устройстве остались, отправка остановлена.'))}>Выйти</button></div>
+      </>}
       {msg && <div className="info" style={{ marginTop: 8 }}>{msg}</div>}
       <div className="muted small" style={{ marginTop: 8 }}>Записи только добавляются и сливаются по номеру и времени правки, ничего не удаляется. Фото не синхронизируются — они переносятся файлом резервной копии.</div>
     </section>

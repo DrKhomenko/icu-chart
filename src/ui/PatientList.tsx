@@ -13,10 +13,11 @@ import { countsByDay, sortDaysNewest } from '../core/audit';
 
 export function PatientList({ onOpen, topRight }: { onOpen: (id: string) => void; topRight: ReactNode }) {
   const now = useNow();
+  const syncTick = useLiveQuery(() => db.kv.get('syncTick'), []);
   const data = useLiveQuery(async () => {
     const [patients, days, rxs, events, outcomes, infs] = await Promise.all([db.patients.toArray(), db.days.toArray(), db.prescriptions.toArray(), db.events.toArray(), db.outcomes.toArray(), db.infEvents.toArray()]);
     return { patients, days, rxs, events, outcomes, infs };
-  }, []);
+  }, [syncTick?.value]);
   const [creating, setCreating] = useState(false);
   const [sevDay, setSevDay] = useState<string | null>(null);
   const [showClosed, setShowClosed] = useState(false);
