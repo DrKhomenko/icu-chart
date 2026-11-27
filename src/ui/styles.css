@@ -232,3 +232,20 @@ input,textarea,select{font:inherit;color:inherit;background:none;border:0;outlin
 .sync-account{margin-top:10px}
 .sync-out{color:var(--blue);font:inherit;font-size:13px;font-weight:600;min-height:0;padding:0;background:none;border:0;cursor:pointer}
 .sync-out:disabled{opacity:.4}
+
+/* Подпись текущих суток: интервал 12:00–11:00 не переносится; на узком экране короче «27.11 · 12–11». */
+.nowrap{white-space:nowrap}
+.dayrange{white-space:nowrap}
+.dayrange .short{display:none}
+@media (max-width: 420px){
+  .dayrange .full{display:none}
+  .dayrange .short{display:inline}
+}
+.seg.wrap{flex-wrap:wrap}
+.gr.course-last .gl{background:color-mix(in srgb,var(--blue) 9%,var(--card));box-shadow:inset 3px 0 0 var(--blue)}
+.tag.course-tag{margin-left:6px;font-size:11px;font-weight:700;letter-spacing:0;text-transform:none;vertical-align:middle;background:color-mix(in srgb,var(--blue) 16%,var(--card));color:var(--txt)}
+.s.rxl .pill{margin-left:4px}
+
+/* Счётчик курса и предупреждение о весе — отдельные строки в узкой колонке, не обрезаются. */
+.tag.course-tag{display:inline-flex;align-self:flex-start;margin:4px 0 2px;white-space:normal;text-align:left;line-height:1.2;max-width:100%}
+.gl .pill.course-wt{margin:4px 0 0;align-self:flex-start;white-space:normal;text-align:left;line-height:1.25;max-width:100%;font-size:11px;min-height:22px;padding:3px 8px}

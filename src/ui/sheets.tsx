@@ -5,6 +5,8 @@ import { CRT_OPTIONS, doseWithUnit, formatMucosa, infusionMlPerHour, INFUSION_UN
 import { FREQ_KIND_LABEL, freqByLabel, freqSlots, tapHour, type Freq } from '../core/freq';
 import { flagsFor, groupLabel, groupOf, NORM_GROUPS, defaultGroup, type NormGroup } from '../core/norms';
 import { addEvent, db, nowIso, updateWithLog, uuid, deviceId, type MarkEvent, type Patient, type PatientDay, type Prescription } from '../db/db';
+import { applyCourseEdit, cancelCourseFrom, ensureCoursesForPatient } from '../db/courseApply';
+import { COURSE_MAX, COURSE_PRESETS, courseCounterText, isMultiDayCourse, parseCourseInput, slotsToClockHours } from '../core/course';
 import { HOURS, hhmm, hourLabel, SLOTS, slotStart, slotsEvery, slotIndexOf } from '../core/day';
 import { MON_ROWS, MON_ROW_BY_ID, SPECIES, STATUSES } from '../core/rows';
 import { applyCarryForward, isEmptyValue, previousValues, type MonValue } from '../core/carry';
@@ -132,10 +134,13 @@ export function FreqSheet({ day, rowId, onClose }: { day: PatientDay; rowId: str
   );
 }
 
-export function RxSheet({ day, rx, species, onClose }: { day: PatientDay; rx?: Prescription; species?: string; onClose: () => void }) {
+export function RxSheet({ day, rx, species, weightKg, onClose }: { day: PatientDay; rx?: Prescription; species?: string; weightKg?: number | null; onClose: () => void }) {
   const [me] = useInitials();
   const routes = useRefList('routes'); const drugs = useRefList('drugs'); const freqs: readonly Freq[] = useRefList('freqs');
   const routeTouched = useRef(!!rx);
+  const initCourse: number | 'until' | 'other' = rx?.courseUntilCancel ? 'until' : (rx?.courseLen && !(COURSE_PRESETS as readonly number[]).includes(rx.courseLen) ? 'other' : (rx?.courseLen ?? 1));
+  const [coursePreset, setCoursePreset] = useState<number | 'until' | 'other'>(initCourse);
+  const [courseOther, setCourseOther] = useState(typeof initCourse === 'number' || initCourse === 'until' ? '' : String(rx?.courseLen ?? ''));
   const [f, setF] = useState({ drug: rx?.drug ?? '', concentration: rx?.concentration ?? '', concUnit: rx?.concUnit ?? 'мг/мл', doseMgKg: rx?.doseMgKg ?? '', doseMg: rx?.doseMg ?? '', tabQty: rx?.tabQty ?? '', route: rx?.route ?? '',
     frequency: rx?.frequency ?? '', windowMin: rx?.windowMin ? String(rx.windowMin) : '', prescribedBy: rx?.prescribedBy ?? '' });
   useEffect(() => { if (!rx && !routeTouched.current && routes.length) setF(x => (x.route ? x : { ...x, route: initialRoute(routes, getLastRoute()) })); }, [routes, rx]);
@@ -156,15 +161,36 @@ export function RxSheet({ day, rx, species, onClose }: { day: PatientDay; rx?: P
     // Таблетки: мг и число таблеток вместо мг/кг; остальные препараты — как раньше.
     const data = { ...f, drug: f.drug.trim(), windowMin: Number(f.windowMin) || null, freqKind: kind, slots,
       doseMgKg: tab ? '' : f.doseMgKg, doseMg: tab ? f.doseMg.trim() : '', tabQty: tab ? f.tabQty.trim() : '' };
-    if (rx) await updateWithLog(db.prescriptions, 'назначение', day.id, rx, data, me);
-    else {
-      const rec: Prescription = { id: uuid(), patientDayId: day.id, ...data, createdAt: nowIso(), deviceId: deviceId(), cancelledAt: null, cancelledBy: null };
+    const course = parseCourseInput({ preset: coursePreset, other: courseOther });
+    const custom = curFreq && JSON.stringify(slots) !== JSON.stringify(freqSlots(curFreq, firstHour)) ? slotsToClockHours(slots) : undefined;
+    const courseFields = {
+      courseLen: course.courseUntilCancel ? undefined : (course.courseLen ?? 1),
+      courseUntilCancel: course.courseUntilCancel || undefined,
+      courseFirstHour: firstHour,
+      courseCustomHours: custom,
+    };
+    if (rx) {
+      await applyCourseEdit(rx, day, { ...data, ...courseFields }, me, freqs);
+      if ((course.courseUntilCancel || (course.courseLen ?? 1) > 1)) await ensureCoursesForPatient(day.patientId, freqs);
+    } else {
+      const rec: Prescription = {
+        id: uuid(), patientDayId: day.id, ...data, createdAt: nowIso(), deviceId: deviceId(), cancelledAt: null, cancelledBy: null,
+        ...courseFields,
+        courseStartDate: day.date, courseDate: day.date,
+        weightKgAtStart: weightKg != null && Number.isFinite(weightKg) ? String(weightKg) : undefined,
+      };
+      rec.courseOriginId = rec.id;
+      if ((course.courseLen ?? 1) === 1 && !course.courseUntilCancel) {
+        delete rec.courseLen; delete rec.courseUntilCancel; delete rec.courseOriginId; delete rec.courseStartDate; delete rec.courseDate;
+        delete rec.courseFirstHour; delete rec.courseCustomHours; delete rec.weightKgAtStart;
+      }
       await db.prescriptions.add(rec);
       await db.edits.add({ id: uuid(), entity: 'назначение', entityId: rec.id, patientDayId: day.id, field: 'создано', oldValue: '', newValue: rec.drug, authorInitials: me, at: nowIso(), deviceId: deviceId() });
+      if (isMultiDayCourse(rec)) await ensureCoursesForPatient(day.patientId, freqs);
     }
     onClose();
   };
-  const cancelRx = async () => { if (!rx) return; await updateWithLog(db.prescriptions, 'назначение', day.id, rx, { cancelledAt: nowIso(), cancelledBy: me }, me); onClose(); };
+  const cancelRx = async () => { if (!rx) return; await cancelCourseFrom(rx, day, me); onClose(); };
   return (
     <Sheet title={rx ? rx.drug : 'Новое назначение'} onClose={onClose}>
       {rx?.cancelledAt && <div className="info" style={{ marginBottom: 12 }}>Отменено {new Date(rx.cancelledAt).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} · {rx.cancelledBy}</div>}
@@ -220,12 +246,26 @@ export function RxSheet({ day, rx, species, onClose }: { day: PatientDay; rx?: P
         }}>{hourLabel(i)}</button>)}</div>
       </>}
       {noSlots && <div className="info" style={{ marginTop: 10 }}>{kind === 'prn' ? 'По требованию: кружков нет, каждое введение отмечается в сетке с временем.' : 'Постоянная инфузия: кружков нет, строка показывает полосу «CRI — см. инфузию».'}</div>}
+      <div className="muted small" style={{ margin: '14px 2px 6px' }}>Курс</div>
+      <div className="seg wrap">
+        {COURSE_PRESETS.map(n => <button key={n} className={coursePreset === n ? 'on' : ''} onClick={() => setCoursePreset(n)}>{n}</button>)}
+        <button className={coursePreset === 'until' ? 'on' : ''} onClick={() => setCoursePreset('until')}>до отмены</button>
+        <button className={coursePreset === 'other' ? 'on' : ''} onClick={() => setCoursePreset('other')}>другое</button>
+      </div>
+      {coursePreset === 'other' && <Field label="Суток курса" value={courseOther} inputMode="numeric" onChange={v => setCourseOther(v.replace(/\D/g, '').slice(0, 2))} placeholder={`2–${COURSE_MAX}`} />}
+      <div className="muted small" style={{ marginTop: 6 }}>{
+        coursePreset === 'until' ? 'Будет переноситься на новые сутки, пока не отмените или пока карту не закроет исход.'
+        : (coursePreset === 'other' ? (parseCourseInput({ preset: 'other', other: courseOther }).courseLen ?? 1) : coursePreset) === 1
+          ? 'Только эти сутки — как раньше.'
+          : 'На новые сутки (с 12:00) назначение переносится само с той же дозой, путём и кратностью. Дозу по новому весу не пересчитываем.'
+      }</div>
+      {rx && isMultiDayCourse(rx) && courseCounterText(rx, day.date, day.date) ? <div className="info" style={{ marginTop: 8 }}>{courseCounterText(rx, day.date, day.date)}</div> : null}
       <div className="muted small" style={{ marginTop: 8 }}>Пересчёт мг/кг → мл по весу дня появится на этапе 3.</div>
       <MeLine />
-      <div className="actions">
+      <div className="actions sticky-actions">
         {rx && !rx.cancelledAt && (confirmCancel
           ? <button className="btn danger" disabled={!me} onClick={cancelRx}>Точно отменить</button>
-          : <button className="btn danger" onClick={() => setConfirmCancel(true)}>Отменить назначение</button>)}
+          : <button className="btn danger" onClick={() => setConfirmCancel(true)}>{rx && isMultiDayCourse(rx) ? "Отменить с этих суток" : "Отменить назначение"}</button>)}
         {!rx?.cancelledAt && <button className="btn pri" disabled={!ok} onClick={save}>Сохранить</button>}
       </div>
     </Sheet>

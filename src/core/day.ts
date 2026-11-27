@@ -40,6 +40,9 @@ export function minutesIntoDay(key: string, at: Date): number | null {
 }
 export function hhmm(d: Date | string): string { const x = typeof d === 'string' ? new Date(d) : d; return `${pad(x.getHours())}:${pad(x.getMinutes())}`; }
 export function ruDate(key: string): string { const [y, m, d] = key.split('-'); return `${d}.${m}.${y.slice(2)}`; }
+/** Короткая дата без года: 27.11 — для узкого экрана. */
+export function ruDateShort(key: string): string { const [, m, d] = key.split('-'); return `${d}.${m}`; }
+
 /** День катетера: дата постановки = день 1. */
 export function catheterDay(placedOn: string | undefined, key: string): number | null {
   if (!placedOn) return null;

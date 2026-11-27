@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { createNextDay, createPatientDay, db, getDefaultWindow, updateWithLog, type PatientDay } from '../db/db';
 import { comparePatients, SEVERITIES, severityLabel, severityOf, type Severity } from '../core/severity';
-import { admitOptions, canCreateAdmit, dayKeyFor, needsAdmitChoice, nextDayKey, ruDate, type AdmitChoice } from '../core/day';
+import { admitOptions, canCreateAdmit, dayKeyFor, needsAdmitChoice, nextDayKey, ruDate, ruDateShort, type AdmitChoice } from '../core/day';
 import { overdueSplit, overdueText } from '../core/compute';
 import { SPECIES, STATUSES } from '../core/rows';
 import { activeOutcome, outcomeLabel } from '../core/outcome';
@@ -11,6 +11,7 @@ import { Field, InitialsPicker, Sheet, useInitials, useNow } from './common';
 import { DaysSheet } from './DaysSheet';
 import { countsByDay, sortDaysNewest } from '../core/audit';
 import { BrandMark } from './brand';
+import { rxsOnDay } from '../db/courseApply';
 
 export function PatientList({ onOpen, topRight }: { onOpen: (id: string) => void; topRight: ReactNode }) {
   const now = useNow();
@@ -29,7 +30,7 @@ export function PatientList({ onOpen, topRight }: { onOpen: (id: string) => void
   const rows = (data?.patients ?? []).map(p => {
     const days = sortDaysNewest(data!.days.filter(d => d.patientId === p.id), allCounts);
     const last = days[0];
-    const od = last ? overdueSplit(last, data!.rxs.filter(r => r.patientDayId === last.id), data!.events.filter(e => e.patientDayId === last.id), now, win) : { rx: 0, mon: 0 };
+    const od = last ? overdueSplit(last, rxsOnDay(last, data!.rxs, data!.days), data!.events.filter(e => e.patientDayId === last.id), now, win) : { rx: 0, mon: 0 };
     const hasW = last ? data!.events.some(e => e.patientDayId === last.id && e.kind === 'weight' && e.status !== 'void') : false;
     const outcome = activeOutcome(data!.outcomes.filter(o => o.patientId === p.id));
     return { p, days, last, od, hasW, outcome };
@@ -45,7 +46,7 @@ export function PatientList({ onOpen, topRight }: { onOpen: (id: string) => void
       <div className="top"><BrandMark /><h1>Пациенты ОРИТ</h1>{topRight}</div>
       <div className="main">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '4px 4px 14px' }}>
-          <span className="muted">Сутки {ruDate(today)} · 12:00–11:00</span>
+          <span className="muted dayrange"><span className="full">Сутки {ruDate(today)} · <span className="nowrap">12:00–11:00</span></span><span className="short">Сутки {ruDateShort(today)} · <span className="nowrap">12–11</span></span></span>
           <button className="btn pri" onClick={() => setCreating(true)}>+ Пациент</button>
         </div>
         {data && active.length === 0 && <div className="empty">Пациентов пока нет. Нажмите «+ Пациент».</div>}

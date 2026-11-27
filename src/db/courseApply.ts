@@ -1,0 +1,201 @@
+// Перенос курса на новые сутки, правка «со следующего введения», отмена вперёд.
+// Копии имеют детерминированный id: два устройства, открывшие одни сутки, пишут одну и ту же запись.
+import {
+  courseCopyId, courseCovers, courseSlotsOnDay, freqOf, isMultiDayCourse,
+  originIdOf, slotsToClockHours, startDateOf,
+} from '../core/course';
+import { DEFAULT_FREQS, type Freq } from '../core/freq';
+import { activeOutcome } from '../core/outcome';
+import { db, deviceId, nowIso, uuid, type EditLog, type PatientDay, type Prescription } from './db';
+
+function log(entityId: string, dayId: string, field: string, oldValue: string, newValue: string, author: string): EditLog {
+  return { id: uuid(), entity: 'назначение', entityId, patientDayId: dayId, field, oldValue, newValue, authorInitials: author, at: nowIso(), deviceId: deviceId() };
+}
+
+function slotsFor(src: Prescription, dayDate: string, freqs: readonly Freq[]): number[] {
+  const start = startDateOf(src, dayDate);
+  return courseSlotsOnDay({
+    freq: freqOf(src, freqs),
+    startDate: start,
+    dayDate,
+    firstHour: src.courseFirstHour ?? (src.slots.length ? slotsToClockHours(src.slots)[0] ?? null : null),
+    customHours: src.courseCustomHours,
+    originSlots: dayDate === start ? src.slots : undefined,
+  });
+}
+
+function copyOnDay(src: Prescription, day: PatientDay, freqs: readonly Freq[]): Prescription {
+  const origin = originIdOf(src);
+  const start = startDateOf(src, day.date);
+  return {
+    id: day.date === start ? origin : courseCopyId(origin, day.date),
+    patientDayId: day.id,
+    drug: src.drug, concentration: src.concentration, concUnit: src.concUnit,
+    doseMgKg: src.doseMgKg, doseMg: src.doseMg, tabQty: src.tabQty,
+    route: src.route, frequency: src.frequency, freqKind: src.freqKind,
+    slots: slotsFor(src, day.date, freqs),
+    windowMin: src.windowMin, prescribedBy: src.prescribedBy,
+    createdAt: nowIso(), deviceId: deviceId(), cancelledAt: null, cancelledBy: null,
+    courseLen: src.courseLen, courseUntilCancel: src.courseUntilCancel,
+    courseOriginId: origin, courseStartDate: start, courseDate: day.date,
+    courseFirstHour: src.courseFirstHour ?? (src.slots.length ? slotsToClockHours(src.slots)[0] ?? null : null),
+    courseCustomHours: src.courseCustomHours, weightKgAtStart: src.weightKgAtStart,
+  };
+}
+
+/** Назначения, видимые на этих сутках (снимок курса учитывается и у листа-двойника той же даты того же пациента). */
+export function rxsOnDay(day: PatientDay, rxs: readonly Prescription[], days: readonly PatientDay[] = []): Prescription[] {
+  const byId = new Map(days.map(d => [d.id, d]));
+  const out: Prescription[] = [];
+  const seen = new Set<string>();
+  for (const r of rxs) {
+    if (seen.has(r.id)) continue;
+    if (r.patientDayId === day.id) { seen.add(r.id); out.push(r); continue; }
+    if (r.courseDate !== day.date) continue;
+    const home = byId.get(r.patientDayId);
+    if (home?.patientId === day.patientId) { seen.add(r.id); out.push(r); }
+  }
+  return out;
+}
+
+function dateOf(r: Prescription, dayById: Map<string, PatientDay>, fallback: string): string {
+  return r.courseDate || dayById.get(r.patientDayId)?.date || startDateOf(r, fallback);
+}
+
+async function rxsOfPatient(patientId: string, days: PatientDay[]): Promise<{ days: PatientDay[]; rxs: Prescription[]; dayById: Map<string, PatientDay> }> {
+  const dayById = new Map(days.map(d => [d.id, d]));
+  const ids = new Set(days.map(d => d.id));
+  const rxs = (await db.prescriptions.toArray()).filter(r => ids.has(r.patientDayId));
+  return { days, rxs, dayById };
+}
+
+/** Источник для переноса на targetDate: последний снимок курса строго раньше этих суток, если он не отменён. */
+function sourceForDate(list: Prescription[], targetDate: string, dayById: Map<string, PatientDay>): Prescription | null {
+  if (!list.length) return null;
+  const origin = list.find(r => r.id === originIdOf(r)) ?? list[0];
+  const start = startDateOf(origin, targetDate);
+  const dated = (r: Prescription) => dateOf(r, dayById, start);
+  const prev = list
+    .filter(r => dated(r) < targetDate)
+    .sort((a, b) => dated(b).localeCompare(dated(a)) || b.createdAt.localeCompare(a.createdAt))[0];
+  const src = prev ?? origin;
+  if (!isMultiDayCourse(origin) && !isMultiDayCourse(src)) return null;
+  const coverRx = isMultiDayCourse(origin) ? origin : src;
+  if (!courseCovers(coverRx, targetDate, start)) return null;
+  if ((prev ?? origin).cancelledAt) return null;
+  return src;
+}
+
+/** Создать недостающие снимки курса на этих сутках. Существующие записи с тем же id не переписывает. */
+export async function ensureCoursesOnDay(day: PatientDay, freqs: readonly Freq[] = DEFAULT_FREQS): Promise<Prescription[]> {
+  const created: Prescription[] = [];
+  if (day.closedAt) return created;
+  await db.transaction('rw', db.days, db.prescriptions, db.edits, db.outcomes, async () => {
+    const fresh = await db.days.get(day.id);
+    if (!fresh || fresh.closedAt) return;
+    const outcomes = await db.outcomes.where('patientId').equals(fresh.patientId).toArray();
+    if (activeOutcome(outcomes)) return;
+    const days = await db.days.where('patientId').equals(fresh.patientId).toArray();
+    const { rxs, dayById } = await rxsOfPatient(fresh.patientId, days);
+    const byOrigin = new Map<string, Prescription[]>();
+    for (const r of rxs) {
+      const o = originIdOf(r);
+      if (!byOrigin.has(o)) byOrigin.set(o, []);
+      byOrigin.get(o)!.push(r);
+    }
+    const logs: EditLog[] = [];
+    for (const [, list] of byOrigin) {
+      const src = sourceForDate(list, fresh.date, dayById);
+      if (!src) continue;
+      const start = startDateOf(src, fresh.date);
+      if (fresh.date === start) continue; // исходная запись уже на первых сутках
+      const rec = copyOnDay(src, fresh, freqs);
+      if (await db.prescriptions.get(rec.id)) continue;
+      await db.prescriptions.add(rec);
+      created.push(rec);
+      logs.push(log(rec.id, fresh.id, 'создано', '', `${rec.drug} · перенос курса`, 'перенос курса'));
+    }
+    if (logs.length) await db.edits.bulkAdd(logs);
+  });
+  return created;
+}
+
+export type RxClinicalPatch = Partial<Pick<Prescription,
+  'drug' | 'concentration' | 'concUnit' | 'doseMgKg' | 'doseMg' | 'tabQty' | 'route' |
+  'frequency' | 'freqKind' | 'slots' | 'windowMin' | 'prescribedBy' |
+  'courseLen' | 'courseUntilCancel' | 'courseFirstHour' | 'courseCustomHours' |
+  'cancelledAt' | 'cancelledBy'
+>>;
+
+function str(v: unknown): string { return v == null ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v); }
+
+/**
+ * Правка действует со следующего введения: меняем эту запись и будущие снимки того же курса.
+ * Прошлые сутки не трогаем. Уже существующие отметки не меняются (они отдельные записи).
+ * Если курс укоротили — будущие снимки, которые больше не покрыты, отменяются (записи не удаляем).
+ */
+export async function applyCourseEdit(rx: Prescription, day: PatientDay, patch: RxClinicalPatch, author: string, freqs: readonly Freq[] = DEFAULT_FREQS): Promise<void> {
+  const origin = originIdOf(rx);
+  await db.transaction('rw', db.days, db.prescriptions, db.edits, async () => {
+    const cur = await db.prescriptions.get(rx.id);
+    if (!cur) return;
+    const logs: EditLog[] = [];
+    const apply = async (rec: Prescription, p: RxClinicalPatch, dayId: string) => {
+      const next: RxClinicalPatch = { ...p };
+      const merged = { ...rec, ...next } as Prescription;
+      // На будущих сутках слоты считаем заново, если менялась кратность/час/курс, и врач не задал slots явно для ЭТОЙ записи.
+      if (rec.id !== rx.id && (p.frequency != null || p.freqKind != null || p.courseFirstHour != null || p.courseCustomHours != null || p.slots != null || p.courseLen != null || p.courseUntilCancel != null)) {
+        const date = merged.courseDate || day.date;
+        next.slots = slotsFor({ ...merged, slots: rec.slots }, date, freqs);
+      }
+      const changes: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(next)) {
+        if (v === undefined) continue;
+        const old = (rec as unknown as Record<string, unknown>)[k];
+        if (str(old) === str(v)) continue;
+        changes[k] = v;
+        logs.push(log(rec.id, dayId, k, str(old), str(v), author));
+      }
+      if (Object.keys(changes).length) await db.prescriptions.update(rec.id, changes as never);
+    };
+
+    await apply(cur, patch, day.id);
+
+    const days = await db.days.where('patientId').equals(day.patientId).toArray();
+    const { rxs, dayById } = await rxsOfPatient(day.patientId, days);
+    const family = rxs.filter(r => originIdOf(r) === origin);
+    const after = (r: Prescription) => dateOf(r, dayById, day.date) > day.date;
+    const mergedHead = { ...cur, ...patch } as Prescription;
+    const start = startDateOf(mergedHead, day.date);
+
+    for (const fut of family.filter(after)) {
+      const futDate = dateOf(fut, dayById, day.date);
+      const still = courseCovers(mergedHead, futDate, start);
+      if (patch.cancelledAt) {
+        if (!fut.cancelledAt) await apply(fut, { cancelledAt: patch.cancelledAt, cancelledBy: patch.cancelledBy ?? author }, fut.patientDayId);
+        continue;
+      }
+      if (!still) {
+        if (!fut.cancelledAt) await apply(fut, { cancelledAt: nowIso(), cancelledBy: author }, fut.patientDayId);
+        continue;
+      }
+      if (fut.cancelledAt && !patch.cancelledAt && still && courseCovers(cur, futDate, startDateOf(cur, day.date)) === false) {
+        // был вне курса, стал внутри — не снимаем чужую отмену автоматически
+      }
+      const { cancelledAt: _c, cancelledBy: _b, slots: _s, ...rest } = patch;
+      await apply(fut, rest, fut.patientDayId);
+    }
+    if (logs.length) await db.edits.bulkAdd(logs);
+  });
+}
+
+/** Отмена с этих суток: эта запись и все будущие снимки. Прошлые сутки и их отметки не трогаем. */
+export async function cancelCourseFrom(rx: Prescription, day: PatientDay, author: string, at = nowIso()): Promise<void> {
+  await applyCourseEdit(rx, day, { cancelledAt: at, cancelledBy: author }, author);
+}
+
+/** Дописать снимки курса на уже существующих последующих сутках (создали курс на 5 дней, а листы уже заведены). */
+export async function ensureCoursesForPatient(patientId: string, freqs: readonly Freq[] = DEFAULT_FREQS): Promise<void> {
+  const days = (await db.days.where('patientId').equals(patientId).toArray()).slice().sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt));
+  for (const d of days) await ensureCoursesOnDay(d, freqs);
+}

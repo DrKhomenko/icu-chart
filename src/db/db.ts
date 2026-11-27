@@ -40,6 +40,18 @@ export interface Prescription extends Stamp {
   createdAt: string; deviceId: string; cancelledAt: string | null; cancelledBy: string | null;
   /** Таблетки (концентрация в «мг/таб»): мг на приём и число таблеток как ввели («½», «1½»). */
   doseMg?: string; tabQty?: string;
+  /** Курс: число суток (нет поля или 1 — как раньше, только эти сутки). */
+  courseLen?: number;
+  /** Курс «до отмены»: переносится на новые сутки, пока врач не отменит или карта не закроется исходом. */
+  courseUntilCancel?: boolean;
+  /** Id исходного назначения (у исходного совпадает с id). Копии суток получают детерминированный id c:<origin>:<дата>. */
+  courseOriginId?: string;
+  courseStartDate?: string;
+  courseDate?: string;
+  courseFirstHour?: number | null;
+  courseCustomHours?: number[];
+  /** Вес на момент назначения; на новых сутках дозу не пересчитываем. */
+  weightKgAtStart?: string;
 }
 /** Исход пациента. Не стирается: отмена — пометка voidedAt с причиной и записью в журнале. */
 export interface Outcome extends Stamp {
@@ -159,16 +171,24 @@ export async function createPatientDay(p: { code: string; name: string; species:
 export async function dayOnDate(patientId: string, date: string): Promise<PatientDay | undefined> {
   return (await db.days.where('patientId').equals(patientId).toArray()).find(d => d.date === date);
 }
-/** Следующие сутки: шапка копируется, день стационара +1. Если лист на эту дату уже есть — возвращаем его, второй не создаём. */
+/** Следующие сутки: шапка копируется, день стационара +1. Если лист на эту дату уже есть — возвращаем его, второй не создаём.
+ *  Активные курсы назначений переносятся снимками с детерминированным id (два устройства не создадут дубль).
+ *  При исходе новые сутки не создаются, курсы останавливаются (назначения отменяются временем исхода в recordOutcome). */
 export async function createNextDay(prev: PatientDay, date: string): Promise<PatientDay> {
   if (prev.closedAt || await activeOutcomeFor(prev.patientId)) throw new Error('Карта закрыта исходом — новые сутки не создаются');
   const existing = await dayOnDate(prev.patientId, date);
-  if (existing) return existing;
+  if (existing) {
+    const { ensureCoursesOnDay } = await import('./courseApply');
+    await ensureCoursesOnDay(existing);
+    return existing;
+  }
   const n = Number(prev.hospitalDay);
   // Диета (diet.diet), хронические проблемы и аллергии переносятся автоматически; исход и тяжесть — нет.
   const day: PatientDay = { ...prev, id: uuid(), date, hospitalDay: isFinite(n) && prev.hospitalDay ? String(n + 1) : '', severity: '',
     chronic: prev.chronic ?? '', allergies: prev.allergies ?? '', closedAt: undefined, createdAt: nowIso(), deviceId: deviceId() };
   await db.days.add(day);
+  const { ensureCoursesOnDay } = await import('./courseApply');
+  await ensureCoursesOnDay(day);
   return day;
 }
 
