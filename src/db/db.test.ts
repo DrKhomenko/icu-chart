@@ -1,6 +1,8 @@
 import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
 import { addEvent, createNextDay, createPatientDay, db, updateWithLog } from './db';
+import { eventVisibleOnDay } from '../core/audit';
+import { admitOptions } from '../core/day';
 import { isSeverity, severityLabel, severityOf } from '../core/severity';
 
 describe('хранение', () => {
@@ -42,5 +44,18 @@ describe('хранение', () => {
     expect(severityLabel('yellow')).toBe('Нестабильный');
     const day = await createPatientDay({ code: 'К-3', name: 'Мурка', species: 'кошка' }, '2026-11-25', { severity: 'red' });
     expect(severityOf(await createNextDay(day, '2026-11-26'))).toBe('');
+  });
+});
+
+describe('следующие сутки до 12:00', () => {
+  it('лист создаётся на выбранную дату и принимает отметки, даже если час клетки ещё не наступил', async () => {
+    const now = new Date(2026, 10, 27, 9, 30);
+    const key = admitOptions(now).find(o => o.id === 'next')!.key;
+    const day = await createPatientDay({ code: 'С-1', name: 'Черныш', species: 'собака' }, key, { doctor: 'ВР' });
+    expect(day.date).toBe('2026-11-27');
+    const ev = await addEvent({ patientDayId: day.id, kind: 'mon', rowId: 'temp', slot: 0, time: now.toISOString(), value: '38,4', status: 'done', authorInitials: 'АК' });
+    expect(ev.patientDayId).toBe(day.id);
+    expect(eventVisibleOnDay(ev, day)).toBe(true);
+    expect((await db.events.where('patientDayId').equals(day.id).toArray()).map(e => e.value)).toEqual(['38,4']);
   });
 });

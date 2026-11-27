@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { calcMap, makeBp } from './vitals';
 import { cellState, latestMark } from './state';
 import { applyCarryForward, previousValues } from './carry';
-import { catheterDay, dayKeyFor, dayStart, HOURS, hourLabel, isNightSlot, minutesIntoDay, slotIndexOf, slotStart, slotsEvery } from './day';
+import { admitOptions, canCreateAdmit, catheterDay, dayKeyFor, dayStart, HOURS, hourLabel, isNightSlot, minutesIntoDay, needsAdmitChoice, nextDayKey, ruDateLong, slotIndexOf, slotStart, slotsEvery } from './day';
 import { parseWeight, validateMark, canCalcDose } from './validate';
 import { nextRxInHour, overdueCount } from './compute';
 import { emptyDay, type MarkEvent, type Prescription } from '../db/db';
@@ -128,5 +128,47 @@ describe('проход по часу и просрочки', () => {
     expect(overdueCount(day, rxs, [mark('a', 4)], later, null)).toBe(3); // b, c, температура 12:00
     const cancelled = [{ ...rxs[2], cancelledAt: new Date(2026, 10, 25, 15, 0).toISOString() }, rxs[0], rxs[1]];
     expect(overdueCount(day, cancelled, [mark('a', 4)], later, null)).toBe(2);
+  });
+});
+
+describe('выбор суток при заведении до 12:00', () => {
+  const morning = new Date(2026, 10, 27, 11, 59);
+  const noon = new Date(2026, 10, 27, 12, 0);
+  const early = new Date(2026, 10, 27, 0, 5);
+  it('нужен только до полудня; по умолчанию ничего не выбрано — создать нельзя', () => {
+    expect(needsAdmitChoice(morning)).toBe(true);
+    expect(needsAdmitChoice(early)).toBe(true);
+    expect(needsAdmitChoice(noon)).toBe(false);
+    expect(needsAdmitChoice(new Date(2026, 10, 27, 15, 0))).toBe(false);
+    expect(canCreateAdmit({ now: morning, hasNameOrCode: true, birthError: false, choice: '' })).toBe(false);
+    expect(canCreateAdmit({ now: morning, hasNameOrCode: true, birthError: false, choice: 'current' })).toBe(true);
+    expect(canCreateAdmit({ now: morning, hasNameOrCode: true, birthError: false, choice: 'next' })).toBe(true);
+    expect(canCreateAdmit({ now: morning, hasNameOrCode: false, birthError: false, choice: 'next' })).toBe(false);
+    expect(canCreateAdmit({ now: noon, hasNameOrCode: true, birthError: false, choice: '' })).toBe(true);
+  });
+  it('подписи: текущие — с 12:00 вчера, следующие — с 12:00 сегодня', () => {
+    const [cur, nxt] = admitOptions(morning);
+    expect(cur).toMatchObject({ id: 'current', key: '2026-11-26', title: 'Текущие сутки', detail: 'с 12:00 вчера, 26.11.2026' });
+    expect(nxt).toMatchObject({ id: 'next', key: '2026-11-27', title: 'Следующие сутки', detail: 'с 12:00 сегодня, 27.11.2026' });
+    expect(admitOptions(early)[0].key).toBe('2026-11-26');
+    expect(admitOptions(early)[1].key).toBe('2026-11-27');
+    expect(ruDateLong('2026-11-26')).toBe('26.11.2026');
+    // в полдень выбор больше не показывается, ключ текущих суток — уже сегодняшняя дата
+    expect(dayKeyFor(noon)).toBe('2026-11-27');
+    expect(nextDayKey(dayKeyFor(noon))).toBe('2026-11-28');
+  });
+  it('лист следующих суток, открытый до 12:00: сейчас вне сетки, запланированные клетки не просрочены, отметки принимаются', () => {
+    const now = new Date(2026, 10, 27, 9, 30);
+    const key = admitOptions(now)[1].key;
+    expect(key).toBe('2026-11-27');
+    expect(slotIndexOf(key, now)).toBeNull();
+    expect(minutesIntoDay(key, now)).toBeNull();
+    expect(dayStart(key).getTime()).toBe(new Date(2026, 10, 27, 12, 0).getTime());
+    // все 24 клетки ещё в будущем — «запланировано», не «пора» и не «просрочено»
+    for (let i = 0; i < 24; i++) {
+      expect(cellState({ planned: true, slotStart: slotStart(key, i), now, marks: [] })).toBe('planned');
+    }
+    // текущие сутки в это время уже идут, клетка 9:30 — это час 21:00? нет: текущий ключ 26.11, 09:30 = слот 21
+    expect(slotIndexOf('2026-11-26', now)).toBe(21);
   });
 });

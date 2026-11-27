@@ -57,3 +57,25 @@ export function slotsEvery(everyH: number | null | undefined, fromHour: number |
   for (let i = first; i < SLOTS; i += everyH) out.push(i);
   return out;
 }
+
+/** Полная дата для подписей выбора суток: 26.11.2026. */
+export function ruDateLong(key: string): string { const [y, m, d] = key.split('-'); return `${d}.${m}.${y}`; }
+
+export type AdmitChoice = 'current' | 'next';
+/** До 12:00 при заведении пациента нужно явно выбрать сутки — иначе модуль молча отнесёт лист к вчерашним. */
+export function needsAdmitChoice(now: Date): boolean { return now.getHours() < DAY_START_HOUR; }
+export interface AdmitOption { id: AdmitChoice; key: string; title: string; detail: string }
+/** Два варианта до полудня: текущие сутки (с 12:00 вчера) и следующие (с 12:00 сегодня). */
+export function admitOptions(now: Date): [AdmitOption, AdmitOption] {
+  const current = dayKeyFor(now);
+  const next = nextDayKey(current);
+  return [
+    { id: 'current', key: current, title: 'Текущие сутки', detail: `с 12:00 вчера, ${ruDateLong(current)}` },
+    { id: 'next', key: next, title: 'Следующие сутки', detail: `с 12:00 сегодня, ${ruDateLong(next)}` },
+  ];
+}
+/** Можно ли создать лист: до 12:00 без выбранного варианта — нет. */
+export function canCreateAdmit(p: { now: Date; hasNameOrCode: boolean; birthError: boolean; choice: AdmitChoice | '' }): boolean {
+  if (!p.hasNameOrCode || p.birthError) return false;
+  return !needsAdmitChoice(p.now) || !!p.choice;
+}

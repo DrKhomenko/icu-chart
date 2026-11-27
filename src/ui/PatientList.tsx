@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { createNextDay, createPatientDay, db, getDefaultWindow, updateWithLog, type PatientDay } from '../db/db';
 import { comparePatients, SEVERITIES, severityLabel, severityOf, type Severity } from '../core/severity';
-import { dayKeyFor, nextDayKey, ruDate } from '../core/day';
+import { admitOptions, canCreateAdmit, dayKeyFor, needsAdmitChoice, nextDayKey, ruDate, type AdmitChoice } from '../core/day';
 import { overdueSplit, overdueText } from '../core/compute';
 import { SPECIES, STATUSES } from '../core/rows';
 import { activeOutcome, outcomeLabel } from '../core/outcome';
@@ -86,7 +86,7 @@ export function PatientList({ onOpen, topRight }: { onOpen: (id: string) => void
         </>}
       </div>
       {sevDay && data && <SeveritySheet day={data.days.find(d => d.id === sevDay)!} name={data.patients.find(p => p.id === data.days.find(d => d.id === sevDay)?.patientId)?.name ?? ''} onClose={() => setSevDay(null)} />}
-      {creating && <NewPatient onClose={() => setCreating(false)} onCreated={id => { setCreating(false); onOpen(id); }} today={today} />}
+      {creating && <NewPatient onClose={() => setCreating(false)} onCreated={id => { setCreating(false); onOpen(id); }} now={now} />}
       {daysOf && data && (() => {
         const p = data.patients.find(x => x.id === daysOf);
         const days = data.days.filter(d => d.patientId === daysOf);
@@ -97,11 +97,15 @@ export function PatientList({ onOpen, topRight }: { onOpen: (id: string) => void
   );
 }
 
-function NewPatient({ onClose, onCreated, today }: { onClose: () => void; onCreated: (id: string) => void; today: string }) {
-  const [f, setF] = useState({ birthDate: '', ageYears: '', ageMonths: '', code: '', name: '', species: 'собака', date: today, hospitalDay: '1', doctor: '', status: '', problems: '' });
+function NewPatient({ onClose, onCreated, now }: { onClose: () => void; onCreated: (id: string) => void; now: Date }) {
+  const ask = needsAdmitChoice(now);
+  const opts = admitOptions(now);
+  const [choice, setChoice] = useState<AdmitChoice | ''>('');
+  const [f, setF] = useState({ birthDate: '', ageYears: '', ageMonths: '', code: '', name: '', species: 'собака', date: dayKeyFor(now), hospitalDay: '1', doctor: '', status: '', problems: '' });
   const s = (k: keyof typeof f) => (v: string) => setF({ ...f, [k]: v });
+  const pick = (id: AdmitChoice) => { setChoice(id); setF(cur => ({ ...cur, date: opts.find(o => o.id === id)!.key })); };
   const be = validateBirth(f.birthDate, f.date);
-  const ok = (f.name.trim() || f.code.trim()) && !be;
+  const ok = canCreateAdmit({ now, hasNameOrCode: !!(f.name.trim() || f.code.trim()), birthError: !!be, choice });
   return (
     <Sheet title="Новый пациент" onClose={onClose}>
       <div className="fields">
@@ -109,7 +113,17 @@ function NewPatient({ onClose, onCreated, today }: { onClose: () => void; onCrea
         <Field label="Код пациента" value={f.code} onChange={s('code')} />
         <div className="w"><div className="muted small" style={{ margin: '4px 2px 6px' }}>Вид</div>
           <div className="seg">{SPECIES.map(x => <button key={x} className={f.species === x ? 'on' : ''} onClick={() => s('species')(x)}>{x}</button>)}</div></div>
-        <Field label="Сутки с 12:00" type="date" value={f.date} onChange={s('date')} />
+        {ask ? <div className="w">
+          <div className="muted small" style={{ margin: '4px 2px 6px' }}>На какие сутки открыть лист</div>
+          <div className="daychoice" role="radiogroup" aria-label="На какие сутки открыть лист">
+            {opts.map(o => (
+              <button key={o.id} type="button" role="radio" aria-checked={choice === o.id} className={choice === o.id ? 'on' : ''} onClick={() => pick(o.id)}>
+                <b>{o.title}</b><span>{o.detail}</span>
+              </button>
+            ))}
+          </div>
+          <div className="muted small" style={{ marginTop: 8 }}>{choice ? `Лист откроется ${opts.find(o => o.id === choice)!.detail}.` : 'Сейчас до 12:00. Пока не выбран вариант, лист не создаётся.'}</div>
+        </div> : <Field label="Сутки с 12:00" type="date" value={f.date} onChange={s('date')} />}
         <Field label="День стационара" value={f.hospitalDay} inputMode="numeric" onChange={s('hospitalDay')} />
         <Field label="Ответственный врач" value={f.doctor} onChange={s('doctor')} wide />
         <div className="w"><div className="muted small" style={{ margin: '4px 2px 6px' }}>Статус</div>
@@ -121,7 +135,7 @@ function NewPatient({ onClose, onCreated, today }: { onClose: () => void; onCrea
       </div>
       {be && <div className="err">{be}</div>}
       <div className="muted small" style={{ marginTop: 10 }}>Данные владельца не вносятся.</div>
-      <div className="actions"><button className="btn pri" disabled={!ok} onClick={async () => {
+      <div className="actions sticky-actions"><button className="btn pri" disabled={!ok} onClick={async () => {
         const d = await createPatientDay({ code: f.code.trim(), name: f.name.trim(), species: f.species, birthDate: f.birthDate || undefined, ageYears: f.birthDate ? undefined : f.ageYears || undefined, ageMonths: f.birthDate ? undefined : f.ageMonths || undefined, ageAsOf: !f.birthDate && (f.ageYears || f.ageMonths) ? f.date : undefined }, f.date, { hospitalDay: f.hospitalDay, doctor: f.doctor, status: f.status, problems: f.problems });
         onCreated(d.id);
       }}>Создать лист</button></div>
