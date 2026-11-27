@@ -1,0 +1,1083 @@
+{
+  "format": "icu-scales",
+  "formatVersion": 1,
+  "generatedOn": "2026-11-27",
+  "generatedNote_ru": "Подготовлено для встраивания в модуль ОРИТ. Это справочное содержимое шкал по первоисточникам; клинические решения принимает врач. Не утверждено клиникой: перед включением в модуль нужно утверждение Александра и решение по лицензиям (см. license_note у каждой шкалы).",
+  "schema_notes_ru": [
+    "scoring_mode: single_row_select — выбирается один балл (строка) из таблицы, колонки-«items» лишь описывают строку (CSU); single_select — один item, выбирается один вариант (BCS, стул); sum_of_items — баллы items суммируются (FGS, MGCS).",
+    "Многострочные тексты в text_en/text_ru разделены символом перевода строки (\\n); каждая строка — отдельный дескриптор из источника.",
+    "options[].score = null означает «оценить невозможно» (FGS); такой пункт исключается из суммы и знаменателя.",
+    "thresholds[].min/max — границы итогового балла (включительно).",
+    "Поля, которых нет в запрошенной схеме (scoring_mode, special_states, definition_*, anchor_en, footnotes, caveats_ru, verbatim_status, images_note, assessment_frequency), необязательны и могут игнорироваться модулем."
+  ],
+  "scales": [
+    {
+      "id": "csu_canine_acute_pain",
+      "name": "Colorado State University Canine Acute Pain Scale",
+      "name_ru": "Шкала острой боли у собак Университета штата Колорадо (CSU)",
+      "species": [
+        "dog"
+      ],
+      "kind": "pain",
+      "scoring_mode": "single_row_select",
+      "selection_rule_ru": "Бланк CSU: выбирается ОДНА строка 0–4, лучше всего описывающая животное; три колонки — описание одной и той же строки, а не отдельные слагаемые. Правила разрешения расхождений между колонками в бланке нет (в источнике не найдено).",
+      "items": [
+        {
+          "id": "behavior",
+          "label_en": "Psychological & Behavioral",
+          "label_ru": "Психологическое состояние и поведение",
+          "options": [
+            {
+              "score": 0,
+              "text_en": "Comfortable when resting\nHappy, content\nNot bothering wound or surgery site\nInterested in or curious about surroundings",
+              "text_ru": "Комфортно в покое\nВесёлая, довольная\nНе беспокоит рану или операционную область\nИнтересуется окружающим или проявляет любопытство"
+            },
+            {
+              "score": 1,
+              "text_en": "Content to slightly unsettled or restless\nDistracted easily by surroundings",
+              "text_ru": "Спокойна или слегка неспокойна/беспокойна\nЛегко отвлекается на окружающее"
+            },
+            {
+              "score": 2,
+              "text_en": "Looks uncomfortable when resting\nMay whimper or cry and may lick or rub wound or surgery site when unattended\nDroopy ears, worried facial expression (arched eye brows, darting eyes)\nReluctant to respond when beckoned\nNot eager to interact with people or surroundings but will look around to see what is going on",
+              "text_ru": "Выглядит некомфортно в покое\nМожет скулить или плакать, может лизать или тереть рану/операционную область, если оставлена без присмотра\nОпущенные уши, встревоженное выражение морды (приподнятые брови, бегающие глаза)\nНеохотно реагирует, когда её зовут\nНе стремится взаимодействовать с людьми и окружающим, но осматривается, чтобы понять, что происходит"
+            },
+            {
+              "score": 3,
+              "text_en": "Unsettled, crying, groaning, biting or chewing wound when unattended\nGuards or protects wound or surgery site by altering weight distribution (i.e., limping, shifting body position)\nMay be unwilling to move all or part of body",
+              "text_ru": "Беспокойна, плачет, стонет, кусает или грызёт рану, если оставлена без присмотра\nОберегает рану или операционную область, меняя распределение веса (напр., хромота, смена положения тела)\nМожет не хотеть двигать всем телом или его частью"
+            },
+            {
+              "score": 4,
+              "text_en": "Constantly groaning or screaming when unattended\nMay bite or chew at wound, but unlikely to move\nPotentially unresponsive to surroundings\nDifficult to distract from pain",
+              "text_ru": "Постоянно стонет или кричит, если оставлена без присмотра\nМожет кусать или грызть рану, но вряд ли будет двигаться\nВозможно, не реагирует на окружающее\nТрудно отвлечь от боли"
+            }
+          ]
+        },
+        {
+          "id": "palpation",
+          "label_en": "Response to Palpation",
+          "label_ru": "Реакция на пальпацию",
+          "options": [
+            {
+              "score": 0,
+              "text_en": "Nontender to palpation of wound or surgery site, or to palpation elsewhere",
+              "text_ru": "Пальпация раны/операционной области и других областей не болезненна"
+            },
+            {
+              "score": 1,
+              "text_en": "Reacts to palpation of wound, surgery site, or other body part by looking around, flinching, or whimpering",
+              "text_ru": "Реагирует на пальпацию раны, операционной области или другой части тела: оглядывается, вздрагивает или скулит"
+            },
+            {
+              "score": 2,
+              "text_en": "Flinches, whimpers cries, or guards/pulls away",
+              "text_ru": "Вздрагивает, скулит, плачет или оберегает/отдёргивается"
+            },
+            {
+              "score": 3,
+              "text_en": "May be subtle (shifting eyes or increased respiratory rate) if dog is too painful to move or is stoic\nMay be dramatic, such as a sharp cry, growl, bite or bite threat, and/or pulling away",
+              "text_ru": "Может быть едва заметной (движение глаз или учащённое дыхание), если собака слишком страдает, чтобы двигаться, или стойко терпит\nМожет быть выраженной: резкий крик, рычание, укус или угроза укуса и/или отстранение"
+            },
+            {
+              "score": 4,
+              "text_en": "Cries at non-painful palpation (may be experiencing allodynia, wind-up, or fearful that pain could be made worse)\nMay react aggressively to palpation",
+              "text_ru": "Кричит при неболезненной пальпации (возможны аллодиния, феномен «взвинчивания» (wind-up) или страх, что боль усилится)\nМожет реагировать на пальпацию агрессивно"
+            }
+          ]
+        },
+        {
+          "id": "body_tension",
+          "label_en": "Body Tension",
+          "label_ru": "Мышечное напряжение тела",
+          "options": [
+            {
+              "score": 0,
+              "text_en": "Minimal",
+              "text_ru": "Минимальное"
+            },
+            {
+              "score": 1,
+              "text_en": "Mild",
+              "text_ru": "Лёгкое"
+            },
+            {
+              "score": 2,
+              "text_en": "Mild to Moderate\nReassess analgesic plan",
+              "text_ru": "От лёгкого до умеренного\nПересмотреть план анальгезии"
+            },
+            {
+              "score": 3,
+              "text_en": "Moderate\nReassess analgesic plan",
+              "text_ru": "Умеренное\nПересмотреть план анальгезии"
+            },
+            {
+              "score": 4,
+              "text_en": "Moderate to Severe\nMay be rigid to avoid painful movement\nReassess analgesic plan",
+              "text_ru": "От умеренного до сильного\nМожет быть ригидность, чтобы избежать болезненного движения\nПересмотреть план анальгезии"
+            }
+          ]
+        }
+      ],
+      "special_states": [
+        {
+          "id": "sleeping",
+          "text_en": "Animal is sleeping, but can be aroused - Not evaluated for pain. Rescore when awake",
+          "text_ru": "Животное спит, но его можно разбудить — боль не оценивается. Оценить повторно, когда проснётся."
+        },
+        {
+          "id": "unrousable",
+          "text_en": "Animal can't be aroused, check vital signs, assess therapy",
+          "text_ru": "Животное не удаётся разбудить: проверить витальные показатели, оценить терапию."
+        }
+      ],
+      "totalMin": 0,
+      "totalMax": 4,
+      "thresholds": [
+        {
+          "min": 0,
+          "max": 0,
+          "meaning_en": "Minimal (body tension)",
+          "meaning_ru": "Боль минимальна / отсутствует. Действий в бланке не указано."
+        },
+        {
+          "min": 1,
+          "max": 1,
+          "meaning_en": "Mild",
+          "meaning_ru": "Лёгкая. Пересмотр плана анальгезии в бланке не указан."
+        },
+        {
+          "min": 2,
+          "max": 2,
+          "meaning_en": "Mild to Moderate. Reassess analgesic plan",
+          "meaning_ru": "От лёгкой до умеренной. Бланк: пересмотреть план анальгезии (Reassess analgesic plan)."
+        },
+        {
+          "min": 3,
+          "max": 3,
+          "meaning_en": "Moderate. Reassess analgesic plan",
+          "meaning_ru": "Умеренная. Бланк: пересмотреть план анальгезии."
+        },
+        {
+          "min": 4,
+          "max": 4,
+          "meaning_en": "Moderate to Severe. May be rigid to avoid painful movement. Reassess analgesic plan",
+          "meaning_ru": "От умеренной до сильной; может быть ригидность, чтобы избежать болезненного движения. Бланк: пересмотреть план анальгезии."
+        }
+      ],
+      "assessment_frequency": {
+        "found": false,
+        "text_en": null,
+        "text_ru": "В бланке CSU частота оценки не указана (только «Rescore when awake» для спящих животных). Не найдено.",
+        "source": null
+      },
+      "source": {
+        "authors": "Hellyer PW, Uhrig SR, Robinson NG",
+        "year": 2006,
+        "copyright_line": "© 2006/PW Hellyer, SR Uhrig, NG Robinson; Colorado State University Veterinary Medical Center",
+        "urls": [
+          "https://www.vasg.org/pdfs/CSU_Acute_Pain_Scale_Canine.pdf"
+        ],
+        "retrieved_on": "2026-11-27",
+        "pmid": null,
+        "doi": null,
+        "note": "Не журнальная статья, а печатный бланк CSU (PDF). PMID/DOI нет. Текст ниже взят из PDF-копии бланка на сайте VASG (vasg.org); сайт CSU с box отдаёт 403, оригинал на csu-cvmbs.colostate.edu не открыт.",
+        "citation": "Colorado State University Veterinary Medical Center. Colorado State University Canine Acute Pain Scale. Hellyer PW, Uhrig SR, Robinson NG. © 2006."
+      },
+      "license_note": "Бланк защищён авторским правом (© 2006 Hellyer, Uhrig, Robinson; на бланке указан грант Pfizer Animal Health). Открытой лицензии (CC и т.п.) не найдено. Сторонние копии бланка несут пометку «Reproduced with permission from Colorado State University», то есть воспроизведение делается по разрешению. Страницу условий CSU открыть не удалось (403). РИСК: ВЫСОКИЙ для дословного встраивания текста с переводом в собственный модуль без разрешения. Колонка «Example» (иллюстрации) и схема тела RIGHT/LEFT не воспроизводятся: только текстовое описание. Рекомендация: запросить письменное разрешение у CSU / Dr. Peter Hellyer (контакты в каталоге CVMBS CSU) на русскоязычное воспроизведение; до ответа держать в модуле только номер балла + ссылку на оригинал, либо включать шкалу как «справочный текст» с атрибуцией.",
+      "images_note": "В бланке есть колонка «Example» (иллюстрации к баллам) и схема тела RIGHT/LEFT с отметками «Tender to palpation / Warm / Tense». Не копировать; в модуль — только текст.",
+      "verbatim_status": "Текст всех 15 ячеек (5 баллов × 3 колонки) получен дословно из PDF бланка. Колонка «Example» — изображения, текста нет. Опечатка источника сохранена: «Flinches, whimpers cries, or guards/pulls away»."
+    },
+    {
+      "id": "csu_feline_acute_pain",
+      "name": "Colorado State University Feline Acute Pain Scale",
+      "name_ru": "Шкала острой боли у кошек Университета штата Колорадо (CSU)",
+      "species": [
+        "cat"
+      ],
+      "kind": "pain",
+      "scoring_mode": "single_row_select",
+      "selection_rule_ru": "Бланк CSU: выбирается ОДНА строка 0–4, лучше всего описывающая животное; три колонки — описание одной и той же строки, а не отдельные слагаемые. Правила разрешения расхождений между колонками в бланке нет (в источнике не найдено).",
+      "items": [
+        {
+          "id": "behavior",
+          "label_en": "Psychological & Behavioral",
+          "label_ru": "Психологическое состояние и поведение",
+          "options": [
+            {
+              "score": 0,
+              "text_en": "Content and quiet when unattended\nComfortable when resting\nInterested in or curious about surroundings",
+              "text_ru": "Спокойна и тиха, если оставлена без присмотра\nКомфортно в покое\nИнтересуется окружающим или проявляет любопытство"
+            },
+            {
+              "score": 1,
+              "text_en": "Signs are often subtle and not easily detected in the hospital setting; more likely to be detected by the owner(s) at home\nEarliest signs at home may be withdrawal from surroundings or change in normal routine\nIn the hospital, may be content or slightly unsettled\nLess interested in surroundings but will look around to see what is going on",
+              "text_ru": "Признаки часто тонкие и трудно заметны в стационаре; их скорее заметят владельцы дома\nСамые ранние признаки дома — отстранение от окружающего или изменение обычного распорядка\nВ стационаре может быть спокойна или слегка неспокойна\nМеньше интересуется окружающим, но осматривается, чтобы понять, что происходит"
+            },
+            {
+              "score": 2,
+              "text_en": "Decreased responsiveness, seeks solitude\nQuiet, loss of brightness in eyes\nLays curled up or sits tucked up (all four feet under body, shoulders hunched, head held slightly lower than shoulders, tail curled tightly around body) with eyes partially or mostly closed\nHair coat appears rough or fluffed up\nMay intensively groom an area that is painful or irritating\nDecreased appetite, not interested in food",
+              "text_ru": "Сниженная отзывчивость, ищет уединения\nТихая, потеря блеска в глазах\nЛежит свернувшись или сидит «в комок» (все четыре лапы под телом, сутулые плечи, голова чуть ниже уровня плеч, хвост плотно обёрнут вокруг тела), глаза полуприкрыты или в основном закрыты\nШерсть выглядит неопрятной или взъерошенной\nМожет интенсивно вылизывать болезненную или раздражённую область\nСниженный аппетит, не интересуется едой"
+            },
+            {
+              "score": 3,
+              "text_en": "Constantly yowling, growling, or hissing when unattended\nMay bite or chew at wound, but unlikely to move if left alone",
+              "text_ru": "Постоянно завывает (yowling), рычит или шипит, если оставлена без присмотра\nМожет кусать или грызть рану, но если оставить в покое, вряд ли будет двигаться"
+            },
+            {
+              "score": 4,
+              "text_en": "Prostrate\nPotentially unresponsive to or unaware of surroundings, difficult to distract from pain\nReceptive to care (even mean or wild cats will be more tolerant of contact)",
+              "text_ru": "Распростёрта (prostrate)\nВозможно, не реагирует на окружающее или не осознаёт его, трудно отвлечь от боли\nВосприимчива к уходу (даже злые или дикие кошки будут терпимее к контакту)"
+            }
+          ]
+        },
+        {
+          "id": "palpation",
+          "label_en": "Response to Palpation",
+          "label_ru": "Реакция на пальпацию",
+          "options": [
+            {
+              "score": 0,
+              "text_en": "Not bothered by palpation of wound or surgery site, or to palpation elsewhere",
+              "text_ru": "Пальпация раны/операционной области и других областей не беспокоит"
+            },
+            {
+              "score": 1,
+              "text_en": "May or may not react to palpation of wound or surgery site",
+              "text_ru": "Может реагировать или не реагировать на пальпацию раны/операционной области"
+            },
+            {
+              "score": 2,
+              "text_en": "Responds aggressively or tries to escape if painful area is palpated or approached\nTolerates attention, may even perk up when petted as long as painful area is avoided",
+              "text_ru": "Реагирует агрессивно или пытается убежать, если болезненную область пальпируют или к ней приближаются\nТерпит внимание, может даже оживиться при поглаживании, пока болезненная область не затрагивается"
+            },
+            {
+              "score": 3,
+              "text_en": "Growls or hisses at non-painful palpation (may be experiencing allodynia, wind-up, or fearful that pain could be made worse)\nReacts aggressively to palpation, adamantly pulls away to avoid any contact",
+              "text_ru": "Рычит или шипит при неболезненной пальпации (возможны аллодиния, феномен «взвинчивания» (wind-up) или страх, что боль усилится)\nРеагирует на пальпацию агрессивно, настойчиво отстраняется, избегая любого контакта"
+            },
+            {
+              "score": 4,
+              "text_en": "May not respond to palpation\nMay be rigid to avoid painful movement",
+              "text_ru": "Может не реагировать на пальпацию\nМожет быть ригидна, чтобы избежать болезненного движения"
+            }
+          ]
+        },
+        {
+          "id": "body_tension",
+          "label_en": "Body Tension",
+          "label_ru": "Мышечное напряжение тела",
+          "options": [
+            {
+              "score": 0,
+              "text_en": "Minimal",
+              "text_ru": "Минимальное"
+            },
+            {
+              "score": 1,
+              "text_en": "Mild",
+              "text_ru": "Лёгкое"
+            },
+            {
+              "score": 2,
+              "text_en": "Mild to Moderate\nReassess analgesic plan",
+              "text_ru": "От лёгкого до умеренного\nПересмотреть план анальгезии"
+            },
+            {
+              "score": 3,
+              "text_en": "Moderate\nReassess analgesic plan",
+              "text_ru": "Умеренное\nПересмотреть план анальгезии"
+            },
+            {
+              "score": 4,
+              "text_en": "Moderate to Severe\nMay be rigid to avoid painful movement\nReassess analgesic plan",
+              "text_ru": "От умеренного до сильного\nМожет быть ригидность, чтобы избежать болезненного движения\nПересмотреть план анальгезии"
+            }
+          ]
+        }
+      ],
+      "special_states": [
+        {
+          "id": "sleeping",
+          "text_en": "Animal is sleeping, but can be aroused - Not evaluated for pain. Rescore when awake",
+          "text_ru": "Животное спит, но его можно разбудить — боль не оценивается. Оценить повторно, когда проснётся."
+        },
+        {
+          "id": "unrousable",
+          "text_en": "Animal can't be aroused, check vital signs, assess therapy",
+          "text_ru": "Животное не удаётся разбудить: проверить витальные показатели, оценить терапию."
+        }
+      ],
+      "totalMin": 0,
+      "totalMax": 4,
+      "thresholds": [
+        {
+          "min": 0,
+          "max": 0,
+          "meaning_en": "Minimal (body tension)",
+          "meaning_ru": "Боль минимальна / отсутствует. Действий в бланке не указано."
+        },
+        {
+          "min": 1,
+          "max": 1,
+          "meaning_en": "Mild",
+          "meaning_ru": "Лёгкая. Пересмотр плана анальгезии в бланке не указан."
+        },
+        {
+          "min": 2,
+          "max": 2,
+          "meaning_en": "Mild to Moderate. Reassess analgesic plan",
+          "meaning_ru": "От лёгкой до умеренной. Бланк: пересмотреть план анальгезии (Reassess analgesic plan)."
+        },
+        {
+          "min": 3,
+          "max": 3,
+          "meaning_en": "Moderate. Reassess analgesic plan",
+          "meaning_ru": "Умеренная. Бланк: пересмотреть план анальгезии."
+        },
+        {
+          "min": 4,
+          "max": 4,
+          "meaning_en": "Moderate to Severe. May be rigid to avoid painful movement. Reassess analgesic plan",
+          "meaning_ru": "От умеренной до сильной; может быть ригидность, чтобы избежать болезненного движения. Бланк: пересмотреть план анальгезии."
+        }
+      ],
+      "assessment_frequency": {
+        "found": false,
+        "text_en": null,
+        "text_ru": "В бланке CSU частота оценки не указана (только «Rescore when awake» для спящих животных). Не найдено.",
+        "source": null
+      },
+      "source": {
+        "authors": "Hellyer PW, Uhrig SR, Robinson NG",
+        "year": 2006,
+        "copyright_line": "© 2006/PW Hellyer, SR Uhrig, NG Robinson; Colorado State University Veterinary Medical Center",
+        "urls": [
+          "https://www.vasg.org/pdfs/CSU_Acute_Pain_Scale_Cat.pdf"
+        ],
+        "retrieved_on": "2026-11-27",
+        "pmid": null,
+        "doi": null,
+        "note": "Не журнальная статья, а печатный бланк CSU (PDF). PMID/DOI нет. Текст ниже взят из PDF-копии бланка на сайте VASG (vasg.org); сайт CSU с box отдаёт 403, оригинал на csu-cvmbs.colostate.edu не открыт.",
+        "citation": "Colorado State University Veterinary Medical Center. Colorado State University Feline Acute Pain Scale. Hellyer PW, Uhrig SR, Robinson NG. © 2006."
+      },
+      "license_note": "Бланк защищён авторским правом (© 2006 Hellyer, Uhrig, Robinson; на бланке указан грант Pfizer Animal Health). Открытой лицензии (CC и т.п.) не найдено. Сторонние копии бланка несут пометку «Reproduced with permission from Colorado State University», то есть воспроизведение делается по разрешению. Страницу условий CSU открыть не удалось (403). РИСК: ВЫСОКИЙ для дословного встраивания текста с переводом в собственный модуль без разрешения. Колонка «Example» (иллюстрации) и схема тела RIGHT/LEFT не воспроизводятся: только текстовое описание. Рекомендация: запросить письменное разрешение у CSU / Dr. Peter Hellyer (контакты в каталоге CVMBS CSU) на русскоязычное воспроизведение; до ответа держать в модуле только номер балла + ссылку на оригинал, либо включать шкалу как «справочный текст» с атрибуцией.",
+      "images_note": "В бланке есть колонка «Example» (иллюстрации к баллам) и схема тела RIGHT/LEFT с отметками «Tender to palpation / Warm / Tense». Не копировать; в модуль — только текст.",
+      "verbatim_status": "Текст всех 15 ячеек (5 баллов × 3 колонки) получен дословно из PDF бланка. Колонка «Example» — изображения, текста нет. Существует другая редакция кошачьего бланка (у todaysveterinarynurse.com: «aggressive or feral cats» вместо «mean or wild cats»); использована редакция vasg.org, где «mean or wild»."
+    },
+    {
+      "id": "feline_grimace_scale",
+      "name": "Feline Grimace Scale (FGS)",
+      "name_ru": "Шкала гримас кошек (Feline Grimace Scale)",
+      "species": [
+        "cat"
+      ],
+      "kind": "pain",
+      "scoring_mode": "sum_of_items",
+      "scoring_rule_ru": "Каждая из 5 единиц действия (action units, AU) оценивается 0–2. Итог = сумма баллов видимых AU, делённая на максимально возможную сумму (2 × число оцениваемых AU); получается 0–1. При всех 5 оцениваемых AU это сумма/10 (например 4/10 = 0,4). AU «not possible to score» исключается и из суммы, и из знаменателя.",
+      "items": [
+        {
+          "id": "ear_position",
+          "label_en": "Ear position",
+          "label_ru": "Положение ушей",
+          "definition_en": "refers to the tips of ears pulled apart and rotated outwards",
+          "definition_ru": "кончики ушей разведены в стороны и повёрнуты наружу",
+          "options": [
+            {
+              "score": 0,
+              "text_en": "Ears facing forward",
+              "text_ru": "Уши направлены вперёд",
+              "anchor_en": "0 = action unit is absent"
+            },
+            {
+              "score": 1,
+              "text_en": "Ears slightly pulled apart",
+              "text_ru": "Уши слегка разведены",
+              "anchor_en": "1 = moderate appearance of the action unit, or uncertainty over its presence or absence"
+            },
+            {
+              "score": 2,
+              "text_en": "Ears rotated outwards",
+              "text_ru": "Уши повёрнуты наружу",
+              "anchor_en": "2 = obvious appearance of the action unit"
+            },
+            {
+              "score": null,
+              "id": "not_scorable",
+              "text_en": "Not possible to score (action unit not clearly visible)",
+              "text_ru": "Оценить невозможно (единица действия не видна чётко); исключается из знаменателя"
+            }
+          ]
+        },
+        {
+          "id": "orbital_tightening",
+          "label_en": "Orbital tightening",
+          "label_ru": "Сужение глазной области (прищур)",
+          "definition_en": "narrowing of the orbital area, with a height between eyelids smaller than 50% of eyes width, or tightly closed eyelid (squinted eyes)",
+          "definition_ru": "сужение орбитальной области: высота между веками меньше 50 % ширины глаза, либо плотно закрытое веко (прищуренные глаза)",
+          "options": [
+            {
+              "score": 0,
+              "text_en": "Eyes opened",
+              "text_ru": "Глаза открыты",
+              "anchor_en": "0 = action unit is absent"
+            },
+            {
+              "score": 1,
+              "text_en": "Partially closed eyes",
+              "text_ru": "Глаза частично закрыты",
+              "anchor_en": "1 = moderate appearance of the action unit, or uncertainty over its presence or absence"
+            },
+            {
+              "score": 2,
+              "text_en": "Squinted eyes",
+              "text_ru": "Глаза прищурены",
+              "anchor_en": "2 = obvious appearance of the action unit"
+            },
+            {
+              "score": null,
+              "id": "not_scorable",
+              "text_en": "Not possible to score (action unit not clearly visible)",
+              "text_ru": "Оценить невозможно (единица действия не видна чётко); исключается из знаменателя"
+            }
+          ]
+        },
+        {
+          "id": "muzzle_tension",
+          "label_en": "Muzzle tension",
+          "label_ru": "Напряжение морды (мордочки)",
+          "definition_en": "flattening and stretching of the muzzle from round to an elliptical shape (muzzle may be bulged)",
+          "definition_ru": "уплощение и растяжение морды из округлой формы в эллиптическую (морда может выпирать)",
+          "options": [
+            {
+              "score": 0,
+              "text_en": "Relaxed (round shape)",
+              "text_ru": "Расслаблена (округлая форма)",
+              "anchor_en": "0 = action unit is absent"
+            },
+            {
+              "score": 1,
+              "text_en": "Mild tension",
+              "text_ru": "Лёгкое напряжение",
+              "anchor_en": "1 = moderate appearance of the action unit, or uncertainty over its presence or absence"
+            },
+            {
+              "score": 2,
+              "text_en": "Tense (elliptical shape)",
+              "text_ru": "Напряжена (эллиптическая форма)",
+              "anchor_en": "2 = obvious appearance of the action unit"
+            },
+            {
+              "score": null,
+              "id": "not_scorable",
+              "text_en": "Not possible to score (action unit not clearly visible)",
+              "text_ru": "Оценить невозможно (единица действия не видна чётко); исключается из знаменателя"
+            }
+          ]
+        },
+        {
+          "id": "whiskers_change",
+          "label_en": "Whiskers change",
+          "label_ru": "Изменение положения вибрисс (усов)",
+          "definition_en": "movement of whiskers forward (rostrally and away from the face), as if standing on end (spiked)",
+          "definition_ru": "смещение вибрисс вперёд (рострально, от морды), как будто они стоят дыбом (топорщатся)",
+          "options": [
+            {
+              "score": 0,
+              "text_en": "Loose (relaxed) and curved",
+              "text_ru": "Свободные (расслабленные) и изогнутые",
+              "anchor_en": "0 = action unit is absent"
+            },
+            {
+              "score": 1,
+              "text_en": "Slightly curved or straight (closer together)",
+              "text_ru": "Слегка изогнуты или прямые (ближе друг к другу)",
+              "anchor_en": "1 = moderate appearance of the action unit, or uncertainty over its presence or absence"
+            },
+            {
+              "score": 2,
+              "text_en": "Straight and moving forward (rostrally, away from the face)",
+              "text_ru": "Прямые и движутся вперёд (рострально, от морды)",
+              "anchor_en": "2 = obvious appearance of the action unit"
+            },
+            {
+              "score": null,
+              "id": "not_scorable",
+              "text_en": "Not possible to score (action unit not clearly visible)",
+              "text_ru": "Оценить невозможно (единица действия не видна чётко); исключается из знаменателя"
+            }
+          ]
+        },
+        {
+          "id": "head_position",
+          "label_en": "Head position",
+          "label_ru": "Положение головы (относительно плеч)",
+          "definition_en": "head below the shoulder line or tilted down (chin toward the chest)",
+          "definition_ru": "голова ниже линии плеч или наклонена вниз (подбородок к груди)",
+          "options": [
+            {
+              "score": 0,
+              "text_en": "Head above the shoulder line",
+              "text_ru": "Голова выше линии плеч",
+              "anchor_en": "0 = action unit is absent"
+            },
+            {
+              "score": 1,
+              "text_en": "Head aligned with the shoulder line",
+              "text_ru": "Голова на уровне линии плеч",
+              "anchor_en": "1 = moderate appearance of the action unit, or uncertainty over its presence or absence"
+            },
+            {
+              "score": 2,
+              "text_en": "Head below the shoulder line or tilted down (chin toward the chest)",
+              "text_ru": "Голова ниже линии плеч или наклонена вниз (подбородок к груди)",
+              "anchor_en": "2 = obvious appearance of the action unit"
+            },
+            {
+              "score": null,
+              "id": "not_scorable",
+              "text_en": "Not possible to score (action unit not clearly visible)",
+              "text_ru": "Оценить невозможно (единица действия не видна чётко); исключается из знаменателя"
+            }
+          ]
+        }
+      ],
+      "totalMin": 0,
+      "totalMax": 10,
+      "normalized_cutoff": 0.39,
+      "thresholds": [
+        {
+          "min": 0,
+          "max": 3,
+          "meaning_en": "Normalized score <= 0.39 (all 5 AU scorable)",
+          "meaning_ru": "Не выше порога (нормированный балл ≤ 0,39 при 5 оцениваемых AU): порог дополнительной анальгезии не достигнут."
+        },
+        {
+          "min": 4,
+          "max": 10,
+          "meaning_en": "Normalized score > 0.39: rescue analgesia recommended",
+          "meaning_ru": "Выше порога (> 0,39, т.е. ≥ 4/10 при 5 оцениваемых AU): рекомендуется вмешательство — дополнительная анальгезия (rescue analgesia). Чувствительность 90,7 %, специфичность 86,6 %."
+        }
+      ],
+      "threshold_note_ru": "Порог в статье задан нормированным баллом «> 0,39 из 1,0». Перевод в сырые баллы (≥ 4 из 10) — арифметика составителя для случая 5 оцениваемых AU; сайт FGS в FAQ тоже пишет «equal or higher than 4». Если часть AU не оценена, считать нормированный балл (сумма / (2 × число оцениваемых AU)) и сравнивать с 0,39: например 3/8 = 0,375 (ниже), 4/8 = 0,5 (выше). В статье исключались изображения, где больше двух AU «not possible to score» (правило исследования, не клиническая рекомендация).",
+      "assessment_frequency": {
+        "found": "partial",
+        "text_en": "Reassess the cat in 15-20 minutes.",
+        "text_ru": "В статье Evangelista 2019 частота оценки не указана (повторное видео через 1 ч после анальгезии — это дизайн исследования, не рекомендация). На сайте felinegrimacescale.com/faq (ответ, адресованный владельцам; текст вопроса при выгрузке потерян) сказано: «Reassess the cat in 15-20 minutes». Для стационара частота — решение клиники.",
+        "source": "https://www.felinegrimacescale.com/faq"
+      },
+      "source": {
+        "citation": "Evangelista MC, Watanabe R, Leung VSY, Monteiro BP, O'Toole E, Pang DSJ, Steagall PV. Facial expressions of pain in cats: the development and validation of a Feline Grimace Scale. Sci Rep. 2019;9:19128.",
+        "doi": "10.1038/s41598-019-55693-8",
+        "pmid": "31836868",
+        "pmcid": "PMC6911058",
+        "urls": [
+          "https://www.nature.com/articles/s41598-019-55693-8",
+          "https://media.springernature.com/original/springer-static/esm/art%3A10.1038%2Fs41598-019-55693-8/MediaObjects/41598_2019_55693_MOESM1_ESM.pdf",
+          "https://media.springernature.com/original/springer-static/esm/art%3A10.1038%2Fs41598-019-55693-8/MediaObjects/41598_2019_55693_MOESM2_ESM.pdf",
+          "https://www.felinegrimacescale.com/",
+          "https://www.felinegrimacescale.com/faq"
+        ],
+        "retrieved_on": "2026-11-27",
+        "note": "Определения AU — из текста статьи; описания баллов 0/1/2 — из Appendix 1 «Training manual» (подписи к картинкам); порог и чувствительность/специфичность — аннотация и Table S1 (Appendix 2)."
+      },
+      "license_note": "Статья Evangelista 2019 — открытый доступ, лицензия CC BY 4.0: текст можно использовать и переводить с указанием источника и пометкой об изменениях. Но сайт felinegrimacescale.com (Université de Montréal) в подвале: «Feline Grimace Scale © Université de Montréal 2025; © 2019 UNIVERSITE DE MONTREAL, ALL RIGHTS RESERVED», название подано как «FGS©»; страницы с условиями использования на сайте не найдено (главная, /faq, /science-and-research, /ourstory, /publications условий не содержат; /terms-and-conditions и /the-scale дают 404; /privacy-policy не открывался). Приложение FGS (iOS/Android) — продукт университета. РИСК: НИЗКИЙ для текста с атрибуцией (CC BY статьи); СРЕДНИЙ для использования названия/знака «FGS©», фото и рисунков с сайта и приложения. Фотографии кошек и контурные рисунки из training manual/сайта НЕ копировать (сайт указывает «Figure credit», © Université de Montréal; формально рисунки статьи под CC BY, но проще и безопаснее обойтись текстом). В модуль — только текстовое описание + ссылка на сайт и статью. Рекомендация: при желании получить письменное согласие лаборатории Steagall (контакт на сайте) на использование названия и перевода.",
+      "images_note": "Training manual содержит фото кошек и контурные рисунки для каждой AU и балла — НЕ копировать; использовать только текстовые подписи.",
+      "caveats_ru": [
+        "Шкала валидирована для острой боли у кошек (оценка по изображениям/видео кошек в клетках).",
+        "FAQ сайта: ограничения зависят от опыта оценивающего и действия препаратов. На сайте в списке публикаций есть работы о влиянии седации/анестезии на баллы FGS («The Effects of Sedation with Dexmedetomidine–Butorphanol and Anesthesia with Propofol–Isoflurane on Feline Grimace Scale© Scores», 2022; «Clinical applicability of the FGS©: real-time versus image scoring and the influence of sedation and surgery», 2020) — это только заголовки с сайта, сами статьи в этой работе не читались. Важно для кошек в ОРИТ/после анестезии."
+      ],
+      "verbatim_status": "Определения AU и подписи баллов получены дословно (статья + Appendix 1). Порог 0,39, чувствительность/специфичность — дословно (Table S1)."
+    },
+    {
+      "id": "modified_glasgow_coma_scale",
+      "name": "Modified Glasgow Coma Scale (MGCS)",
+      "name_ru": "Модифицированная шкала комы Глазго (MGCS) для собак",
+      "species": [
+        "dog",
+        "cat"
+      ],
+      "kind": "neuro",
+      "scoring_mode": "sum_of_items",
+      "species_note_ru": "Платт и соавт. проверяли шкалу только на собаках с черепно-мозговой травмой (38 собак). Таблица «MGCS for Dogs and Cats» (Shores, в главе Braund, IVIS) подана для обоих видов; Clinician's Brief пишет, что у кошек шкала применяется «anecdotally». Для кошек валидации в найденных источниках нет.",
+      "items": [
+        {
+          "id": "motor_activity",
+          "label_en": "Motor activity",
+          "label_ru": "Двигательная активность",
+          "options": [
+            {
+              "score": 6,
+              "text_en": "Normal gait, normal spinal reflexes",
+              "text_ru": "Нормальная походка, нормальные спинальные рефлексы"
+            },
+            {
+              "score": 5,
+              "text_en": "Hemiparesis, tetraparesis, or decerebrate activity",
+              "text_ru": "Гемипарез, тетрапарез или децеребрационная активность"
+            },
+            {
+              "score": 4,
+              "text_en": "Recumbent, intermittent extensor rigidity",
+              "text_ru": "Лежит; периодическая экстензорная (разгибательная) ригидность"
+            },
+            {
+              "score": 3,
+              "text_en": "Recumbent, constant extensor rigidity",
+              "text_ru": "Лежит; постоянная экстензорная ригидность"
+            },
+            {
+              "score": 2,
+              "text_en": "Recumbent, constant extensor rigidity with opisthotonus",
+              "text_ru": "Лежит; постоянная экстензорная ригидность с опистотонусом"
+            },
+            {
+              "score": 1,
+              "text_en": "Recumbent, hypotonia of muscles, depressed or absent spinal reflexes",
+              "text_ru": "Лежит; гипотония мышц, спинальные рефлексы угнетены или отсутствуют"
+            }
+          ]
+        },
+        {
+          "id": "brainstem_reflexes",
+          "label_en": "Brainstem reflexes",
+          "label_ru": "Рефлексы ствола мозга",
+          "options": [
+            {
+              "score": 6,
+              "text_en": "Normal pupillary light reflexes and oculocephalic reflexes",
+              "text_ru": "Нормальные зрачковые световые рефлексы (PLR) и окулоцефалические рефлексы"
+            },
+            {
+              "score": 5,
+              "text_en": "Slow pupillary light reflexes and normal to reduced oculocephalic reflexes",
+              "text_ru": "Замедленные PLR; окулоцефалические рефлексы от нормальных до сниженных"
+            },
+            {
+              "score": 4,
+              "text_en": "Bilateral unresponsive miosis with normal to reduced oculocephalic reflexes",
+              "text_ru": "Двусторонний миоз без реакции на свет; окулоцефалические рефлексы от нормальных до сниженных"
+            },
+            {
+              "score": 3,
+              "text_en": "Pinpoint pupils with reduced to absent oculocephalic reflexes",
+              "text_ru": "Точечные зрачки; окулоцефалические рефлексы от сниженных до отсутствующих"
+            },
+            {
+              "score": 2,
+              "text_en": "Unilateral, unresponsive mydriasis with reduced to absent oculocephalic reflexes",
+              "text_ru": "Односторонний мидриаз без реакции; окулоцефалические рефлексы от сниженных до отсутствующих"
+            },
+            {
+              "score": 1,
+              "text_en": "Bilateral, unresponsive mydriasis with reduced to absent oculocephalic reflexes",
+              "text_ru": "Двусторонний мидриаз без реакции; окулоцефалические рефлексы от сниженных до отсутствующих"
+            }
+          ]
+        },
+        {
+          "id": "level_of_consciousness",
+          "label_en": "Level of consciousness",
+          "label_ru": "Уровень сознания",
+          "options": [
+            {
+              "score": 6,
+              "text_en": "Occasional periods of alertness and responsive to environment",
+              "text_ru": "Периодически бодрствует и реагирует на окружающее"
+            },
+            {
+              "score": 5,
+              "text_en": "Depression or delirium, capable of responding but response may be inappropriate",
+              "text_ru": "Угнетение или делирий; способен реагировать, но реакция может быть неадекватной"
+            },
+            {
+              "score": 4,
+              "text_en": "Semicomatose, responsive to visual stimuli",
+              "text_ru": "Полукоматозное состояние (semicomatose); реагирует на зрительные стимулы"
+            },
+            {
+              "score": 3,
+              "text_en": "Semicomatose, responsive to auditory stimuli",
+              "text_ru": "Полукоматозное состояние; реагирует на звуковые стимулы"
+            },
+            {
+              "score": 2,
+              "text_en": "Semicomatose, responsive only to repeated noxious stimuli",
+              "text_ru": "Полукоматозное состояние; реагирует только на повторные болевые стимулы"
+            },
+            {
+              "score": 1,
+              "text_en": "Comatose, unresponsive to repeated noxious stimuli",
+              "text_ru": "Кома; нет реакции на повторные болевые стимулы"
+            }
+          ]
+        }
+      ],
+      "totalMin": 3,
+      "totalMax": 18,
+      "thresholds": [
+        {
+          "min": 3,
+          "max": 8,
+          "meaning_en": "Grave prognosis",
+          "meaning_ru": "Тяжёлый (grave) прогноз. В таблице Shores/Braund: «без признаков улучшения». По Platt 2001: при баллe 8 вероятность выживания в первые 48 ч — 50 %."
+        },
+        {
+          "min": 9,
+          "max": 14,
+          "meaning_en": "Guarded prognosis (Braund/IVIS text: poor to guarded)",
+          "meaning_ru": "Осторожный (guarded) прогноз; в тексте Braund (IVIS): «poor to guarded» — от плохого до осторожного."
+        },
+        {
+          "min": 15,
+          "max": 18,
+          "meaning_en": "Good prognosis",
+          "meaning_ru": "Благоприятный (good) прогноз."
+        }
+      ],
+      "threshold_note_ru": "Градации 3–8 / 9–14 / 15–18 подтверждены двумя вторичными источниками (таблица Shores в главе Braund на IVIS; клинические рекомендации JTS K9 Orthopedics CPG со ссылкой на Platt 2001). В аннотации самой статьи Platt 2001 есть только 50 % выживаемость при 8 баллах; полный текст статьи (платный) не открыт, поэтому где именно впервые опубликованы границы градаций, подтвердить не удалось.",
+      "assessment_frequency": {
+        "found": "secondary",
+        "text_en": "This tool is best used as an objective assessment of the progression of neurologic disease and can be employed every 4 to 6 hours to monitor for progression or resolution of disease.",
+        "text_ru": "Clinician's Brief (вторичный источник, не Platt): шкалу можно применять каждые 4–6 часов для контроля прогрессирования или разрешения неврологического заболевания. В Platt 2001 (по аннотации) частота не указана.",
+        "source": "https://www.cliniciansbrief.com/article/traumatic-brain-injury"
+      },
+      "source": {
+        "citation": "Platt SR, Radaelli ST, McDonnell JJ. The prognostic value of the modified Glasgow Coma Scale in head trauma in dogs. J Vet Intern Med. 2001;15(6):581-584. Таблица шкалы также: Shores A (в: Braund KG. Traumatic Disorders. In: Braund's Clinical Neurology in Small Animals, IVIS, 2003).",
+        "doi": "10.1892/0891-6640(2001)015<0581:tpvotm>2.3.co;2",
+        "pmid": "11817064",
+        "pmcid": null,
+        "urls": [
+          "https://pubmed.ncbi.nlm.nih.gov/11817064/",
+          "https://www.ivis.org/library/braunds-clinical-neurology-small-animals-localization-diagnosis-and-treatment/traumatic",
+          "https://pmc.ncbi.nlm.nih.gov/articles/PMC6746657/ (Hall KE et al., J Vet Emerg Crit Care 2018;28(3):192-200, doi 10.1111/vec.12717, PMID 29687940; Appendix 2)",
+          "https://pmc.ncbi.nlm.nih.gov/articles/PMC4857941/ (Beltran E et al., J Vet Intern Med 2014;28(4):1256-1262, doi 10.1111/jvim.12368, PMID 24814522; Table 1)"
+        ],
+        "retrieved_on": "2026-11-27",
+        "note": "Оригинальная таблица из Platt 2001 (платный полный текст) дословно не получена. Тексты пунктов взяты из таблиц в статьях PMC, которые цитируют шкалу по Platt 2001: Hall 2018 (Appendix 2) и Beltran 2014 (Table 1) — формулировки совпадают; также сверено с таблицей Shores/Braund (IVIS) и Clinician's Brief. Расхождения формулировок между версиями — в verbatim_status."
+      },
+      "license_note": "Шкала — клиническая таблица из журнальной статьи (J Vet Intern Med 2001, права за журналом/авторами; открытой лицензии не найдено). Эта же таблица воспроизведена в статьях в PMC (Hall 2018, Beltran 2014) и в учебной главе Braund/IVIS («Courtesy of Dr. A Shores»). РИСК: НИЗКИЙ–СРЕДНИЙ: короткий перечень клинических дескрипторов, широко воспроизводится, но формально защищён как публикация. Рекомендация: давать собственный русский перевод, ссылку на Platt 2001 (PMID 11817064) и Shores, не копировать страницы статьи/оформление. Изображений в шкале нет.",
+      "images_note": "Изображений нет.",
+      "verbatim_status": "Все 18 формулировок получены дословно из PMC-таблиц (Hall 2018, Beltran 2014), но не из оригинала Platt 2001. Различия версий: (1) моторика 5 — у Braund «Hemiparesis, tetraparesis» без «decerebrate activity»; (2) моторика 1 — у Braund «Recumbent, depressed/absent spinal reflexes and muscle tone»; (3) ствол мозга, балл 4 — у Braund «Bilateral miosis» (без «unresponsive»), у Hall/JTS «Bilateral unresponsive miosis»; (4) у Beltran 2014 вместо «oculocephalic reflexes» стоит «vestibulo-ocular reflex»; (5) JTS CPG в моторике 5 пишет «decerebrate rigidity» вместо «decerebrate activity». Использована формулировка Hall 2018 (Appendix 2)."
+    },
+    {
+      "id": "wsava_bcs_dog_9",
+      "name": "WSAVA Body Condition Score, 9-point — dogs",
+      "name_ru": "Оценка упитанности (BCS) WSAVA, 9 баллов — собаки",
+      "species": [
+        "dog"
+      ],
+      "kind": "nutrition",
+      "scoring_mode": "single_select",
+      "items": [
+        {
+          "id": "bcs",
+          "label_en": "Body Condition Score",
+          "label_ru": "Оценка упитанности (BCS)",
+          "options": [
+            {
+              "score": 1,
+              "text_en": "Ribs, lumbar vertebrae, pelvic bones and all bony prominences evident from a distance. No discernible body fat. Obvious loss of muscle mass.",
+              "text_ru": "Рёбра, поясничные позвонки, кости таза и все костные выступы видны издалека. Жира не определяется. Выраженная потеря мышечной массы."
+            },
+            {
+              "score": 2,
+              "text_en": "Ribs, lumbar vertebrae and pelvic bones easily visible. No palpable fat. Some evidence of other bony prominences. Minimal loss of muscle mass.",
+              "text_ru": "Рёбра, поясничные позвонки и кости таза хорошо видны. Жира не пальпируется. Заметны и другие костные выступы. Минимальная потеря мышечной массы."
+            },
+            {
+              "score": 3,
+              "text_en": "Ribs easily palpated and may be visible with no palpable fat. Tops of lumbar vertebrae visible. Pelvic bones becoming prominent. Obvious waist and abdominal tuck.",
+              "text_ru": "Рёбра легко пальпируются и могут быть видны, жир не пальпируется. Верхушки поясничных позвонков видны. Кости таза становятся выступающими. Выраженная талия и подтянутый живот."
+            },
+            {
+              "score": 4,
+              "text_en": "Ribs easily palpable, with minimal fat covering. Waist easily noted, viewed from above. Abdominal tuck evident.",
+              "text_ru": "Рёбра легко пальпируются, покрыты минимальным слоем жира. Талия хорошо заметна при взгляде сверху. Подтянутость живота очевидна."
+            },
+            {
+              "score": 5,
+              "text_en": "Ribs palpable without excess fat covering. Waist observed behind ribs when viewed from above. Abdomen tucked up when viewed from side.",
+              "text_ru": "Рёбра пальпируются без избыточного жира. Талия заметна позади рёбер при взгляде сверху. Живот подтянут при взгляде сбоку."
+            },
+            {
+              "score": 6,
+              "text_en": "Ribs palpable with slight excess fat covering. Waist is discernible viewed from above but is not prominent. Abdominal tuck apparent.",
+              "text_ru": "Рёбра пальпируются с небольшим избытком жира. Талия различима сверху, но не выражена. Подтянутость живота заметна."
+            },
+            {
+              "score": 7,
+              "text_en": "Ribs palpable with difficulty; heavy fat cover. Noticeable fat deposits over lumbar area and base of tail. Waist absent or barely visible. Abdominal tuck may be present.",
+              "text_ru": "Рёбра пальпируются с трудом; толстый слой жира. Заметные жировые отложения над поясницей и у основания хвоста. Талия отсутствует или едва видна. Подтянутость живота может быть."
+            },
+            {
+              "score": 8,
+              "text_en": "Ribs not palpable under very heavy fat cover, or palpable only with significant pressure. Heavy fat deposits over lumbar area and base of tail. Waist absent. No abdominal tuck. Obvious abdominal distention may be present.",
+              "text_ru": "Рёбра не пальпируются под очень толстым слоем жира или пальпируются только при значительном нажатии. Обильные жировые отложения над поясницей и у основания хвоста. Талии нет. Подтянутости живота нет. Может быть заметное вздутие/растяжение живота."
+            },
+            {
+              "score": 9,
+              "text_en": "Massive fat deposits over thorax, spine and base of tail. Waist and abdominal tuck absent. Fat deposits on neck and limbs. Obvious abdominal distention.",
+              "text_ru": "Массивные жировые отложения над грудной клеткой, позвоночником и у основания хвоста. Талии и подтянутости живота нет. Жировые отложения на шее и конечностях. Заметное растяжение живота."
+            }
+          ]
+        }
+      ],
+      "totalMin": 1,
+      "totalMax": 9,
+      "thresholds": [
+        {
+          "min": 1,
+          "max": 3,
+          "meaning_en": "UNDER IDEAL",
+          "meaning_ru": "Ниже идеала (недостаточная упитанность)."
+        },
+        {
+          "min": 4,
+          "max": 5,
+          "meaning_en": "IDEAL",
+          "meaning_ru": "Идеал (4–5 из 9; WSAVA FAQ: «4 to 5 out of 9 considered ideal»)."
+        },
+        {
+          "min": 6,
+          "max": 9,
+          "meaning_en": "OVER IDEAL",
+          "meaning_ru": "Выше идеала (избыточная масса / ожирение)."
+        }
+      ],
+      "assessment_frequency": {
+        "found": true,
+        "text_en": "Nutritional assessment ... should be performed on every patient at every visit.",
+        "text_ru": "WSAVA Nutrition Toolkit: питание/упитанность оценивается у каждого пациента при каждом визите («5th vital assessment» после температуры, пульса, дыхания и боли). Конкретного интервала для стационара нет.",
+        "source": "https://wsava.org/wp-content/uploads/2022/11/WSAVA-Global-Nutrition-Toolkit-English.pdf"
+      },
+      "source": {
+        "citation": "WSAVA Global Nutrition Committee. Body Condition Score chart — dogs. WSAVA Global Nutrition Toolkit (chart version 2025-06-12). Based on Laflamme DP. Development and validation of a body condition score system for dogs. Canine Pract 1997;22:10-15.",
+        "doi": null,
+        "pmid": null,
+        "urls": [
+          "https://wsava.org/wp-content/uploads/2025/06/WSAVA_BCSCat_BCSDog_Nutrition_250612.pdf",
+          "https://wsava.org/global-guidelines/global-nutrition-guidelines/"
+        ],
+        "retrieved_on": "2026-11-27",
+        "note": "Текст — из текстового слоя официального PDF WSAVA (2025-06). Старые версии чарта (2013, OSU) и AAHA 2010 имеют иные формулировки для кошек."
+      },
+      "license_note": "WSAVA на странице Nutrition Toolkit: «We welcome the reproduction of WSAVA educational resources ... they are our copyright and we ask that you follow our SOP and that you fill in the request form». SOP v4 (wsava.org, 2024-05): материалы используются «в полном объёме и без изменений», логотип WSAVA GNC сохраняется, обязательна фраза «Global Nutrition Committee Toolkit provided courtesy of the World Small Animal Veterinary Association»; ПЕРЕВОДЫ — только по заявке к председателю GNC и после проверки (вкл. логотип); для коммерческих организаций — через Exec Board; в SOP при со-брендинге отдельно названы BCS-чарты Deborah Greco как инструмент, требующий согласия правообладателя. Система основана на Laflamme (1997), разработана в Nestlé Purina (см. Purina Veterinary Product and Clinical Nutrition Manual). РИСК: ВЫСОКИЙ для встраивания русского перевода описаний (это перевод + изменение формата, нужно разрешение GNC). Без разрешения безопаснее: хранить в модуле только числовой балл 1–9, группу (ниже идеала / идеал / выше идеала — это не цитата) и ссылку на чарты WSAVA (в приложении можно открыть PDF по ссылке). Иллюстрации (фото силуэтов) НЕ копировать. Русская версия WSAVA для BCS на сайте не найдена (есть ES/FR/PT/ZH и русская только для Muscle Condition Score собак).",
+      "images_note": "Чарт — фото силуэтов собак с баллами 1, 3, 5, 7, 9 (изображения; не копировать). Тексты баллов 2, 4, 6, 8 — только в тексте.",
+      "verbatim_status": "Все 9 описаний получены дословно из PDF WSAVA (2025-06-12). Артефакт извлечения текста в баллe 9 («bdominal tuck») исправлен по более ранней версии чарта WSAVA (OSU 2013) и AAHA: «Waist and abdominal tuck absent»."
+    },
+    {
+      "id": "wsava_bcs_cat_9",
+      "name": "WSAVA Body Condition Score, 9-point — cats",
+      "name_ru": "Оценка упитанности (BCS) WSAVA, 9 баллов — кошки",
+      "species": [
+        "cat"
+      ],
+      "kind": "nutrition",
+      "scoring_mode": "single_select",
+      "items": [
+        {
+          "id": "bcs",
+          "label_en": "Body Condition Score",
+          "label_ru": "Оценка упитанности (BCS)",
+          "options": [
+            {
+              "score": 1,
+              "text_en": "Ribs very easily seen on short-haired cats. No fat pads present. Severe abdominal tuck. Lumbar vertebrae and pelvic bones easily seen and felt.",
+              "text_ru": "Рёбра очень хорошо видны у короткошёрстных кошек. Жировых подушек нет. Резко выраженная подтянутость живота. Поясничные позвонки и кости таза хорошо видны и прощупываются."
+            },
+            {
+              "score": 2,
+              "text_en": "Ribs easily seen on short-haired cats. Lumbar vertebrae obvious. Pronounced abdominal tuck. No fat pads present.",
+              "text_ru": "Рёбра хорошо видны у короткошёрстных кошек. Поясничные позвонки выражены. Выраженная подтянутость живота. Жировых подушек нет."
+            },
+            {
+              "score": 3,
+              "text_en": "Ribs easily felt with minimal fat covering. Lumbar vertebrae obvious. Obvious waist behind ribs. Minimal abdominal fat pads.",
+              "text_ru": "Рёбра легко прощупываются, покрыты минимальным слоем жира. Поясничные позвонки выражены. Чётко видна талия позади рёбер. Минимальные абдоминальные жировые подушки."
+            },
+            {
+              "score": 4,
+              "text_en": "Ribs felt with minimal fat covering. Noticeable waist behind ribs. Slight abdominal tuck. Minimal abdominal fat pads.",
+              "text_ru": "Рёбра прощупываются, покрыты минимальным слоем жира. Заметная талия позади рёбер. Небольшая подтянутость живота. Минимальные абдоминальные жировые подушки."
+            },
+            {
+              "score": 5,
+              "text_en": "Well-proportioned. Ribs felt with slight fat covering. Waist seen behind ribs, but not pronounced. Abdominal fat pad minimal.",
+              "text_ru": "Хорошо сложена (пропорциональна). Рёбра прощупываются под небольшим слоем жира. Талия видна позади рёбер, но не выражена. Абдоминальная жировая подушка минимальна."
+            },
+            {
+              "score": 6,
+              "text_en": "Ribs felt with slight excess fat covering. Waist and abdominal fat pad present but not obvious. Abdominal tuck absent.*",
+              "text_ru": "Рёбра прощупываются под небольшим избытком жира. Талия и абдоминальная жировая подушка есть, но не очевидны. Подтянутости живота нет.*"
+            },
+            {
+              "score": 7,
+              "text_en": "Ribs not easily felt through moderate fat covering. Waist not easily seen. Slight rounding of abdomen may be present. Moderate abdominal fat pad.",
+              "text_ru": "Рёбра трудно прощупать через умеренный слой жира. Талия плохо видна. Может быть небольшая округлость живота. Умеренная абдоминальная жировая подушка."
+            },
+            {
+              "score": 8,
+              "text_en": "Ribs not felt due to excess fat covering. Waist absent. Obvious rounding of abdomen with prominent abdominal fat pad. Fat deposits present over lower back area.",
+              "text_ru": "Рёбра не прощупываются из-за избытка жира. Талии нет. Явная округлость живота с выраженной абдоминальной жировой подушкой. Жировые отложения в области нижней части спины."
+            },
+            {
+              "score": 9,
+              "text_en": "Ribs not felt under heavy fat cover. Heavy fat deposits over lumbar area, face and limbs. Distention of abdomen with no waist. Extensive abdominal fat deposits.",
+              "text_ru": "Рёбра не прощупываются под толстым слоем жира. Обильные жировые отложения над поясницей, на морде и конечностях. Растяжение живота, талии нет. Обширные абдоминальные жировые отложения."
+            }
+          ]
+        }
+      ],
+      "totalMin": 1,
+      "totalMax": 9,
+      "footnotes": [
+        {
+          "mark": "*",
+          "text_en": "A body condition score of 6/9 may be acceptable in some cats, especially older cats.",
+          "text_ru": "Балл 6/9 может быть приемлем у некоторых кошек, особенно пожилых."
+        }
+      ],
+      "thresholds": [
+        {
+          "min": 1,
+          "max": 4,
+          "meaning_en": "UNDER IDEAL (per 2025 chart panels)",
+          "meaning_ru": "Ниже идеала (по панелям чарта 2025: 1–4)."
+        },
+        {
+          "min": 5,
+          "max": 5,
+          "meaning_en": "IDEAL",
+          "meaning_ru": "Идеал (по панелям чарта WSAVA для кошек — только 5; но FAQ WSAVA в целом называет идеалом 4–5 из 9)."
+        },
+        {
+          "min": 6,
+          "max": 9,
+          "meaning_en": "OVER IDEAL",
+          "meaning_ru": "Выше идеала; для некоторых кошек, особенно пожилых, 6/9 может быть приемлем (сноска чарта)."
+        }
+      ],
+      "threshold_note_ru": "Расхождение внутри WSAVA: чарт для кошек (2025) группирует 1–4 «ниже идеала», 5 «идеал», 6–9 «выше идеала», а FAQ WSAVA говорит «4 to 5 out of 9 considered ideal» для животных вообще. В модуле лучше показывать числовой балл и подпись из чарта; пороги вмешательства для ОРИТ источник не задаёт.",
+      "assessment_frequency": {
+        "found": true,
+        "text_en": "Nutritional assessment ... should be performed on every patient at every visit.",
+        "text_ru": "WSAVA Nutrition Toolkit: питание/упитанность оценивается у каждого пациента при каждом визите («5th vital assessment» после температуры, пульса, дыхания и боли). Конкретного интервала для стационара нет.",
+        "source": "https://wsava.org/wp-content/uploads/2022/11/WSAVA-Global-Nutrition-Toolkit-English.pdf"
+      },
+      "source": {
+        "citation": "WSAVA Global Nutrition Committee. Body Condition Score chart — cats. WSAVA Global Nutrition Toolkit (chart version 2025-06-12). Based on Laflamme DP. Development and validation of a body condition score system for cats: a clinical tool. Feline Pract 1997;25:13-18; Bjornvad CR et al. AJVR 2011;72:433-437; Teng KT et al. J Feline Med Surg 2018;20(12):1110-1118, doi 10.1177/1098612X17752198.",
+        "doi": null,
+        "pmid": null,
+        "urls": [
+          "https://wsava.org/wp-content/uploads/2025/06/WSAVA_BCSCat_BCSCat_Nutrition_250612.pdf",
+          "https://wsava.org/global-guidelines/global-nutrition-guidelines/"
+        ],
+        "retrieved_on": "2026-11-27",
+        "note": "Текст — из текстового слоя официального PDF WSAVA (2025-06). Старые версии чарта (2013, OSU) и AAHA 2010 имеют иные формулировки для кошек."
+      },
+      "license_note": "WSAVA на странице Nutrition Toolkit: «We welcome the reproduction of WSAVA educational resources ... they are our copyright and we ask that you follow our SOP and that you fill in the request form». SOP v4 (wsava.org, 2024-05): материалы используются «в полном объёме и без изменений», логотип WSAVA GNC сохраняется, обязательна фраза «Global Nutrition Committee Toolkit provided courtesy of the World Small Animal Veterinary Association»; ПЕРЕВОДЫ — только по заявке к председателю GNC и после проверки (вкл. логотип); для коммерческих организаций — через Exec Board; в SOP при со-брендинге отдельно названы BCS-чарты Deborah Greco как инструмент, требующий согласия правообладателя. Система основана на Laflamme (1997), разработана в Nestlé Purina (см. Purina Veterinary Product and Clinical Nutrition Manual). РИСК: ВЫСОКИЙ для встраивания русского перевода описаний (это перевод + изменение формата, нужно разрешение GNC). Без разрешения безопаснее: хранить в модуле только числовой балл 1–9, группу (ниже идеала / идеал / выше идеала — это не цитата) и ссылку на чарты WSAVA (в приложении можно открыть PDF по ссылке). Иллюстрации (фото силуэтов) НЕ копировать. Русская версия WSAVA для BCS на сайте не найдена (есть ES/FR/PT/ZH и русская только для Muscle Condition Score собак).",
+      "images_note": "Чарт — фото силуэтов кошек с баллами 1, 3, 5, 7, 9 (изображения; не копировать). Тексты баллов 2, 4, 6, 8 — только в тексте.",
+      "verbatim_status": "Все 9 описаний получены дословно из PDF WSAVA (2025-06-12). Опечатка источника «Abdminal» в балле 5 исправлена. Формулировки отличаются от старых версий (WSAVA/OSU 2013, AAHA 2010: напр. «No palpable fat» в баллах 1–2, «abdominal fat pad» в 5–9), использована актуальная."
+    },
+    {
+      "id": "purina_fecal_score_7",
+      "name": "Purina Fecal Scoring Chart (1–7)",
+      "name_ru": "Шкала консистенции кала Purina (1–7)",
+      "species": [
+        "dog",
+        "cat"
+      ],
+      "kind": "fecal",
+      "scoring_mode": "single_select",
+      "items": [
+        {
+          "id": "fecal_consistency",
+          "label_en": "Fecal consistency",
+          "label_ru": "Консистенция кала",
+          "options": [
+            {
+              "score": 1,
+              "text_en": "Very hard and dry\nOften expelled as individual pellets\nRequires much effort to expel from the body\nLeaves no surface residue when picked up",
+              "text_ru": "Очень твёрдый и сухой\nЧасто выходит отдельными шариками (комочками)\nДля дефекации требуется много усилий\nНе оставляет следа на поверхности при подборе"
+            },
+            {
+              "score": 2,
+              "text_en": "Firm, but not hard; pliable\nSegmented appearance\nLeaves little or no surface residue when picked up",
+              "text_ru": "Плотный, но не твёрдый; эластичный\nСегментированный вид\nОставляет мало следа или совсем не оставляет при подборе"
+            },
+            {
+              "score": 3,
+              "text_en": "Log shaped; moist surface\nLittle or no visible segmentation\nLeaves surface residue, but holds form when picked up",
+              "text_ru": "В форме колбаски; влажная поверхность\nСегментация почти или совсем не видна\nОставляет след, но сохраняет форму при подборе"
+            },
+            {
+              "score": 4,
+              "text_en": "Very moist and soggy\nLog shaped\nLeaves surface residue and loses form when picked up",
+              "text_ru": "Очень влажный и «раскисший»\nВ форме колбаски\nОставляет след и теряет форму при подборе"
+            },
+            {
+              "score": 5,
+              "text_en": "Very moist, but has a distinct shape\nPresent in piles rather than logs\nLeaves surface residue and loses form when picked up",
+              "text_ru": "Очень влажный, но с различимой формой\nВ виде кучек, а не колбасок\nОставляет след и теряет форму при подборе"
+            },
+            {
+              "score": 6,
+              "text_en": "Has texture, but no defined shape\nPresent as piles or spots\nLeaves surface residue when picked up",
+              "text_ru": "Есть текстура, но нет определённой формы\nВ виде кучек или пятен\nОставляет след при подборе"
+            },
+            {
+              "score": 7,
+              "text_en": "Watery\nNo texture\nPresent in flat puddles",
+              "text_ru": "Водянистый\nБез текстуры\nВ виде плоских лужиц"
+            }
+          ]
+        }
+      ],
+      "totalMin": 1,
+      "totalMax": 7,
+      "thresholds": [
+        {
+          "min": 1,
+          "max": 1,
+          "meaning_en": "Consider whether a dietary change would help this pet, along with increased water intake.",
+          "meaning_ru": "Очень твёрдый. Версия Pro Plan Veterinary Diets: рассмотреть смену рациона и увеличение потребления воды."
+        },
+        {
+          "min": 2,
+          "max": 3,
+          "meaning_en": "Normal, no action needed. (Score 2 = ideal)",
+          "meaning_ru": "Норма, вмешательства не требуется (балл 2 — идеал: «firm but not hard, pliable, segmented, easy to pick up»)."
+        },
+        {
+          "min": 4,
+          "max": 7,
+          "meaning_en": "Consider whether a dietary change would help this pet — carry out a nutritional assessment to plan next steps.",
+          "meaning_ru": "Размягчённый/жидкий стул. Версия Pro Plan Veterinary Diets: рассмотреть смену рациона, провести оценку питания для планирования дальнейших шагов. Типично: баллы 6–7 — диарея тонкого кишечника, 4–5 — толстого (таблица small vs large bowel в той же версии, оценка «typical score»)."
+        }
+      ],
+      "threshold_note_ru": "Действия по баллам (колонка «рассмотреть смену рациона…») есть только в версии Purina Pro Plan Veterinary Diets (vetcenter.purina.ch, PDF 2024) — это маркетинговый материал производителя. В версии Purina Institute (purinainstitute.com, fecal-chart.pdf) есть только описания 1–7 и фраза, что в норме стул «firm but not hard, pliable, segmented and easy to pick up (Score 2)». ВНИМАНИЕ: в текстовом слое PDF Pro Plan для балла 7 случайно продублирован текст балла 6; для 7 использован текст Purina Institute («Watery / No texture / Present in flat puddles»).",
+      "assessment_frequency": {
+        "found": false,
+        "text_en": null,
+        "text_ru": "Частота оценки в чарте Purina не указана. Не найдено.",
+        "source": null
+      },
+      "source": {
+        "citation": "Nestlé Purina PetCare. Purina Fecal Scoring Chart (Nutritional and Clinical Assessment). Purina Institute; а также Purina Pro Plan Veterinary Diets Faecal Scoring Chart (Information Page), 2024. Purina trademarks are owned by Société des Produits Nestlé S.A., Vevey, Switzerland.",
+        "doi": null,
+        "pmid": null,
+        "urls": [
+          "https://www.purinainstitute.com/sites/default/files/2024-02/fecal-chart.pdf",
+          "https://vetcenter.purina.ch/sites/default/files/vet_materials/faecal_score_chart_0.pdf",
+          "https://www.purinainstitute.com/centresquare/nutritional-and-clinical-assessment-tools"
+        ],
+        "retrieved_on": "2026-11-27",
+        "note": "Выбрана Purina Fecal Scoring Chart (1–7), как указано в задании. Это производственная (промышленная) шкала; рецензируемой статьи с её разработкой/валидацией в этом поиске не найдено. Описания 1–7: Purina Institute (через WebFetch; прямое скачивание PDF с box даёт Access Denied), PDF Pro Plan (CH) скачан и прочитан."
+      },
+      "license_note": "Чарт принадлежит Nestlé Purina; на чарте указано только, что торговые марки Purina принадлежат Société des Produits Nestlé S.A. Явных условий воспроизведения/лицензии не найдено; страницу Terms of Use Purina Institute открыть не удалось (404 по угаданному адресу). Чарт распространяется как бесплатный образовательный материал. РИСК: СРЕДНИЙ: коммерческий производитель кормов, право на воспроизведение/перевод явно не дано; логотипы и фото-образцы кала (колонка Specimen) не копировать. Рекомендация: хранить в модуле номера 1–7 с краткими собственными формулировками и ссылкой на чарт Purina либо запросить разрешение у Purina Institute. Альтернатива с открытыми научными данными: Waltham Faeces Scoring System (1–5, канинная шкала; PDF waltham.com — в этой работе не разбирался, условия не проверялись); в литературе есть сравнение двух канинных шкал (J Small Anim Pract 2021, doi 10.1111/jsap.13283: согласие ветеринар/владелец невысокое) — выдержки из сниппета поиска, статья не читалась.",
+      "images_note": "В чарте колонка «Specimen» — фотографии кала для каждого балла; не копировать, только текст.",
+      "verbatim_status": "Описания 1–7 получены дословно (Purina Institute). Версия Pro Plan (CH) формулирует чуть иначе («ground» вместо «surface»); использована формулировка Purina Institute."
+    }
+  ]
+}

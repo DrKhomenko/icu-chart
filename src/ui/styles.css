@@ -249,3 +249,26 @@ input,textarea,select{font:inherit;color:inherit;background:none;border:0;outlin
 /* Счётчик курса и предупреждение о весе — отдельные строки в узкой колонке, не обрезаются. */
 .tag.course-tag{display:inline-flex;align-self:flex-start;margin:4px 0 2px;white-space:normal;text-align:left;line-height:1.2;max-width:100%}
 .gl .pill.course-wt{margin:4px 0 0;align-self:flex-start;white-space:normal;text-align:left;line-height:1.25;max-width:100%;font-size:11px;min-height:22px;padding:3px 8px}
+
+/* Клинические шкалы: тексты из справочника, без рисунков. */
+.scalecard .scaleitem{display:block;width:100%;text-align:left;padding:8px 0;border-top:1px solid var(--line);background:none}
+.scalecard .scaleitem:first-of-type{border-top:0}
+.scalecard .scaleitem .row1{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:baseline}
+.scalepick{display:flex;flex-direction:column;gap:8px}
+.scalechoice{text-align:left;padding:12px 14px;border-radius:14px;background:var(--field);display:flex;flex-direction:column;gap:4px}
+.scalerows{display:flex;flex-direction:column;gap:8px}
+.scalerow{display:flex;gap:10px;text-align:left;align-items:flex-start;padding:10px 12px;border-radius:14px;background:var(--field);border:2px solid transparent;font:inherit;color:inherit}
+.scalerow.on{border-color:var(--blue);background:color-mix(in srgb,var(--blue) 10%,var(--card))}
+.scorenum{min-width:1.4em;font-size:20px;font-weight:700}
+.scalecols{display:grid;gap:8px;flex:1}
+@media (min-width:700px){.scalecols{grid-template-columns:repeat(3,1fr)}}
+.scalecol{font-size:13px;line-height:1.35}
+.scaleitem-block{margin-bottom:8px}
+.scale-opt{display:flex;gap:8px;font-size:13px;line-height:1.35;padding:4px 2px}
+.scale-opt.hl{background:color-mix(in srgb,var(--blue) 8%,transparent);border-radius:8px}
+.scale-fn{margin-top:4px;font-size:13px;font-weight:700}
+.scale-source{margin-top:12px;padding:8px 10px;border-left:3px solid var(--line2);background:var(--field);border-radius:8px;word-break:break-word}
+.scale-source a{color:var(--blue)}
+.scale-result{display:flex;flex-direction:column;gap:4px}
+
+.sheet .scale-result, .sheet .scale-source { scroll-margin-bottom: 90px; }

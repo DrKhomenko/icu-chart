@@ -1,0 +1,253 @@
+import { useMemo, useState } from 'react';
+import { addEvent, type MarkEvent, type PatientDay } from '../db/db';
+import { slotIndexOf } from '../core/day';
+import {
+  DOCTOR_DECIDES, FGS_ATTRIBUTION, MGCS_CAT_FOOTNOTE,
+  eventSummary, formatTotal, scaleById, scalesForSpecies, scoreAssessment,
+  sourceLine, sourceUrl, thresholdFootnotes, thresholdFor,
+  type ScaleAnswer, type ScaleAssessment, type ScaleDef,
+} from '../core/scales';
+import { Sheet, useInitials } from './common';
+import { NeedInitials } from './sheets';
+
+function lines(text: string): string[] {
+  return text.split('\n').map(s => s.trim()).filter(Boolean);
+}
+
+export function scaleEventsOnDay(events: readonly MarkEvent[]): MarkEvent[] {
+  return events.filter(e => e.kind === 'scale').slice().sort((a, b) => b.time.localeCompare(a.time) || b.createdAt.localeCompare(a.createdAt));
+}
+
+export function ScaleListCard({ species, events, locked, onNew, onOpen }: {
+  species?: string; events: readonly MarkEvent[]; locked: boolean;
+  onNew: () => void; onOpen: (ev: MarkEvent) => void;
+}) {
+  const list = scaleEventsOnDay(events);
+  const available = scalesForSpecies(species);
+  return (
+    <div className="card scalecard">
+      <div className="h" style={{ margin: '0 0 8px' }}>
+        <span>Шкалы</span>
+        {!locked && <button className="link" onClick={onNew}>+ Оценка</button>}
+      </div>
+      {list.length === 0 && <div className="muted small">Оценок за эти сутки пока нет. {available.length} шкал по виду пациента.</div>}
+      {list.map(e => {
+        const voided = e.status === 'void';
+        const sc = scaleById(e.rowId);
+        return (
+          <button key={e.id} className={`scaleitem ${voided ? 'cx' : ''}`} onClick={() => onOpen(e)}>
+            <div className="row1">
+              <b>{sc?.name_ru ?? e.rowId}</b>
+              <span className="muted">{new Date(e.time).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} · {e.authorInitials}</span>
+            </div>
+            <div className={voided ? 'muted' : ''}>{voided ? `отменено · ${typeof e.value === 'string' ? e.value : ''}` : (typeof e.value === 'string' ? e.value : '')}</div>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+export function ScalePickSheet({ species, onPick, onClose }: { species?: string; onPick: (id: string) => void; onClose: () => void }) {
+  const list = scalesForSpecies(species);
+  return (
+    <Sheet title="Выбор шкалы" onClose={onClose}>
+      <div className="muted small" style={{ marginBottom: 10 }}>Показаны шкалы для вида пациента. {DOCTOR_DECIDES}</div>
+      <div className="scalepick">
+        {list.map(s => (
+          <button key={s.id} className="scalechoice" onClick={() => onPick(s.id)}>
+            <b>{s.name_ru}</b>
+            <span className="muted small">{s.species.map(x => x === 'dog' ? 'собака' : 'кошка').join(', ')} · {s.totalMin}–{s.totalMax}</span>
+          </button>
+        ))}
+      </div>
+    </Sheet>
+  );
+}
+
+function SourceBlock({ scale }: { scale: ScaleDef }) {
+  const url = sourceUrl(scale);
+  return (
+    <div className="scale-source">
+      <div className="muted small"><b>Источник.</b> {sourceLine(scale)}</div>
+      {scale.id === 'feline_grimace_scale' && <div className="muted small">{FGS_ATTRIBUTION}</div>}
+      {url && <div className="muted small"><a href={url} target="_blank" rel="noreferrer">{url}</a></div>}
+    </div>
+  );
+}
+
+function ResultBlock({ scale, a, species }: { scale: ScaleDef; a: ScaleAssessment; species?: string }) {
+  if (a.specialState) {
+    const st = scale.special_states?.find(s => s.id === a.specialState);
+    return <div className="info">{st?.text_ru}</div>;
+  }
+  if (a.total == null) return <div className="muted small">Чтобы получить итог, заполните все пункты.</div>;
+  const th = thresholdFor(scale, a.total);
+  const notes = thresholdFootnotes(scale, a.total, species);
+  return (
+    <div className="info scale-result">
+      <div><b>Итог: {formatTotal(scale, a)}</b></div>
+      {th && <div>{th.meaning_ru}</div>}
+      {notes.map(n => <div key={n} className="scale-fn">Сноска: {n}</div>)}
+      {scale.id === 'feline_grimace_scale' && a.aboveCutoff != null && (
+        <div>{a.aboveCutoff ? 'Выше порога (> 0,39).' : 'Не выше порога (≤ 0,39).'}</div>
+      )}
+      {scale.threshold_note_ru && <div className="muted small">{scale.threshold_note_ru}</div>}
+    </div>
+  );
+}
+
+export function ScaleSheet({ day, species, scaleId, existing, locked, onClose }: {
+  day: PatientDay; species?: string; scaleId?: string; existing?: MarkEvent; locked: boolean; onClose: () => void;
+}) {
+  const [me] = useInitials();
+  const scale = scaleById(existing?.rowId || scaleId || '');
+  if (!scale) return null;
+  const saved = existing?.scale;
+  const [answers, setAnswers] = useState<Record<string, ScaleAnswer>>(saved?.answers ?? {});
+  const [special, setSpecial] = useState<string | undefined>(saved?.specialState);
+  const [confirmVoid, setConfirmVoid] = useState(false);
+  const readonly = locked || (!!existing && existing.status !== 'void');
+  const a = useMemo(() => scoreAssessment(scale, answers, special), [scale, answers, special]);
+  const ok = !readonly && !!me && (a.total != null || !!special);
+
+  const setScore = (itemId: string, score: ScaleAnswer) => {
+    if (readonly) return;
+    setSpecial(undefined);
+    if (scale.scoring_mode === 'single_row_select') {
+      const next: Record<string, ScaleAnswer> = {};
+      for (const it of scale.items) next[it.id] = score;
+      setAnswers(next);
+    } else {
+      setAnswers(x => ({ ...x, [itemId]: score }));
+    }
+  };
+  const setState = (id: string) => {
+    if (readonly) return;
+    setSpecial(s => s === id ? undefined : id);
+    setAnswers({});
+  };
+
+  const save = async () => {
+    if (!ok || !me) return;
+    const at = new Date();
+    await addEvent({
+      patientDayId: day.id, kind: 'scale', rowId: scale.id,
+      slot: slotIndexOf(day.date, at) ?? 0, time: at.toISOString(),
+      value: eventSummary(scale, a), status: 'done', authorInitials: me, scale: a,
+    });
+    onClose();
+  };
+  const voidIt = async () => {
+    if (!existing || !me) return;
+    await addEvent({
+      patientDayId: day.id, kind: 'scale', rowId: scale.id,
+      slot: existing.slot, time: existing.time, value: existing.value, status: 'void',
+      authorInitials: me, scale: existing.scale, reason: 'отмена оценки',
+    });
+    onClose();
+  };
+
+  const rowScore = scale.scoring_mode === 'single_row_select' ? scale.items.map(i => answers[i.id]).find(v => v !== undefined) : undefined;
+
+  return (
+    <Sheet title={scale.name_ru} onClose={onClose}>
+      <NeedInitials />
+      {existing?.status === 'void' && <div className="info" style={{ marginBottom: 10 }}>Эта оценка отменена.</div>}
+      {scale.id === 'feline_grimace_scale' && <div className="scale-fn" style={{ marginBottom: 8 }}>{FGS_ATTRIBUTION}</div>}
+      {scale.id === 'modified_glasgow_coma_scale' && <div className="scale-fn" style={{ marginBottom: 8 }}>Сноска: {MGCS_CAT_FOOTNOTE}</div>}
+      {scale.selection_rule_ru && <div className="muted small" style={{ marginBottom: 8 }}>{scale.selection_rule_ru}</div>}
+      {scale.scoring_rule_ru && <div className="muted small" style={{ marginBottom: 8 }}>{scale.scoring_rule_ru}</div>}
+      {scale.species_note_ru && <div className="muted small" style={{ marginBottom: 8 }}>{scale.species_note_ru}</div>}
+
+      {scale.special_states && scale.special_states.length > 0 && (
+        <div style={{ marginBottom: 12 }}>
+          <div className="muted small" style={{ margin: '4px 2px 6px' }}>Особые состояния (вместо балла)</div>
+          <div className="seg wrap">
+            {scale.special_states.map(st => (
+              <button key={st.id} className={special === st.id ? 'on' : ''} onClick={() => setState(st.id)}>{st.text_ru}</button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {scale.scoring_mode === 'single_row_select' && (
+        <div className="scalerows">
+          {scale.items[0].options.filter(o => o.score != null).map(opt => {
+            const on = !special && rowScore === opt.score;
+            return (
+              <button key={String(opt.score)} className={`scalerow ${on ? 'on' : ''}`} onClick={() => setScore(scale.items[0].id, opt.score)}>
+                <b className="scorenum">{opt.score}</b>
+                <div className="scalecols">
+                  {scale.items.map(it => {
+                    const cell = it.options.find(o => o.score === opt.score);
+                    return (
+                      <div key={it.id} className="scalecol">
+                        <div className="muted small">{it.label_ru}</div>
+                        {lines(cell?.text_ru ?? '').map((ln, i) => <div key={i}>{ln}</div>)}
+                      </div>
+                    );
+                  })}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {scale.scoring_mode === 'single_select' && (
+        <div className="scalerows">
+          {scale.items[0].options.filter(o => o.score != null).map(opt => {
+            const on = answers[scale.items[0].id] === opt.score;
+            const fn = scale.id === 'wsava_bcs_cat_9' && opt.score === 6;
+            return (
+              <button key={String(opt.score)} className={`scalerow ${on ? 'on' : ''}`} onClick={() => setScore(scale.items[0].id, opt.score)}>
+                <b className="scorenum">{opt.score}</b>
+                <div>
+                  {lines(opt.text_ru).map((ln, i) => <div key={i}>{ln}</div>)}
+                  {fn && scale.footnotes?.[0] && <div className="scale-fn">Сноска: {scale.footnotes[0].text_ru}</div>}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {scale.scoring_mode === 'sum_of_items' && scale.items.map(it => (
+        <div key={it.id} className="scaleitem-block">
+          <div className="muted small" style={{ margin: '10px 2px 6px' }}>{it.label_ru}</div>
+          <div className="seg wrap">
+            {it.options.map((opt, i) => {
+              const label = opt.score == null ? 'оценить невозможно' : String(opt.score);
+              const on = !special && answers[it.id] === opt.score;
+              return (
+                <button key={i} className={on ? 'on' : ''} onClick={() => setScore(it.id, opt.score)}>{label}</button>
+              );
+            })}
+          </div>
+          {it.options.filter(o => o.score != null).map(opt => (
+            <div key={String(opt.score)} className={`scale-opt ${answers[it.id] === opt.score ? 'hl' : ''}`}>
+              <b>{opt.score}</b>
+              <div>{lines(opt.text_ru).map((ln, i) => <div key={i}>{ln}</div>)}</div>
+            </div>
+          ))}
+        </div>
+      ))}
+
+      <div style={{ marginTop: 14 }}>
+        <ResultBlock scale={scale} a={existing && readonly ? (existing.scale ?? a) : a} species={species} />
+      </div>
+      {scale.caveats_ru && scale.caveats_ru.length > 0 && (
+        <div className="muted small" style={{ marginTop: 8 }}>{scale.caveats_ru.join(' ')}</div>
+      )}
+      <SourceBlock scale={scale} />
+      <div className="muted small" style={{ marginTop: 8 }}>{DOCTOR_DECIDES}</div>
+      <div className="actions sticky-actions">
+        {existing && existing.status !== 'void' && !locked && (confirmVoid
+          ? <button className="btn danger" disabled={!me} onClick={() => void voidIt()}>Точно отменить оценку</button>
+          : <button className="btn danger" onClick={() => setConfirmVoid(true)}>Отменить оценку</button>)}
+        {!readonly && <button className="btn pri" disabled={!ok} onClick={() => void save()}>Сохранить оценку</button>}
+      </div>
+    </Sheet>
+  );
+}

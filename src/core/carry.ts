@@ -5,6 +5,7 @@ export interface MonEventLike { rowId: string; slot: number; value: MonValue | n
 export function isEmptyValue(v: MonValue | null | undefined): boolean {
   if (v == null) return true;
   if (typeof v === 'string') return v.trim() === '';
+  if (typeof v !== 'object' || !('sys' in v)) return false;
   return v.sys.trim() === '' && v.dia.trim() === '' && v.map.trim() === '';
 }
 

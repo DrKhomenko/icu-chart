@@ -67,7 +67,7 @@ export interface InfEvent extends Stamp {
   solution: string; additives: string; rate: string; rateUnit: string; auto?: boolean;
   authorInitials: string; createdAt: string; deviceId: string; voidedAt?: string; voidedBy?: string;
 }
-export type EventKind = 'rx' | 'mon' | 'weight' | 'lab';
+export type EventKind = 'rx' | 'mon' | 'weight' | 'lab' | 'scale';
 /** Отметка — только добавление, ничего не перезаписывается (готово к синхронизации нескольких устройств). */
 export interface MarkEvent extends Stamp {
   id: string; patientDayId: string; kind: EventKind; rowId: string; slot: number; time: string;
@@ -76,6 +76,8 @@ export interface MarkEvent extends Stamp {
   flags?: Record<string, Flag>; normsVersionId?: string;
   /** Общая заметка часа (быстрый ввод). Не заменяет значение строки. */
   note?: string;
+  /** Оценка клинической шкалы (kind === 'scale'). Старые клиенты поле игнорируют. */
+  scale?: import('../core/scales').ScaleAssessment;
   authorInitials: string; createdAt: string; deviceId: string;
 }
 /** Фото: пациента (scope «patient») или строки/часа листа (scope «row», подпись — например «Рана»). Сжато на устройстве; удаление — только пометка. */

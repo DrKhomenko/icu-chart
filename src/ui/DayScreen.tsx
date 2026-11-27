@@ -16,6 +16,7 @@ import { activeOutcome, outcomeLabel } from '../core/outcome';
 import { buildInfusions, fmtMl, infusionTotal, overlapsDay, rateText, segEnd, sumTotals, type InfusionView } from '../core/infusion';
 import { InfusionSheet, OutcomeSheet } from './lifecycle';
 import { DayNav, DaysSheet } from './DaysSheet';
+import { ScaleListCard, ScalePickSheet, ScaleSheet } from './scales';
 import { countsByDay, type DayCounts } from '../core/audit';
 import { useNow, useRefList } from './common';
 import { PhotoSheet } from './PhotoSheet';
@@ -24,7 +25,9 @@ import { FreqSheet, HeaderSheet, LabSheet, MarkSheet, QuickEntry, RxSheet, Block
 export type Open =
   | { t: 'header' } | { t: 'weight' } | { t: 'freq'; rowId: string } | { t: 'rx'; rx?: Prescription }
   | { t: 'quick'; slot: number } | { t: 'mark'; task: Task } | { t: 'lab'; slot: number } | { t: 'inf'; infusionId: string | null } | { t: 'outcome' } | { t: 'diet' } | { t: 'days' }
-  | { t: 'photo'; scope: 'patient' | 'row'; slot?: number; caption?: string } | null;
+  | { t: 'photo'; scope: 'patient' | 'row'; slot?: number; caption?: string }
+  | { t: 'scalepick' } | { t: 'scale'; scaleId?: string; event?: MarkEvent }
+  | null;
 
 /** mon — замер: просрочка только красным контуром, без заливки и «!». Красная заливка с «!» — только у назначений. */
 export function Dot({ st, small, mon }: { st: CellState; small?: boolean; mon?: boolean }) {
@@ -75,7 +78,7 @@ export function DayScreen({ dayId, onBack, onOpen, topRight }: { dayId: string; 
   const outcome = activeOutcome(outcomes);
   const locked = !!outcome || !!day.closedAt;
   // После исхода открываются только шапка (правка), исход (просмотр/отмена) и инфузия (просмотр).
-  const setOpen = (o: Open) => { if (locked && o && !['header', 'outcome', 'inf', 'days'].includes(o.t)) return; setOpenRaw(o); };
+  const setOpen = (o: Open) => { if (locked && o && !['header', 'outcome', 'inf', 'days', 'scale'].includes(o.t)) return; setOpenRaw(o); };
   const dayFrom = dayStart(day.date).getTime(), dayTo = dayFrom + 24 * 3600000;
   const infViews = buildInfusions(infEvents).filter(v => overlapsDay(v, dayFrom, dayTo));
   const pPhoto = photos.filter(p => p.scope === 'patient').sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
@@ -144,6 +147,7 @@ export function DayScreen({ dayId, onBack, onOpen, topRight }: { dayId: string; 
               <div className="kv"><span>% от сут. N</span><b>{day.diet.percentRer || '—'}</b></div>
               <div className="kv"><span>Вода</span><b>{day.diet.water || '—'}</b></div></div>
           </button>
+          <ScaleListCard species={patient?.species} events={events} locked={locked} onNew={() => setOpen({ t: 'scalepick' })} onOpen={ev => setOpen({ t: 'scale', event: ev })} />
         </div>
 
         <div className="h"><span>Журнал правок</span><button className="link" onClick={() => setShowLog(!showLog)}>{showLog ? 'Скрыть' : `Показать (${edits.length})`}</button></div>
@@ -269,6 +273,8 @@ function Sheets(p: { outcome: Outcome | null; locked: boolean; onOpen: (id: stri
     case 'lab': return <LabSheet day={p.day} slot={open.slot} events={p.events} onClose={close} />;
     case 'inf': return <InfusionSheet key={open.infusionId ?? 'new'} day={p.day} infusionId={open.infusionId} weightKg={p.weightKg} locked={p.locked} onClose={close} />;
     case 'outcome': return <OutcomeSheet day={p.day} patient={p.patient} outcome={p.outcome} onClose={close} />;
+    case 'scalepick': return <ScalePickSheet species={p.patient?.species} onPick={id => p.setOpen({ t: 'scale', scaleId: id })} onClose={close} />;
+    case 'scale': return (open.event || open.scaleId) ? <ScaleSheet day={p.day} species={p.patient?.species} scaleId={open.scaleId} existing={open.event} locked={p.locked} onClose={close} /> : null;
     case 'days': return <DaysSheet patient={p.patient} days={p.allDays} currentId={p.day.id} counts={p.dayCounts} locked={p.locked} onOpen={p.onOpen} onClose={close} />;
     case 'diet': return <BlockSheet day={p.day} block="diet" weightKg={p.weightKg} onClose={close} />;
     case 'photo': return <PhotoSheet key={`${open.scope}${open.slot ?? ''}${open.caption ?? ''}`} day={p.day} patient={p.patient} scope={open.scope} slot={open.slot} caption={open.caption} nowSlot={slotIndexOf(p.day.date, p.now)} onClose={close} />;
