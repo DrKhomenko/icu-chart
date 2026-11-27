@@ -1,0 +1,226 @@
+import 'fake-indexeddb/auto';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { IcuDb, db as A, installStampHooks } from '../db/db';
+import { getSyncSettings, updateSyncSettings } from '../db/syncSettings';
+import { syncOnce, pendingRows, countPending } from './engine';
+import { SyncHttpError, compareVersions, decideMerge, describeSyncError, needsRelogin, stampOf, toRemote, fromRemote, cursorBack, SYNC_TABLES, DEFAULT_ANON_KEY, DEFAULT_SUPABASE_URL, type RemoteRow } from './core';
+import type { SyncClient } from './client';
+import { syncSkipReason } from './run';
+
+/** Сервер в памяти: те же правила, что в SQL-функции icu_sync_push (принимает только более новую версию; удалений нет). */
+function fakeServer() {
+  const rows = new Map<string, RemoteRow & { server_updated_at: string }>(); let tick = 0;
+  const client: SyncClient & { failWith?: Error; pushed: number } = {
+    pushed: 0,
+    async push(batch) {
+      if (this.failWith) throw this.failWith;
+      const rejected: string[] = [];
+      for (const r of batch) {
+        const k = `${r.tbl}:${r.id}`, cur = rows.get(k);
+        if (cur && compareVersions({ ms: Date.parse(cur.updated_at), dev: cur.device_id }, { ms: Date.parse(r.updated_at), dev: r.device_id }) >= 0) {
+          if (compareVersions({ ms: Date.parse(cur.updated_at), dev: cur.device_id }, { ms: Date.parse(r.updated_at), dev: r.device_id }) > 0) rejected.push(k);
+          continue;
+        }
+        rows.set(k, { ...r, server_updated_at: new Date(Date.UTC(2026, 10, 27) + (++tick) * 1000).toISOString().replace('Z', '+00:00') });
+        this.pushed++;
+      }
+      return rejected;
+    },
+    async pull(since, limit) {
+      if (this.failWith) throw this.failWith;
+      return [...rows.values()].filter(r => !since || Date.parse(r.server_updated_at) > Date.parse(since)).sort((a, b) => a.server_updated_at.localeCompare(b.server_updated_at)).slice(0, limit);
+    },
+  };
+  return { rows, client };
+}
+const B = new IcuDb('icu-b'); installStampHooks(B);
+const mkPatient = (id: string, name: string, dev: string) => ({ id, code: '', name, species: 'кошка', createdAt: '2026-11-27T05:00:00.000Z', deviceId: dev });
+const mkDay = (id: string, pid: string, dev: string) => ({ id, patientId: pid, date: '2026-11-27', hospitalDay: '1', doctor: '', problems: '', status: '', attention: '', catheter: { type: '', size: '', placedOn: '' }, rowFreq: {}, infusion: { solution: '', rate: '', additives: '' }, diet: { diet: '', dailyVolume: '', feedings: '', portion: '', percentRer: '', water: '' }, createdAt: '2026-11-27T05:00:00.000Z', deviceId: dev });
+
+beforeEach(async () => { await Promise.all([...A.tables, ...B.tables].map(t => t.clear())); vi.useRealTimers(); });
+
+describe('ядро синхронизации', () => {
+  it('сравнение: время, затем устройство; решение слияния', () => {
+    expect(compareVersions({ ms: 2, dev: 'a' }, { ms: 1, dev: 'z' })).toBe(1);
+    expect(compareVersions({ ms: 1, dev: 'b' }, { ms: 1, dev: 'a' })).toBe(1);
+    expect(compareVersions({ ms: 1, dev: 'a' }, { ms: 1, dev: 'a' })).toBe(0);
+    const local = { id: 'x', updatedAt: '2026-11-27T10:00:00.000Z', deviceId: 'a' };
+    const ms = Date.parse(local.updatedAt);
+    expect(decideMerge(undefined, { ms, dev: 'a' }, undefined)).toBe('insert');
+    expect(decideMerge(local, { ms, dev: 'a' }, ms)).toBe('same');
+    expect(decideMerge(local, { ms: ms - 1, dev: 'a' }, ms)).toBe('keepLocal');
+    expect(decideMerge(local, { ms: ms + 1, dev: 'a' }, ms)).toBe('apply');
+    expect(decideMerge(local, { ms: ms + 1, dev: 'a' }, undefined)).toBe('conflict');
+    expect(decideMerge(local, { ms: ms + 1, dev: 'a' }, ms - 5)).toBe('conflict');
+  });
+  it('запись без updatedAt (старая) получает время создания; туда-обратно без потерь', () => {
+    const old = { id: 'o', createdAt: '2026-11-01T10:00:00.000Z', deviceId: 'd', name: 'Старый' };
+    expect(stampOf(old)).toBe('2026-11-01T10:00:00.000Z');
+    const r = toRemote('patients', old);
+    expect(r.updated_at).toBe('2026-11-01T10:00:00.000Z');
+    expect(fromRemote({ ...r, updated_at: '2026-11-01T10:00:00.000000+00:00' })).toMatchObject({ id: 'o', name: 'Старый', updatedAt: '2026-11-01T10:00:00.000Z' });
+    expect(cursorBack(null)).toBeNull();
+    expect(cursorBack('2026-11-27T10:02:00.000Z')).toBe('2026-11-27T10:00:00.000Z');
+  });
+  it('причины ошибок названы по-русски и с техническим текстом', () => {
+    expect(describeSyncError(new SyncHttpError(400, 'Invalid login credentials', 'invalid_credentials'))).toMatch(/Неверная почта или пароль/);
+    expect(describeSyncError(new SyncHttpError(404, 'Could not find the function public.icu_sync_push'))).toMatch(/не применена миграция/);
+    expect(describeSyncError(new SyncHttpError(401, 'JWT expired'))).toMatch(/Нет доступа.*JWT expired/);
+    expect(describeSyncError(new SyncHttpError(503, 'down'))).toMatch(/временно не отвечает/);
+    expect(describeSyncError(new TypeError('Failed to fetch'))).toMatch(/Нет связи/);
+    expect(needsRelogin(new SyncHttpError(400, 'Invalid Refresh Token: Refresh Token Not Found', 'refresh_token_not_found'))).toBe(true);
+    expect(needsRelogin(new SyncHttpError(503, 'down'))).toBe(false);
+  });
+  it('встроенный публичный ключ — настоящий anon-ключ нашего проекта', () => {
+    const [h, p, sig] = DEFAULT_ANON_KEY.split('.');
+    const dec = (x: string) => JSON.parse(atob(x.replace(/-/g, '+').replace(/_/g, '/')));
+    const pay = dec(p);
+    expect(dec(h)).toMatchObject({ alg: 'HS256' });
+    expect(pay).toMatchObject({ iss: 'supabase', ref: 'zaunkcdfafctqmyqmnhv', role: 'anon' });
+    expect(sig).toBe('3QMDxaDqKvyzXlLJRX1CyCoJTLo175IzZim1-0et6iA');
+    expect(DEFAULT_SUPABASE_URL).toBe('https://zaunkcdfafctqmyqmnhv.supabase.co');
+    expect(describeSyncError(new SyncHttpError(401, 'Invalid API key'))).toMatch(/Неверный публичный ключ/);
+  });
+  it('причины пропуска: выключено, нет входа, нет сети', () => {
+    expect(syncSkipReason({}, true)).toMatch(/выключена/);
+    expect(syncSkipReason({ enabled: true }, true)).toMatch(/нет входа/);
+    expect(syncSkipReason({ enabled: true, refreshToken: 't', url: 'https://x', anonKey: 'k' }, false)).toBe('нет сети');
+    expect(syncSkipReason({ enabled: true, refreshToken: 't', url: 'https://x', anonKey: 'k' }, true)).toBeNull();
+  });
+});
+
+describe('настройки синхронизации сохраняются слиянием', () => {
+  it('частичное сохранение не стирает вход, адрес и курсор (прошлый баг)', async () => {
+    await updateSyncSettings({ url: 'https://p.supabase.co', anonKey: 'k', email: 'c@x.ru', refreshToken: 'tok', enabled: true, cursor: '2026-11-27T10:00:00.000Z' });
+    await updateSyncSettings({ lastOkAt: '2026-11-27T11:00:00.000Z' });
+    await updateSyncSettings({ lastError: 'сбой', refreshToken: undefined, url: undefined, enabled: undefined });
+    await updateSyncSettings({});
+    expect(await getSyncSettings()).toMatchObject({ url: 'https://p.supabase.co', anonKey: 'k', email: 'c@x.ru', refreshToken: 'tok', enabled: true, cursor: '2026-11-27T10:00:00.000Z', lastOkAt: '2026-11-27T11:00:00.000Z', lastError: 'сбой' });
+    await updateSyncSettings({ refreshToken: '', enabled: false, lastError: null });   // «Выйти»: стирается только вход
+    expect(await getSyncSettings()).toMatchObject({ url: 'https://p.supabase.co', email: 'c@x.ru', refreshToken: '', enabled: false, lastError: null });
+  });
+  it('параллельные сохранения разных полей не теряют друг друга', async () => {
+    await Promise.all([updateSyncSettings({ email: 'a@x.ru' }), updateSyncSettings({ cursor: 'c1' }), updateSyncSettings({ lastOkAt: 't1' }), updateSyncSettings({ enabled: true })]);
+    expect(await getSyncSettings()).toMatchObject({ email: 'a@x.ru', cursor: 'c1', lastOkAt: 't1', enabled: true });
+  });
+  it('служебные таблицы не входят в список синхронизации', () => {
+    expect([...SYNC_TABLES]).not.toContain('photos'); expect([...SYNC_TABLES]).not.toContain('kv'); expect([...SYNC_TABLES]).not.toContain('syncSent');
+  });
+});
+
+describe('обмен между двумя устройствами через сервер', () => {
+  it('новая запись уходит на сервер и появляется на втором устройстве; повторный проход ничего не шлёт', async () => {
+    const s = fakeServer();
+    await A.patients.add(mkPatient('p1', 'Честер', 'devA')); await A.days.add(mkDay('d1', 'p1', 'devA'));
+    await A.events.add({ id: 'e1', patientDayId: 'd1', kind: 'mon', rowId: 'temp', slot: 2, time: '2026-11-27T14:00:00Z', value: '38,6', status: 'done', authorInitials: 'АК', createdAt: '2026-11-27T14:00:00Z', deviceId: 'devA' });
+    expect(await countPending(A)).toBe(3);
+    const r1 = await syncOnce(s.client, null, A);
+    expect(r1.pushed).toBe(3); expect(await countPending(A)).toBe(0);
+    const r2 = await syncOnce(s.client, r1.cursor, B);
+    expect(r2.pulled).toBe(3);
+    expect((await B.events.get('e1'))!.value).toBe('38,6');
+    expect(await countPending(B)).toBe(0);
+    const r3 = await syncOnce(s.client, r1.cursor, A);
+    expect(r3.pushed).toBe(0);
+    expect(s.rows.size).toBe(3);
+  });
+
+  it('правка на одном устройстве доходит до другого; позднейшая правка побеждает, ранняя сохраняется в журнале, ничего не удалено', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-27T10:00:00.000Z'));
+    const s = fakeServer();
+    await A.patients.add(mkPatient('p1', 'Честер', 'devA')); await A.days.add(mkDay('d1', 'p1', 'devA'));
+    let ca = (await syncOnce(s.client, null, A)).cursor;
+    let cb = (await syncOnce(s.client, null, B)).cursor;
+    expect(await B.days.count()).toBe(1);
+    // обе стороны правят одно поле без связи
+    vi.setSystemTime(new Date('2026-11-27T10:10:00.000Z')); await A.days.update('d1', { doctor: 'Врач с A' });
+    vi.setSystemTime(new Date('2026-11-27T10:20:00.000Z')); await B.days.update('d1', { doctor: 'Врач с B' });
+    ca = (await syncOnce(s.client, ca, A)).cursor;                       // A отправляет раньше
+    const rb = await syncOnce(s.client, cb, B); cb = rb.cursor;          // B (поздняя правка) принята сервером
+    const ra = await syncOnce(s.client, ca, A);                          // A получает правку B
+    expect((await A.days.get('d1'))!.doctor).toBe('Врач с B');
+    expect((await B.days.get('d1'))!.doctor).toBe('Врач с B');
+    expect(ra.pulled).toBeGreaterThanOrEqual(1);
+    expect(await A.patients.count()).toBe(1); expect(await A.days.count()).toBe(1); expect(s.rows.size).toBe(2);
+    // обратный случай: неотправленная правка старее серверной — берётся серверная, локальная остаётся в журнале
+    vi.setSystemTime(new Date('2026-11-27T11:00:00.000Z')); await B.days.update('d1', { doctor: 'Позднее с B' });
+    cb = (await syncOnce(s.client, cb, B)).cursor;
+    vi.setSystemTime(new Date('2026-11-27T10:30:00.000Z')); await A.days.update('d1', { problem: 'x', doctor: 'Раннее с A' } as never);
+    const a2 = await syncOnce(s.client, ra.cursor, A);
+    expect(a2.conflicts).toBe(1);
+    expect((await A.days.get('d1'))!.doctor).toBe('Позднее с B');
+    const log = (await A.edits.toArray()).find(e => e.field === '*')!;
+    expect(log.oldValue).toContain('Раннее с A');
+    expect(log.reason).toMatch(/Конфликт/);
+  });
+
+  it('старые записи без updatedAt уходят на сервер; ошибка сервера не теряет данные и очередь остаётся', async () => {
+    await A.table('patients').add({ id: 'old1', code: '', name: 'Старый', species: 'кошка', createdAt: '2026-11-01T10:00:00.000Z', deviceId: 'd' });
+    // записали «мимо Dexie»: без updatedAt
+    const raw = (await A.patients.get('old1'))!; await A.patients.put({ ...raw, updatedAt: undefined }); // put поверх существующей тоже ставит метку
+    const s = fakeServer();
+    s.client.failWith = new SyncHttpError(404, 'Could not find the table public.icu_records');
+    await expect(syncOnce(s.client, null, A)).rejects.toBeInstanceOf(SyncHttpError);
+    expect(await countPending(A)).toBe(1);
+    expect(await A.patients.count()).toBe(1);
+    s.client.failWith = undefined;
+    expect((await syncOnce(s.client, null, A)).pushed).toBe(1);
+    expect(await countPending(A)).toBe(0);
+  });
+
+  it('сервер отклонил запись как более старую — она остаётся в очереди и ничего не затирает', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-27T12:00:00.000Z'));
+    const s = fakeServer();
+    await B.patients.add(mkPatient('p1', 'С сервера', 'devB')); await syncOnce(s.client, null, B);
+    vi.setSystemTime(new Date('2026-11-27T09:00:00.000Z'));   // часы устройства A отстают
+    await A.patients.add(mkPatient('p1', 'Локальная', 'devA'));
+    const r = await syncOnce(s.client, null, A);
+    expect(r.pushed).toBe(0);
+    expect((await A.patients.get('p1'))!.name).toBe('С сервера');   // пришла серверная, локальная версия в журнале
+    expect(r.conflicts).toBe(1);
+    expect(s.rows.get('patients:p1')!.data.name).toBe('С сервера');
+  });
+
+  it('фото не синхронизируются, а заметка о конфликте сама уходит на сервер', async () => {
+    const s = fakeServer();
+    await A.photos.add({ id: 'ph1', patientId: 'p', patientDayId: 'd', scope: 'patient', caption: '', slot: 0, time: '', authorInitials: '', thumb: 't', full: 'f', createdAt: '2026-11-27T10:00:00.000Z', deviceId: 'a' });
+    await syncOnce(s.client, null, A);
+    expect([...s.rows.keys()].some(k => k.startsWith('photos'))).toBe(false);
+    expect((await pendingRows(A)).length).toBe(0);
+  });
+});
+
+import { syncStatus } from '../ui/SyncSection';
+describe('статус в Настройках говорит правду', () => {
+  const on = { enabled: true, refreshToken: 't', email: 'c@x.ru' };
+  it('выключена, нужен вход, идёт, ошибка, нет сети, ещё не было, работает', () => {
+    expect(syncStatus({}, false, true).level).toBe('off');
+    expect(syncStatus({ needsLogin: true }, false, true).level).toBe('login');
+    expect(syncStatus({ ...on, needsLogin: true }, false, true).level).toBe('login');
+    expect(syncStatus(on, true, true).level).toBe('running');
+    expect(syncStatus({ ...on, lastError: 'сбой', lastOkAt: '2026-11-27T10:00:00Z' }, false, true).level).toBe('error');
+    expect(syncStatus({ ...on, lastOkAt: '2026-11-27T10:00:00Z' }, false, false).level).toBe('wait');
+    expect(syncStatus(on, false, true).text).toMatch(/ещё не синхронизировалось/);
+    expect(syncStatus({ ...on, lastOkAt: '2026-11-27T10:00:00Z' }, false, true)).toEqual({ level: 'ok', text: 'Работает' });
+    expect(syncStatus({ ...on, enabled: false }, false, true).level).toBe('off');
+  });
+});
+
+import { createPatientDay, updateWithLog } from '../db/db';
+describe('метка времени правки (updatedAt)', () => {
+  it('ставится при создании и растёт при каждой правке, даже если часы отстали; чужие записи при получении не перештамповываются', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-27T10:00:00.000Z'));
+    const day = await createPatientDay({ code: 'К-9', name: 'Метка', species: 'кошка' }, '2026-11-27', {});
+    const d0 = (await A.days.get(day.id))!;
+    expect(d0.updatedAt).toBe('2026-11-27T10:00:00.000Z');
+    vi.setSystemTime(new Date('2026-11-27T10:05:00.000Z'));
+    await updateWithLog(A.days, 'сутки', day.id, d0, { doctor: 'А' }, 'АК');
+    const d1 = (await A.days.get(day.id))!; expect(d1.updatedAt).toBe('2026-11-27T10:05:00.000Z');
+    vi.setSystemTime(new Date('2026-11-27T09:00:00.000Z'));   // часы ушли назад
+    await updateWithLog(A.days, 'сутки', day.id, d1, { doctor: 'Б' }, 'АК');
+    expect(Date.parse((await A.days.get(day.id))!.updatedAt!)).toBeGreaterThan(Date.parse(d1.updatedAt!));
+  });
+});

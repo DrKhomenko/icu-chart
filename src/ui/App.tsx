@@ -8,6 +8,8 @@ import { ApprovedOffer, ReferenceSheet } from './ReferenceSheet';
 import { APPROVED_FILE, APPROVED_TITLE, approvedText } from '../core/approved';
 import { ListsSheet } from './ListsSheet';
 import { AuditSheet } from './AuditSheet';
+import { SyncSection } from './SyncSection';
+import { startAutoSync } from '../sync/run';
 
 function applyTheme(t: string) { document.documentElement.classList.toggle('dark', t === 'dark'); }
 
@@ -19,6 +21,7 @@ export function App() {
   const [win, setWin] = useState(() => String(getDefaultWindow() ?? ''));
   useEffect(() => { applyTheme(theme); localStorage.setItem('icu.theme', theme); }, [theme]);
   useEffect(() => { if (dayId) sessionStorage.setItem('icu.open', dayId); else sessionStorage.removeItem('icu.open'); }, [dayId]);
+  useEffect(() => startAutoSync(), []);
   useEffect(() => { void seedApprovedReference().then(r => { if (r === 'offered') setSheet(s => s || 'approved'); }); }, []);
 
   const meChip = <button className={`chip ${me ? '' : 'warn'}`} onClick={() => setSheet('me')}>{me || 'Инициалы'}</button>;
@@ -48,6 +51,7 @@ export function App() {
               const url = URL.createObjectURL(new Blob([approvedText()], { type: 'application/json' }));
               const a = document.createElement('a'); a.href = url; a.download = APPROVED_FILE; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000);
             }}>Скачать {APPROVED_TITLE}</button>
+            <SyncSection />
             <div className="fl muted small" style={{ marginTop: 8 }}>Тема</div>
             <div className="seg">
               <button className={theme === 'light' ? 'on' : ''} onClick={() => setTheme('light')}>Светлая</button>

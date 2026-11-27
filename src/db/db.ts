@@ -11,8 +11,12 @@ import { activeOutcome, outcomeLabel, validateOutcome } from '../core/outcome';
 import { buildInfusions } from '../core/infusion';
 import { hhmm } from '../core/day';
 import { diffNorms, emptyNorms, type Flag, type NormSet, type NormsData } from '../core/norms';
+import { SYNC_TABLES, stampMs } from '../sync/core';
+import { notifyLocalChange } from '../sync/bus';
 
-export interface Patient {
+/** Время последней правки записи (ставится автоматически, нужно синхронизации). У старых записей нет — берётся время создания. */
+export interface Stamp { updatedAt?: string }
+export interface Patient extends Stamp {
   id: string; code: string; name: string; species: string; createdAt: string; deviceId: string;
   /** Дата рождения ГГГГ-ММ-ДД. Если неизвестна — приблизительный возраст на дату ввода (ageAsOf). */
   birthDate?: string; ageYears?: string; ageMonths?: string; ageAsOf?: string;
@@ -21,7 +25,7 @@ export interface Catheter { type: string; size: string; placedOn: string }
 export interface RowFreq { everyH: number | null; fromHour: number | null }
 export interface Infusion { solution: string; rate: string; rateUnit?: string; additives: string }
 export interface Diet { diet: string; dailyVolume: string; feedings: string; portion: string; percentRer: string; water: string }
-export interface PatientDay {
+export interface PatientDay extends Stamp {
   id: string; patientId: string; date: string; hospitalDay: string; doctor: string; problems: string;
   status: string; attention: string; severity?: '' | 'red' | 'yellow' | 'green'; normGroup?: '' | 'dog' | 'cat' | 'puppy' | 'kitten'; catheter: Catheter; rowFreq: Record<string, RowFreq>;
   infusion: Infusion; diet: Diet; createdAt: string; deviceId: string;
@@ -30,7 +34,7 @@ export interface PatientDay {
   /** Момент исхода пациента: после него новых отметок нет. Ставится и снимается вместе с исходом. */
   closedAt?: string;
 }
-export interface Prescription {
+export interface Prescription extends Stamp {
   id: string; patientDayId: string; drug: string; concentration: string; concUnit: string; doseMgKg: string;
   route: string; frequency: string; freqKind?: FreqKind; slots: number[]; windowMin: number | null; prescribedBy: string;
   createdAt: string; deviceId: string; cancelledAt: string | null; cancelledBy: string | null;
@@ -38,7 +42,7 @@ export interface Prescription {
   doseMg?: string; tabQty?: string;
 }
 /** Исход пациента. Не стирается: отмена — пометка voidedAt с причиной и записью в журнале. */
-export interface Outcome {
+export interface Outcome extends Stamp {
   id: string; patientId: string; patientDayId: string; kind: OutcomeKind; time: string; doctor: string; ownerConsent: boolean;
   authorInitials: string; createdAt: string; deviceId: string;
   /** Назначения, отменённые этим исходом, и остановленные им инфузии (для отката). */
@@ -46,14 +50,14 @@ export interface Outcome {
   voidedAt?: string; voidedBy?: string; voidReason?: string;
 }
 /** Запись об инфузии — только добавление. Одна инфузия = infusionId; start, затем change/stop. */
-export interface InfEvent {
+export interface InfEvent extends Stamp {
   id: string; patientId: string; patientDayId: string; infusionId: string; kind: InfKind; time: string;
   solution: string; additives: string; rate: string; rateUnit: string; auto?: boolean;
   authorInitials: string; createdAt: string; deviceId: string; voidedAt?: string; voidedBy?: string;
 }
 export type EventKind = 'rx' | 'mon' | 'weight' | 'lab';
 /** Отметка — только добавление, ничего не перезаписывается (готово к синхронизации нескольких устройств). */
-export interface MarkEvent {
+export interface MarkEvent extends Stamp {
   id: string; patientDayId: string; kind: EventKind; rowId: string; slot: number; time: string;
   value: MonValue | null; status: MarkStatus; reason?: string; carried?: boolean;
   /** Выход за норму, посчитанный в момент записи, и версия норм, по которой считали. Не пересчитывается. */
@@ -63,18 +67,18 @@ export interface MarkEvent {
   authorInitials: string; createdAt: string; deviceId: string;
 }
 /** Фото: пациента (scope «patient») или строки/часа листа (scope «row», подпись — например «Рана»). Сжато на устройстве; удаление — только пометка. */
-export interface Photo {
+export interface Photo extends Stamp {
   id: string; patientId: string; patientDayId: string; scope: 'patient' | 'row'; caption: string; slot: number; time: string;
   authorInitials: string; thumb: string; full: string; createdAt: string; deviceId: string; voidedAt?: string; voidedBy?: string;
 }
-export interface EditLog { id: string; entity: string; entityId: string; patientDayId: string; field: string; oldValue: string; newValue: string; authorInitials: string; at: string; deviceId: string }
+export interface EditLog extends Stamp { reason?: string; id: string; entity: string; entityId: string; patientDayId: string; field: string; oldValue: string; newValue: string; authorInitials: string; at: string; deviceId: string }
 
 /** Справочник препаратов / путей: каждая правка — новая версия целиком. */
 export type RefKind = 'drugs' | 'routes' | 'freqs' | 'staff' | 'mucosa' | 'stool' | 'vomit' | 'mental';
 export interface RefMap { drugs: Drug[]; routes: string[]; freqs: Freq[]; staff: Staff[]; mucosa: Mucosa[]; stool: string[]; vomit: string[]; mental: string[] }
-export interface RefSet { id: string; kind: RefKind; version: number; createdAt: string; authorInitials: string; deviceId: string; items: RefMap[RefKind] }
+export interface RefSet extends Stamp { id: string; kind: RefKind; version: number; createdAt: string; authorInitials: string; deviceId: string; items: RefMap[RefKind] }
 
-class IcuDb extends Dexie {
+export class IcuDb extends Dexie {
   patients!: Table<Patient, string>;
   days!: Table<PatientDay, string>;
   prescriptions!: Table<Prescription, string>;
@@ -85,8 +89,11 @@ class IcuDb extends Dexie {
   photos!: Table<Photo, string>;
   outcomes!: Table<Outcome, string>;
   infEvents!: Table<InfEvent, string>;
-  constructor() {
-    super('icu-chart');
+  /** Служебные таблицы устройства (в резервную копию не входят): что уже отправлено на сервер и настройки синхронизации. */
+  syncSent!: Table<{ key: string; ms: number }, string>;
+  kv!: Table<{ key: string; value: unknown }, string>;
+  constructor(name = 'icu-chart') {
+    super(name);
     this.version(1).stores({
       patients: 'id, code',
       days: 'id, patientId, date',
@@ -99,9 +106,33 @@ class IcuDb extends Dexie {
     this.version(4).stores({ photos: 'id, patientId, patientDayId' });
     // v5: исходы и инфузии (новые таблицы), в карточках появились необязательные поля — старые данные открываются как были.
     this.version(5).stores({ outcomes: 'id, patientId', infEvents: 'id, patientId, infusionId' });
+    // v6: только служебные таблицы синхронизации; существующие таблицы и данные не трогаются.
+    this.version(6).stores({ syncSent: 'key', kv: 'key' });
   }
 }
 export const db = new IcuDb();
+export type IcuDbType = IcuDb;
+
+/** Метка времени правки: у каждой записи таблиц синхронизации при создании и при любой правке обновляется updatedAt (не меньше прежней +1 мс).
+ *  Транзакции синхронизации и импорта помечаются icuRaw — в них метки приходят готовыми и не переписываются. */
+type RawTrans = { icuRaw?: boolean } | null | undefined;
+export const markRaw = () => { const t = Dexie.currentTransaction as unknown as RawTrans; if (t) t.icuRaw = true; };
+export function installStampHooks(d: IcuDb) {
+  for (const name of SYNC_TABLES) {
+    const t = (d as unknown as Record<string, Table<Record<string, unknown>, string>>)[name];
+    t.hook('creating', (_pk, obj, trans) => {
+      if ((trans as unknown as RawTrans)?.icuRaw) return;
+      obj.updatedAt = nowIso();
+      notifyLocalChange();
+    });
+    t.hook('updating', (_mods, _pk, obj, trans) => {
+      if ((trans as unknown as RawTrans)?.icuRaw) return undefined;
+      notifyLocalChange();
+      return { updatedAt: new Date(Math.max(Date.now(), stampMs(obj as never) + 1)).toISOString() };
+    });
+  }
+}
+installStampHooks(db);
 
 export const uuid = () => (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(16).slice(2)}`);
 export const nowIso = () => new Date().toISOString();

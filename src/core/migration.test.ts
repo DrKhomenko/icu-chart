@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import Dexie from 'dexie';
 import { describe, expect, it } from 'vitest';
 
-describe('миграция базы v4 → v5', () => {
+describe('миграция базы v4 → v6 (v5: исходы и инфузии; v6: служебные таблицы синхронизации)', () => {
   it('старые данные (без новых полей) открываются, новые таблицы работают, возраст/исход/инфузии по умолчанию пусты', async () => {
     // база как была до обновления: версии 1–4
     const old = new Dexie('icu-chart');
@@ -22,12 +22,16 @@ describe('миграция базы v4 → v5', () => {
     const { rxLine } = await import('./lists');
     const { buildInfusions } = await import('./infusion');
     await m.db.open();
-    expect(m.db.verno).toBe(5);
+    expect(m.db.verno).toBe(6);
     const p = (await m.db.patients.get('p1'))!, d = (await m.db.days.get('d1'))!, r = (await m.db.prescriptions.get('r1'))!;
     expect(p.name).toBe('Старый'); expect(p.birthDate).toBeUndefined(); expect(ageText(p, d.date)).toBe('');
     expect(d.chronic).toBeUndefined(); expect(d.closedAt).toBeUndefined(); expect(d.infusion.solution).toBe('NaCl');
     expect(rxLine(r)).toBe('2 мг/кг · 10 мг/мл · в/в · BID');
     expect(await m.db.outcomes.count()).toBe(0); expect(buildInfusions(await m.db.infEvents.toArray())).toEqual([]);
+    // старые записи не переписаны (метки правки не добавлены задним числом), но синхронизация их видит как неотправленные
+    expect(p.updatedAt).toBeUndefined(); expect(await m.db.syncSent.count()).toBe(0); expect(await m.db.kv.count()).toBe(0);
+    const { pendingRows } = await import('../sync/engine');
+    expect((await pendingRows()).map(x => `${x.t}:${x.row.id}`)).toEqual(expect.arrayContaining(['patients:p1', 'days:d1', 'prescriptions:r1']));
     // новые сутки из старой карточки: хронические/аллергии появляются пустыми строками, диета переносится
     const n = await m.createNextDay(d, '2026-11-02');
     expect(n.chronic).toBe(''); expect(n.allergies).toBe(''); expect(n.diet.diet).toBe('обычная');
