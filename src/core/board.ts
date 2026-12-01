@@ -4,7 +4,7 @@ import type { MarkEvent, Patient, PatientDay, Prescription } from '../db/db';
 import { monSlots, overdueSplit, rxSlots, stateOf } from './compute';
 import { courseCounterText, startDateOf } from './course';
 import { hhmm, slotStart } from './day';
-import { rxLine } from './lists';
+import { rxParts } from './lists';
 import { MON_ROWS } from './rows';
 import { scaleById } from './scales';
 import { severityLabel, severityOf, severityRank, type Severity } from './severity';
@@ -145,7 +145,7 @@ export function buildBoardPatient(input: {
     pain: lastPain(events),
     rxs: rxs.map(r => ({
       id: r.id,
-      line: [r.drug, rxLine(r)].filter(Boolean).join(' · '),
+      line: [r.drug, rxParts(r).map(p => p.text).filter(t => t && t !== '—').join(' · ')].filter(Boolean).join(' · '),
       course: courseCounterText(r, day.date, startDateOf(r, day.date)),
       cancelled: !!r.cancelledAt,
     })),
