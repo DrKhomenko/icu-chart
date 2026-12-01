@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { PatientList } from './PatientList';
 import { DayScreen } from './DayScreen';
+import { BoardScreen, HandoverScreen } from './board';
 import { Field, InitialsPicker, Sheet, useInitials } from './common';
 import { getDefaultWindow, seedApprovedReference, setDefaultWindow } from '../db/db';
 import { NormsSheet } from './NormsSheet';
@@ -18,6 +19,7 @@ function applyTheme(t: string) { document.documentElement.classList.toggle('dark
 
 export function App() {
   const [dayId, setDayId] = useState<string | null>(() => sessionStorage.getItem('icu.open'));
+  const [home, setHome] = useState<'list' | 'board' | 'handover'>('list');
   const [me] = useInitials();
   const [sheet, setSheet] = useState<'' | 'me' | 'settings' | 'norms' | 'ref' | 'lists' | 'approved' | 'audit'>('');
   const [theme, setTheme] = useState(() => localStorage.getItem('icu.theme') || 'light');
@@ -34,7 +36,11 @@ export function App() {
       <BackupBanner />
       {dayId
         ? <DayScreen dayId={dayId} onBack={() => setDayId(null)} onOpen={setDayId} topRight={<>{meChip}{gear}</>} />
-        : <PatientList onOpen={setDayId} topRight={<>{meChip}{gear}</>} />}
+        : home === 'board'
+          ? <BoardScreen onOpen={setDayId} onList={() => setHome('list')} onHandover={() => setHome('handover')} topRight={<>{meChip}{gear}</>} />
+          : home === 'handover'
+            ? <HandoverScreen onOpen={setDayId} onBoard={() => setHome('board')} topRight={<>{meChip}{gear}</>} />
+            : <PatientList onOpen={setDayId} onBoard={() => setHome('board')} topRight={<>{meChip}{gear}</>} />}
       {sheet === 'me' && <Sheet title="Кто отмечает" onClose={() => setSheet('')}><InitialsPicker /></Sheet>}
       {sheet === 'ref' && <ReferenceSheet onClose={() => setSheet('')} />}
       {sheet === 'approved' && <ApprovedOffer onClose={() => setSheet('')} />}

@@ -13,7 +13,7 @@ import { countsByDay, sortDaysNewest } from '../core/audit';
 import { BrandMark } from './brand';
 import { rxsOnDay } from '../db/courseApply';
 
-export function PatientList({ onOpen, topRight }: { onOpen: (id: string) => void; topRight: ReactNode }) {
+export function PatientList({ onOpen, onBoard, topRight }: { onOpen: (id: string) => void; onBoard?: () => void; topRight: ReactNode }) {
   const now = useNow();
   const syncTick = useLiveQuery(() => db.kv.get('syncTick'), []);
   const data = useLiveQuery(async () => {
@@ -47,7 +47,10 @@ export function PatientList({ onOpen, topRight }: { onOpen: (id: string) => void
       <div className="main">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '4px 4px 14px' }}>
           <span className="muted dayrange"><span className="full">Сутки {ruDate(today)} · <span className="nowrap">12:00–11:00</span></span><span className="short">Сутки {ruDateShort(today)} · <span className="nowrap">12–11</span></span></span>
-          <button className="btn pri" onClick={() => setCreating(true)}>+ Пациент</button>
+          <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+            {onBoard && <button className="btn sec" type="button" onClick={onBoard}>Доска</button>}
+            <button className="btn pri" onClick={() => setCreating(true)}>+ Пациент</button>
+          </div>
         </div>
         {data && active.length === 0 && <div className="empty">Пациентов пока нет. Нажмите «+ Пациент».</div>}
         <div className="plist">

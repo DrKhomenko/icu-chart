@@ -1,0 +1,172 @@
+// Доска отделения и сводка передачи смены. Пороги и длительность смены не задаём:
+// окно «скоро» — 2 часа; просрочки и пропуски — по текущему листу суток (12:00–11:00).
+import type { MarkEvent, Patient, PatientDay, Prescription } from '../db/db';
+import { monSlots, overdueSplit, rxSlots, stateOf } from './compute';
+import { courseCounterText, startDateOf } from './course';
+import { hhmm, slotStart } from './day';
+import { rxLine } from './lists';
+import { MON_ROWS } from './rows';
+import { scaleById } from './scales';
+import { severityLabel, severityOf, severityRank, type Severity } from './severity';
+
+/** Утверждённые шкалы боли (не BCS, не стул, не mGCS). */
+export const PAIN_SCALE_IDS = ['csu_canine_acute_pain', 'csu_feline_acute_pain', 'feline_grimace_scale'] as const;
+
+export const SOON_HOURS = 2;
+
+export interface SoonRx { drug: string; time: string; at: number }
+export interface PainMark { time: string; at: number; author: string; text: string }
+export interface ShiftItem { label: string; time: string; author?: string }
+
+export interface BoardPatient {
+  patientId: string;
+  dayId: string;
+  name: string;
+  species: string;
+  severity: Severity;
+  severityText: string;
+  problems: string;
+  dayDate: string;
+  isToday: boolean;
+  overdue: number;
+  overdueRx: number;
+  overdueMon: number;
+  soon: SoonRx | null;
+  pain: PainMark | null;
+  rxs: { id: string; line: string; course: string; cancelled: boolean }[];
+  skipped: ShiftItem[];
+  overdueList: ShiftItem[];
+  handoverNote: string;
+}
+
+export function soonRx(
+  day: PatientDay,
+  rxs: readonly Prescription[],
+  events: readonly MarkEvent[],
+  now: Date,
+  defaultWindow: number | null,
+  aheadH = SOON_HOURS,
+): SoonRx | null {
+  const from = now.getTime();
+  const to = from + aheadH * 3600000;
+  let best: SoonRx | null = null;
+  for (const rx of rxs) {
+    if (rx.cancelledAt) continue;
+    for (const slot of rxSlots(rx, day.date)) {
+      const st = stateOf({ kind: 'rx', rowId: rx.id, slot }, day, rxs as Prescription[], events as MarkEvent[], now, defaultWindow);
+      if (st === 'done' || st === 'skipped' || st === 'overdue' || st === 'none') continue;
+      const start = slotStart(day.date, slot);
+      const at = start.getTime();
+      // due — текущий час, ещё не просрочено; planned — только в окне следующих часов.
+      if (st === 'planned' && (at < from || at > to)) continue;
+      if (st === 'due' && at > to) continue;
+      if (!best || at < best.at) best = { drug: rx.drug, time: hhmm(start), at };
+    }
+  }
+  return best;
+}
+
+export function lastPain(events: readonly MarkEvent[]): PainMark | null {
+  const list = events.filter(e => e.kind === 'scale' && e.status !== 'void' && e.scale && (PAIN_SCALE_IDS as readonly string[]).includes(e.scale.scaleId));
+  if (!list.length) return null;
+  list.sort((a, b) => b.time.localeCompare(a.time) || b.createdAt.localeCompare(a.createdAt));
+  const e = list[0];
+  const id = e.scale!.scaleId;
+  const short = id.startsWith('csu_') ? 'CSU' : id === 'feline_grimace_scale' ? 'FGS' : (scaleById(id)?.name_ru || id);
+  const tot = e.scale!.total != null ? `${e.scale!.total}${e.scale!.totalMax != null ? '/' + e.scale!.totalMax : ''}` : '';
+  const text = [short, tot].filter(Boolean).join(' ');
+  return { time: hhmm(e.time), at: new Date(e.time).getTime(), author: e.authorInitials, text };
+}
+
+export function skippedOnDay(rxs: readonly Prescription[], events: readonly MarkEvent[]): ShiftItem[] {
+  const byId = new Map(rxs.map(r => [r.id, r]));
+  const mon = Object.fromEntries(MON_ROWS.map(r => [r.id, r.label]));
+  return events
+    .filter(e => e.status === 'skipped' && (e.kind === 'rx' || e.kind === 'mon'))
+    .slice()
+    .sort((a, b) => a.time.localeCompare(b.time) || a.createdAt.localeCompare(b.createdAt))
+    .map(e => ({
+      label: e.kind === 'rx' ? (byId.get(e.rowId)?.drug || 'Назначение') : (mon[e.rowId] || e.rowId),
+      time: hhmm(e.time),
+      author: e.authorInitials,
+    }));
+}
+
+export function overdueListOf(
+  day: PatientDay,
+  rxs: readonly Prescription[],
+  events: readonly MarkEvent[],
+  now: Date,
+  defaultWindow: number | null,
+): ShiftItem[] {
+  const out: ShiftItem[] = [];
+  for (const rx of rxs) {
+    if (rx.cancelledAt) continue;
+    for (const slot of rxSlots(rx, day.date)) {
+      const st = stateOf({ kind: 'rx', rowId: rx.id, slot }, day, rxs as Prescription[], events as MarkEvent[], now, defaultWindow);
+      if (st === 'overdue') out.push({ label: rx.drug, time: hhmm(slotStart(day.date, slot)) });
+    }
+  }
+  for (const row of MON_ROWS) {
+    for (const slot of monSlots(day, row.id)) {
+      const st = stateOf({ kind: 'mon', rowId: row.id, slot }, day, rxs as Prescription[], events as MarkEvent[], now, defaultWindow);
+      if (st === 'overdue') out.push({ label: row.label, time: hhmm(slotStart(day.date, slot)) });
+    }
+  }
+  return out;
+}
+
+export function buildBoardPatient(input: {
+  patient: Patient;
+  day: PatientDay;
+  rxs: Prescription[];
+  events: MarkEvent[];
+  now: Date;
+  today: string;
+  defaultWindow: number | null;
+}): BoardPatient {
+  const { patient, day, rxs, events, now, today, defaultWindow } = input;
+  const od = overdueSplit(day, rxs, events, now, defaultWindow);
+  const sev = severityOf(day);
+  return {
+    patientId: patient.id,
+    dayId: day.id,
+    name: patient.name?.trim() || 'Без клички',
+    species: patient.species || '',
+    severity: sev,
+    severityText: severityLabel(sev),
+    problems: day.problems || '',
+    dayDate: day.date,
+    isToday: day.date === today,
+    overdue: od.rx + od.mon,
+    overdueRx: od.rx,
+    overdueMon: od.mon,
+    soon: soonRx(day, rxs, events, now, defaultWindow),
+    pain: lastPain(events),
+    rxs: rxs.map(r => ({
+      id: r.id,
+      line: [r.drug, rxLine(r)].filter(Boolean).join(' · '),
+      course: courseCounterText(r, day.date, startDateOf(r, day.date)),
+      cancelled: !!r.cancelledAt,
+    })),
+    skipped: skippedOnDay(rxs, events),
+    overdueList: overdueListOf(day, rxs, events, now, defaultWindow),
+    handoverNote: day.handoverNote ?? '',
+  };
+}
+
+export function sortBoard(rows: BoardPatient[]): BoardPatient[] {
+  return rows.slice().sort((a, b) => {
+    if (b.overdue !== a.overdue) return b.overdue - a.overdue;
+    const r = severityRank(a.severity) - severityRank(b.severity);
+    if (r) return r;
+    if (a.soon && b.soon && a.soon.at !== b.soon.at) return a.soon.at - b.soon.at;
+    if (!!a.soon !== !!b.soon) return a.soon ? -1 : 1;
+    return a.name.localeCompare(b.name, 'ru');
+  });
+}
+
+export function ownerKeysInBoard(row: BoardPatient): string[] {
+  const blob = JSON.stringify(row).toLowerCase();
+  return ['owner', 'владел', 'телефон', 'phone', 'address', 'адрес', 'email', 'согласие владельца'].filter(k => blob.includes(k));
+}

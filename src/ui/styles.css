@@ -272,3 +272,17 @@ input,textarea,select{font:inherit;color:inherit;background:none;border:0;outlin
 .scale-result{display:flex;flex-direction:column;gap:4px}
 
 .sheet .scale-result, .sheet .scale-source { scroll-margin-bottom: 90px; }
+
+.board-list{display:flex;flex-direction:column;gap:10px}
+.plist.handover-list{display:flex;flex-direction:column;gap:12px;grid-template-columns:none}
+.board-row{width:100%}
+.board-bang{color:var(--txt);background:var(--field);border:2px solid var(--txt);border-radius:8px;padding:2px 8px;margin-right:4px}
+.board-bang b{font-size:18px;letter-spacing:0}
+.board-meta{display:flex;flex-wrap:wrap;gap:8px 14px;margin-top:6px;font-size:15px}
+.board-pain{margin-top:6px;font-size:14px;line-height:1.35}
+.handover-block{font-size:15px;line-height:1.4}
+.handover-block ul{margin:4px 0 0;padding-left:18px}
+.handover-note{display:flex;flex-direction:column;gap:6px;font-size:14px}
+.handover-note textarea{width:100%;min-height:72px;border-radius:12px;border:1px solid var(--line2);background:var(--field);color:var(--txt);font:inherit;padding:10px 12px}
+.handover-print-card{border:0.4pt solid #000;padding:2mm 3mm;margin:0 0 2.5mm;break-inside:avoid;page-break-inside:avoid}
+.handover-print-card p{margin:0 0 1mm}

@@ -31,6 +31,8 @@ export interface PatientDay extends Stamp {
   infusion: Infusion; diet: Diet; createdAt: string; deviceId: string;
   /** Хронические проблемы и аллергии: копируются в следующие сутки. Диета — day.diet.diet. */
   chronic?: string; allergies?: string;
+  /** Заметка передачи смены (эти сутки). На новые сутки не переносится. */
+  handoverNote?: string;
   /** Момент исхода пациента: после него новых отметок нет. Ставится и снимается вместе с исходом. */
   closedAt?: string;
 }
@@ -187,7 +189,7 @@ export async function createNextDay(prev: PatientDay, date: string): Promise<Pat
   const n = Number(prev.hospitalDay);
   // Диета (diet.diet), хронические проблемы и аллергии переносятся автоматически; исход и тяжесть — нет.
   const day: PatientDay = { ...prev, id: uuid(), date, hospitalDay: isFinite(n) && prev.hospitalDay ? String(n + 1) : '', severity: '',
-    chronic: prev.chronic ?? '', allergies: prev.allergies ?? '', closedAt: undefined, createdAt: nowIso(), deviceId: deviceId() };
+    chronic: prev.chronic ?? '', allergies: prev.allergies ?? '', handoverNote: '', closedAt: undefined, createdAt: nowIso(), deviceId: deviceId() };
   await db.days.add(day);
   const { ensureCoursesOnDay } = await import('./courseApply');
   await ensureCoursesOnDay(day);
