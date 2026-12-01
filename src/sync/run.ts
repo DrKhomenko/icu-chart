@@ -1,9 +1,9 @@
 import { getSyncSettings, updateSyncSettings, type SyncSettings } from '../db/syncSettings';
 import { db } from '../db/db';
 import type { Session } from './client';
-import { transports } from './transport';
+import { transport } from './transport';
 import { syncOnce, type SyncResult } from './engine';
-import { explainSyncError, needsRelogin, normalizeUrl, validServerUrl, ruRecords, serverKeyOf, DEFAULT_ICU_URL, SyncStepError, UserInputError, type Provider } from './core';
+import { explainSyncError, needsRelogin, normalizeUrl, validServerUrl, ruRecords, serverKeyOf, DEFAULT_ICU_URL, SyncStepError, UserInputError } from './core';
 import { notifyLocalChange, onLocalChange } from './bus';
 
 let session: Session | null = null;
@@ -17,21 +17,21 @@ export const isSyncRunning = () => running !== null;
 export function syncSkipReason(s: SyncSettings, online: boolean): string | null {
   if (!s.enabled) return 'синхронизация выключена';
   if (!s.refreshToken?.trim()) return 'нет входа — войдите почтой и паролем';
-  if (!s.url?.trim() || (s.provider === 'supabase' && !s.anonKey?.trim())) return 'не указан адрес сервера';
+  if (!s.url?.trim()) return 'не указан адрес сервера';
   if (!online) return 'нет сети';
   return null;
 }
 
-export interface ServerChoice { provider: Provider; url: string; anonKey: string }
+export interface ServerChoice { url: string }
 
 /**
- * Настройки от версии до переезда (нет поля provider): устройство было подключено к Supabase.
- * Основным становится сервер клиники; прежний вход снимается, чтобы показать «Войдите на новый сервер клиники».
- * Данные на устройстве не трогаются; при входе на новый сервер все записи встанут в очередь на отправку.
+ * Настройки со старого сервера (нет поля provider или выбран запасной вариант): переводим на сервер клиники.
+ * Прежний вход снимается, чтобы показать «Войдите на новый сервер клиники».
+ * Локальные записи и очередь отправки не трогаются; при входе на сервер клиники все записи уйдут заново.
  */
 export async function migrateSyncSettings(d = db): Promise<SyncSettings> {
   const s = await getSyncSettings(d);
-  if (s.provider) return s;
+  if (s.provider === 'icu') return s;
   const hadLogin = !!s.refreshToken?.trim();
   const next = await updateSyncSettings(hadLogin
     ? { provider: 'icu', url: DEFAULT_ICU_URL, anonKey: '', refreshToken: '', enabled: true, needsLogin: true, migratedFrom: 'supabase', cursor: null, cursorId: null, serverKey: '', lastError: null, lastErrorTech: null }
@@ -43,21 +43,17 @@ export async function migrateSyncSettings(d = db): Promise<SyncSettings> {
 /** Вход пользователем клиники. Пароль не хранится: сохраняется только токен обновления. Остальные настройки не затираются.
  *  Если сервер другой, чем в прошлый раз: курсор забора сбрасывается, все локальные записи ставятся в очередь на отправку. */
 export async function syncSignIn(email: string, password: string, choice?: Partial<ServerChoice>): Promise<void> {
-  const provider: Provider = choice?.provider ?? 'icu';
-  const tr = transports[provider];
-  const url = normalizeUrl(choice?.url?.trim() || tr.defaults.url);
-  const anonKey = (choice?.anonKey ?? tr.defaults.anonKey).trim();
+  const url = normalizeUrl(choice?.url?.trim() || transport.defaults.url);
   if (!validServerUrl(url)) throw new UserInputError('Адрес сервера должен начинаться с https://');
-  if (provider === 'supabase' && !anonKey) throw new UserInputError('Для Supabase нужен публичный ключ (anon)');
-  const s = await tr.signIn(url, anonKey, email.trim(), password);
+  const s = await transport.signIn(url, email.trim(), password);
   session = s;
-  const key = serverKeyOf(provider, url);
+  const key = serverKeyOf('icu', url);
   const cur = await getSyncSettings();
   if (cur.serverKey !== key) {
     await db.syncSent.clear();
     await updateSyncSettings({ cursor: null, cursorId: null, lastPushed: 0, lastPulled: 0, lastReceived: 0, lastConflicts: 0, lastFailedCount: 0, lastFailedDetail: null, lastOkAt: null });
   }
-  await updateSyncSettings({ provider, url, anonKey, serverKey: key, email: email.trim(), refreshToken: s.refreshToken, enabled: true, needsLogin: false, migratedFrom: null, lastError: null, lastErrorTech: null });
+  await updateSyncSettings({ provider: 'icu', url, anonKey: '', serverKey: key, email: email.trim(), refreshToken: s.refreshToken, enabled: true, needsLogin: false, migratedFrom: null, lastError: null, lastErrorTech: null });
   notifyLocalChange();
   emit();
 }
@@ -80,19 +76,17 @@ export function runSync(opts: { manual?: boolean } = {}): Promise<SyncResult | n
   if (running) return running;
   const p: Promise<SyncResult | null> = (async () => {
     const st = await migrateSyncSettings();
-    const provider: Provider = st.provider ?? 'icu';
-    const tr = transports[provider];
     const skip = syncSkipReason(st, navigator.onLine);
     if (skip) { if (opts.manual && st.enabled) await updateSyncSettings({ lastError: `Не выполнено: ${skip}`, lastErrorTech: null, lastAttemptAt: new Date().toISOString() }); return null; }
     await updateSyncSettings({ lastAttemptAt: new Date().toISOString() });
     try {
       if (!session || session.expiresAt - Date.now() < 60_000) {
         try {
-          session = await tr.refresh(st.url!, st.anonKey ?? '', st.refreshToken!);
+          session = await transport.refresh(st.url!, st.refreshToken!);
         } catch (e) { throw e instanceof SyncStepError ? e : new SyncStepError('refresh', e); }
         await updateSyncSettings({ refreshToken: session.refreshToken });
       }
-      const r = await syncOnce(tr.client(st.url!, st.anonKey ?? '', session.accessToken), st.cursor ?? null, db, st.cursorId ?? null);
+      const r = await syncOnce(transport.client(st.url!, session.accessToken), st.cursor ?? null, db, st.cursorId ?? null);
       const part = partialNote(r);
       await updateSyncSettings({
         cursor: r.cursor, cursorId: r.cursorId,
@@ -108,7 +102,7 @@ export function runSync(opts: { manual?: boolean } = {}): Promise<SyncResult | n
       return r;
     } catch (e) {
       session = null;
-      const x = explainSyncError(e, { online: navigator.onLine, provider });
+      const x = explainSyncError(e, { online: navigator.onLine, provider: 'icu' });
       await updateSyncSettings({ lastError: x.message, lastErrorTech: x.tech, needsLogin: needsRelogin(e) ? true : undefined, localSaveFailed: false });
       return null;
     }

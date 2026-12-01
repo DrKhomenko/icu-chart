@@ -26,6 +26,15 @@ describe('переезд на сервер клиники: настройки', 
     expect(await db.patients.count()).toBe(1);
     const again = await migrateSyncSettings(); expect(again).toEqual(s);          // повторно ничего не меняет
   });
+  it('явный выбор запасного сервера тоже переводится на сервер клиники, очередь и данные на месте', async () => {
+    await db.patients.add(mkPatient('p1'));
+    await db.syncSent.add({ key: 'patients:already', ms: 1 });
+    await updateSyncSettings({ provider: 'supabase', url: 'https://zaunkcdfafctqmyqmnhv.supabase.co', anonKey: 'k', email: 'z@x.ru', refreshToken: 'old', enabled: true, serverKey: serverKeyOf('supabase', 'https://zaunkcdfafctqmyqmnhv.supabase.co'), cursor: '2026-11-27T06:00:00.000Z' });
+    const s = await migrateSyncSettings();
+    expect(s).toMatchObject({ provider: 'icu', url: DEFAULT_ICU_URL, refreshToken: '', needsLogin: true, migratedFrom: 'supabase', cursor: null, email: 'z@x.ru' });
+    expect(await db.patients.count()).toBe(1);
+    expect(await db.syncSent.count()).toBe(1); // очередь не трогаем; при входе на сервер клиники уйдёт всё заново
+  });
   it('устройство, которое не входило, просто получает сервер клиники по умолчанию', async () => {
     const s = await migrateSyncSettings();
     expect(s).toMatchObject({ provider: 'icu', url: DEFAULT_ICU_URL }); expect(s.needsLogin).toBeUndefined();
@@ -43,7 +52,7 @@ describe('вход на сервер: смена сервера сбрасыва
     await updateSyncSettings({ provider: 'supabase', url: 'https://zaunkcdfafctqmyqmnhv.supabase.co', anonKey: 'k', serverKey: serverKeyOf('supabase', 'https://zaunkcdfafctqmyqmnhv.supabase.co'), cursor: '2026-11-27T06:00:00.000Z', cursorId: 'x', lastReceived: 7 });
     expect(await countPending()).toBe(0);
 
-    await syncSignIn('c@x.ru', 'pw-123456789', { provider: 'icu', url: 'http://localhost:8099' });
+    await syncSignIn('c@x.ru', 'pw-123456789', { url: 'http://localhost:8099' });
     expect(calls[0]).toBe('http://localhost:8099/auth/login');
     expect(await countPending()).toBe(5);
     expect(await getSyncSettings()).toMatchObject({ provider: 'icu', url: 'http://localhost:8099', cursor: null, cursorId: null, refreshToken: 'ref', needsLogin: false, migratedFrom: null, serverKey: 'icu|http://localhost:8099' });
@@ -51,18 +60,17 @@ describe('вход на сервер: смена сервера сбрасыва
     await db.syncSent.bulkPut((await db.patients.toArray()).map(p => ({ key: `patients:${p.id}`, ms: Date.parse(p.updatedAt ?? p.createdAt) })));
     await updateSyncSettings({ cursor: '2026-11-27T09:00:00.000Z' });
     await syncSignOut();
-    await syncSignIn('c@x.ru', 'pw-123456789', { provider: 'icu', url: 'http://localhost:8099/' });   // тот же сервер
+    await syncSignIn('c@x.ru', 'pw-123456789', { url: 'http://localhost:8099/' });   // тот же сервер
     expect(await countPending()).toBe(0);
     expect((await getSyncSettings()).cursor).toBe('2026-11-27T09:00:00.000Z');
   });
-  it('пароль не сохраняется; Supabase остаётся выбираемым запасным вариантом', async () => {
+  it('пароль не сохраняется; вход идёт только на сервер клиники', async () => {
     const urls: string[] = [];
     vi.stubGlobal('fetch', vi.fn(async (url: string) => { urls.push(String(url)); return json(200, tokens); }));
-    await syncSignIn('c@x.ru', 'secret-password-1', { provider: 'supabase', url: 'https://zaunkcdfafctqmyqmnhv.supabase.co', anonKey: 'anon' });
-    expect(urls[0]).toBe('https://zaunkcdfafctqmyqmnhv.supabase.co/auth/v1/token?grant_type=password');
+    await syncSignIn('c@x.ru', 'secret-password-1', { url: 'https://icu.152-234-212-35.sslip.io' });
+    expect(urls[0]).toBe('https://icu.152-234-212-35.sslip.io/auth/login');
     expect(JSON.stringify(await getSyncSettings())).not.toContain('secret-password-1');
-    await expect(syncSignIn('c@x.ru', 'p', { provider: 'supabase', url: 'https://x.supabase.co', anonKey: '' })).rejects.toThrow(/anon/);
-    await expect(syncSignIn('c@x.ru', 'p', { provider: 'icu', url: 'http://example.com' })).rejects.toThrow(/https/);
+    await expect(syncSignIn('c@x.ru', 'p', { url: 'http://example.com' })).rejects.toThrow(/https/);
   });
   it('адрес: https или localhost', () => {
     expect(validServerUrl('https://icu.152-234-212-35.sslip.io')).toBe(true);

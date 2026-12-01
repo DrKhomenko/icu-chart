@@ -184,7 +184,7 @@ describe('выгрузка покрывает синхронизацию; вос
     // другой случай: записи локально нет, в файле старая, на сервере уже более новая
     await db.events.delete(ev.id);
     const s = fakeServer();
-    await s.client.push([{ tbl: 'events', id: ev.id, data: { ...ev, value: 'с сервера', updatedAt: '2026-12-01T00:00:00.000Z' }, updated_at: '2026-12-01T00:00:00.000Z', device_id: 'other' }]);
+    await s.client.push([{ tbl: 'events', id: ev.id, data: { ...ev, value: 'с сервера', updatedAt: '2026-12-31T00:00:00.000Z' }, updated_at: '2026-12-31T00:00:00.000Z', device_id: 'other' }]);
     await applyImport(snap.file, 'АК');
     expect((await db.events.get(ev.id))!.value).not.toBe('с сервера'); // пока только из файла
     const r = await syncOnce(s.client, null, db);

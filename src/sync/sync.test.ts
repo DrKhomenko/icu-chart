@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { IcuDb, db as A, installStampHooks } from '../db/db';
 import { getSyncSettings, updateSyncSettings } from '../db/syncSettings';
 import { syncOnce, pendingRows, countPending } from './engine';
-import { SyncHttpError, compareVersions, decideMerge, describeSyncError, needsRelogin, stampOf, toRemote, fromRemote, normalizeRemote, jsonSafe, cursorBack, ruRecords, SYNC_TABLES, DEFAULT_ANON_KEY, DEFAULT_SUPABASE_URL, type RemoteRow } from './core';
+import { SyncHttpError, compareVersions, decideMerge, describeSyncError, needsRelogin, stampOf, toRemote, fromRemote, normalizeRemote, jsonSafe, cursorBack, ruRecords, SYNC_TABLES, DEFAULT_ICU_URL, type RemoteRow } from './core';
 import type { SyncClient } from './client';
 import { syncSkipReason } from './run';
 
@@ -75,7 +75,7 @@ describe('ядро синхронизации', () => {
   });
   it('причины ошибок названы по-русски и с техническим текстом', () => {
     expect(describeSyncError(new SyncHttpError(400, 'Invalid login credentials', 'invalid_credentials'))).toMatch(/Неверная почта или пароль/);
-    expect(describeSyncError(new SyncHttpError(404, 'Could not find the function public.icu_sync_push'))).toMatch(/не применена миграция/);
+    expect(describeSyncError(new SyncHttpError(404, 'Could not find the function public.icu_sync_push'))).toMatch(/Сервер клиники не нашёл нужный адрес/);
     expect(describeSyncError(new SyncHttpError(401, 'JWT expired'))).toMatch(/Нет доступа.*JWT expired/);
     expect(describeSyncError(new SyncHttpError(503, 'down'))).toMatch(/временно не отвечает/);
     expect(describeSyncError(new TypeError('Failed to fetch'), { online: false, step: 'push' })).toMatch(/Нет связи/);
@@ -90,15 +90,8 @@ describe('ядро синхронизации', () => {
     expect(needsRelogin(new SyncHttpError(400, 'Invalid Refresh Token: Refresh Token Not Found', 'refresh_token_not_found'))).toBe(true);
     expect(needsRelogin(new SyncHttpError(503, 'down'))).toBe(false);
   });
-  it('встроенный публичный ключ — настоящий anon-ключ нашего проекта', () => {
-    const [h, p, sig] = DEFAULT_ANON_KEY.split('.');
-    const dec = (x: string) => JSON.parse(atob(x.replace(/-/g, '+').replace(/_/g, '/')));
-    const pay = dec(p);
-    expect(dec(h)).toMatchObject({ alg: 'HS256' });
-    expect(pay).toMatchObject({ iss: 'supabase', ref: 'zaunkcdfafctqmyqmnhv', role: 'anon' });
-    expect(sig).toBe('3QMDxaDqKvyzXlLJRX1CyCoJTLo175IzZim1-0et6iA');
-    expect(DEFAULT_SUPABASE_URL).toBe('https://zaunkcdfafctqmyqmnhv.supabase.co');
-    expect(describeSyncError(new SyncHttpError(401, 'Invalid API key'))).toMatch(/Неверный публичный ключ/);
+  it('сервер по умолчанию — сервер клиники', () => {
+    expect(DEFAULT_ICU_URL).toBe('https://icu.152-234-212-35.sslip.io');
   });
   it('причины пропуска: выключено, нет входа, нет сети', () => {
     expect(syncSkipReason({}, true)).toMatch(/выключена/);
