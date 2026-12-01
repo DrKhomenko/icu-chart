@@ -1,0 +1,493 @@
+// Печатный лист суток ОРИТ: модель, клетки сетки и разбивка на страницы A4 альбом.
+// Номер «стр. N из M» ставится своей вёрсткой: в Safari / Chrome @page { @bottom-* } не даёт «из M».
+import type { InfEvent, MarkEvent, Outcome, Patient, PatientDay, Prescription } from '../db/db';
+import { ageText } from './age';
+import { overdueCount, monSlots, rxSlots, stateOf } from './compute';
+import { courseCounterText, isLastCourseDay, isMultiDayCourse, startDateOf, weightChanged } from './course';
+import { hhmm, hourLabel, HOURS, isNightSlot, isThirdHour, nextDayKey, ruDateShort, SLOTS } from './day';
+import { buildInfusions, fmtMl, infusionTotal, rateText, sumTotals } from './infusion';
+import { rxLine, showPm } from './lists';
+import { outcomeLabel } from './outcome';
+import { MON_ROWS, MON_ROW_BY_ID } from './rows';
+import { resultDetails, scaleById } from './scales';
+import { severityLabel, severityOf } from './severity';
+
+export const MODULE_VERSION = '0.1.0';
+export const CLINIC_NAME = 'Крымский ветеринарный госпиталь';
+export const PRINT_MARK = 'стр.';
+
+/** Высоты в мм для разбивки на A4 альбом (297×210), поля 8 мм. */
+export const PAGE_H_MM = 210;
+export const PAGE_W_MM = 297;
+/** Поля .print-page: 8mm сверху, 16mm снизу (там колонтитул). Не вычитать их повторно. */
+const PAD_TOP = 8;
+const PAD_BOTTOM = 16;
+const SAFETY = 12;
+const STRIP_H = 11;
+const PASSPORT_H = 15;
+const THEAD_H = 7;
+const SECTION_H = 5.2;
+const MON_ROW_H = 6.6;
+const RX_ROW_H = 9.8;
+const BLOCK_TITLE_H = 6;
+const BLOCK_LINE_H = 5;
+const NOTE_LINE_H = 5;
+
+export function dayRangeText(date: string): string {
+  return `${ruDateShort(date)} 12:00 – ${ruDateShort(nextDayKey(date))} 11:00`;
+}
+
+export function formatGeneratedAt(d: Date): string {
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${p(d.getDate())}.${p(d.getMonth() + 1)}.${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+export function footerLine(generatedAt: string, version: string, page: number, total: number): string {
+  return `Сформировано ${generatedAt} · версия модуля ${version} · стр. ${page} из ${total}`;
+}
+
+export type PrintCellKind = 'empty' | 'value' | 'done' | 'skipped' | 'planned' | 'overdue';
+
+export interface PrintCell {
+  text: string;
+  sub?: string;
+  kind: PrintCellKind;
+  bang: boolean;
+  night: boolean;
+  third: boolean;
+  oor: boolean;
+  carried: boolean;
+}
+
+export interface PrintGridRow {
+  id: string;
+  kind: 'section' | 'mon' | 'lab' | 'rx';
+  label: string;
+  sub?: string;
+  cells: PrintCell[];
+  cancelled?: boolean;
+  lastCourseDay?: boolean;
+}
+
+export interface PrintScaleRow {
+  time: string;
+  author: string;
+  name: string;
+  total: string;
+  meaning: string;
+  footnotes: string[];
+}
+
+export interface PrintInfusionRow {
+  solution: string;
+  detail: string;
+  mlText: string;
+}
+
+export interface PrintNoteRow {
+  time?: string;
+  author?: string;
+  text: string;
+}
+
+export interface PrintSheetModel {
+  clinic: string;
+  patientName: string;
+  species: string;
+  weightText: string;
+  dayRange: string;
+  severity: string;
+  problems: string;
+  hospitalDay: string;
+  doctor: string;
+  code: string;
+  status: string;
+  age: string;
+  catheter: string;
+  chronic: string;
+  allergies: string;
+  attention: string;
+  dietLines: string[];
+  gridRows: PrintGridRow[];
+  infusions: PrintInfusionRow[];
+  infusionSum: string;
+  infusionNote: string;
+  scales: PrintScaleRow[];
+  notes: PrintNoteRow[];
+  outcome: string;
+  generatedAt: string;
+  moduleVersion: string;
+}
+
+export type PrintBlock =
+  | { t: 'diet'; lines: string[] }
+  | { t: 'infusions'; rows: PrintInfusionRow[]; sum: string; note: string }
+  | { t: 'scales'; rows: PrintScaleRow[] }
+  | { t: 'notes'; rows: PrintNoteRow[] }
+  | { t: 'outcome'; text: string };
+
+export interface PrintPage {
+  page: number;
+  total: number;
+  showPassport: boolean;
+  showHourHead: boolean;
+  rows: PrintGridRow[];
+  blocks: PrintBlock[];
+  footer: string;
+  model: PrintSheetModel;
+}
+
+function emptyCells(): PrintCell[] {
+  return Array.from({ length: SLOTS }, (_, i) => ({
+    text: '', kind: 'empty' as const, bang: false, night: isNightSlot(i), third: isThirdHour(i), oor: false, carried: false,
+  }));
+}
+
+export function formatMonPrint(value: MarkEvent['value'], rowId: string, flags?: MarkEvent['flags']): { text: string; sub?: string; oor: boolean } {
+  const ar = (k: string) => (flags?.[k] === 'up' ? '↑' : flags?.[k] === 'down' ? '↓' : '');
+  const oor = !!flags && Object.keys(flags).length > 0;
+  const row = MON_ROW_BY_ID[rowId];
+  if (value == null) return { text: '', oor: false };
+  if (typeof value === 'string') {
+    const main = (row?.kind === 'pm' ? showPm(value) : value) + ar(rowId);
+    return { text: main, oor };
+  }
+  return { text: `${value.sys}/${value.dia}${ar('sys') || ar('dia')}`, sub: value.map ? `(${value.map})${value.mapManual ? '*' : ''}${ar('map')}` : undefined, oor };
+}
+
+function latestByKey(events: readonly MarkEvent[]): Map<string, MarkEvent> {
+  const m = new Map<string, MarkEvent>();
+  const list = events.filter(e => e.status !== 'void').slice().sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  for (const e of list) m.set(`${e.kind}|${e.rowId}|${e.slot}`, e);
+  return m;
+}
+
+function monCell(e: MarkEvent | undefined, rowId: string, slot: number, planned: boolean, st: string): PrintCell {
+  const night = isNightSlot(slot), third = isThirdHour(slot);
+  if (e && e.status !== 'void') {
+    const v = formatMonPrint(e.value, rowId, e.flags);
+    const skipped = e.status === 'skipped';
+    return {
+      text: v.text, sub: v.sub, kind: skipped ? 'skipped' : 'value', bang: skipped,
+      night, third, oor: v.oor, carried: !!e.carried,
+    };
+  }
+  if (st === 'overdue') return { text: '', kind: 'overdue', bang: true, night, third, oor: false, carried: false };
+  if (planned) return { text: '', kind: 'planned', bang: false, night, third, oor: false, carried: false };
+  return { text: '', kind: 'empty', bang: false, night, third, oor: false, carried: false };
+}
+
+function rxCell(e: MarkEvent | undefined, planned: boolean, st: string, slot: number): PrintCell {
+  const night = isNightSlot(slot), third = isThirdHour(slot);
+  if (e && e.status !== 'void') {
+    if (e.status === 'skipped') {
+      return { text: e.authorInitials || 'проп.', sub: 'проп.', kind: 'skipped', bang: true, night, third, oor: false, carried: false };
+    }
+    return { text: e.authorInitials || '✓', sub: hhmm(e.time), kind: 'done', bang: false, night, third, oor: false, carried: false };
+  }
+  if (st === 'overdue') return { text: '', kind: 'overdue', bang: true, night, third, oor: false, carried: false };
+  if (planned) return { text: '', kind: 'planned', bang: false, night, third, oor: false, carried: false };
+  return { text: '', kind: 'empty', bang: false, night, third, oor: false, carried: false };
+}
+
+export function buildPrintSheet(input: {
+  day: PatientDay;
+  patient: Patient | undefined;
+  rxs: Prescription[];
+  events: MarkEvent[];
+  infEvents: InfEvent[];
+  outcome: Outcome | null | undefined;
+  now: Date;
+  generatedAt: Date;
+  defaultWindow: number | null;
+  moduleVersion?: string;
+}): PrintSheetModel {
+  const { day, patient, rxs, events, infEvents, outcome, now, generatedAt, defaultWindow } = input;
+  const version = input.moduleVersion ?? MODULE_VERSION;
+  const latest = latestByKey(events);
+  const weights = events.filter(e => e.kind === 'weight' && e.status !== 'void').sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const w = weights[0];
+  const weightKg = w && w.value != null && String(w.value).trim() !== '' ? Number(String(w.value).replace(',', '.')) : null;
+  const weightText = w && w.value != null && String(w.value).trim() !== ''
+    ? `${String(w.value).replace('.', ',')} кг`
+    : 'вес не указан';
+
+  const gridRows: PrintGridRow[] = [];
+  gridRows.push({ id: 'sec-mon', kind: 'section', label: 'Мониторинг', cells: emptyCells() });
+  for (const r of MON_ROWS) {
+    const planned = monSlots(day, r.id);
+    const cells = Array.from({ length: SLOTS }, (_, i) => {
+      const e = latest.get(`mon|${r.id}|${i}`);
+      const st = planned.includes(i) && !(e && e.status !== 'void')
+        ? stateOf({ kind: 'mon', rowId: r.id, slot: i }, day, rxs, events, now, defaultWindow)
+        : 'none';
+      return monCell(e, r.id, i, planned.includes(i), st);
+    });
+    const f = day.rowFreq[r.id];
+    const freq = f?.everyH ? `каждые ${f.everyH} ч с ${f.fromHour}:00` : '';
+    gridRows.push({ id: `mon-${r.id}`, kind: 'mon', label: r.label, sub: freq || undefined, cells });
+  }
+  {
+    const cells = Array.from({ length: SLOTS }, (_, i) => {
+      const e = latest.get(`lab|labs|${i}`);
+      const night = isNightSlot(i), third = isThirdHour(i);
+      if (e && e.status !== 'void' && e.value != null && String(e.value).trim()) {
+        return { text: String(e.value), kind: 'value' as const, bang: false, night, third, oor: false, carried: false };
+      }
+      return { text: '', kind: 'empty' as const, bang: false, night, third, oor: false, carried: false };
+    });
+    gridRows.push({ id: 'lab-labs', kind: 'lab', label: 'Анализы', cells });
+  }
+  gridRows.push({ id: 'sec-rx', kind: 'section', label: 'Назначения', cells: emptyCells() });
+  for (const rx of rxs) {
+    const planned = rxSlots(rx, day.date);
+    const cells = Array.from({ length: SLOTS }, (_, i) => {
+      const e = latest.get(`rx|${rx.id}|${i}`);
+      const st = planned.includes(i) && !(e && e.status !== 'void')
+        ? stateOf({ kind: 'rx', rowId: rx.id, slot: i }, day, rxs, events, now, defaultWindow)
+        : 'none';
+      return rxCell(e, planned.includes(i), st, i);
+    });
+    const cnt = courseCounterText(rx, day.date, startDateOf(rx, day.date));
+    const last = isMultiDayCourse(rx) && isLastCourseDay(rx, day.date, startDateOf(rx, day.date));
+    const parts = [rxLine(rx), cnt ? (last ? `${cnt} · последние сутки` : cnt) : '', rx.cancelledAt ? 'отменено' : '', weightChanged(rx, weightKg) ? 'вес изменился — проверьте дозу' : ''].filter(Boolean);
+    gridRows.push({
+      id: `rx-${rx.id}`,
+      kind: 'rx',
+      label: rx.drug || 'Без названия',
+      sub: parts.join(' · ') || undefined,
+      cells,
+      cancelled: !!rx.cancelledAt,
+      lastCourseDay: last,
+    });
+  }
+
+  const dayFrom = /* 12:00 */ ((): number => {
+    const [y, m, d] = day.date.split('-').map(Number);
+    return new Date(y, m - 1, d, 12, 0, 0, 0).getTime();
+  })();
+  const dayTo = dayFrom + 24 * 3600000;
+  const views = buildInfusions(infEvents).filter(v => {
+    const a = v.firstMs, b = v.stoppedMs ?? now.getTime();
+    return a < dayTo && b > dayFrom;
+  });
+  const totals = views.map(v => infusionTotal(v, dayFrom, dayTo, now.getTime(), Number.isFinite(weightKg as number) ? weightKg : null));
+  const sum = sumTotals(totals);
+  const infusions: PrintInfusionRow[] = views.map((v, i) => {
+    const cur = v.current ?? v.segments[v.segments.length - 1];
+    const t = totals[i];
+    const stopped = v.stoppedMs ? `остановлена ${hhmm(new Date(v.stoppedMs))}` : `${rateText(cur)}${cur.additives ? ' · ' + cur.additives : ''}`;
+    const segs = v.segments.length > 1 ? ` · отрезков: ${v.segments.length}` : '';
+    const ml = t.ml != null ? `${fmtMl(t.ml)} мл` : '—';
+    const extra = t.needsWeight ? ' (нужен вес)' : t.notVolume && t.ml == null ? ` (${cur.rateUnit})` : '';
+    return { solution: v.segments[0].solution, detail: stopped + segs, mlText: ml + extra };
+  });
+  const legacy = day.infusion;
+  const hasLegacy = !!(legacy.solution || legacy.rate || legacy.additives);
+  let infusionNote = '';
+  if (views.length > 0 && sum.partial) infusionNote = 'В сумму не входят инфузии в единицах без объёма (например, мкг/кг/мин) и мл/кг/ч без веса дня.';
+  if (hasLegacy) infusionNote = [infusionNote, `Прежняя запись (до обновления): ${legacy.solution || '—'}, ${legacy.rate ? `${legacy.rate} ${legacy.rateUnit ?? ''}`.trim() : 'скорость не указана'}${legacy.additives ? `, ${legacy.additives}` : ''}`].filter(Boolean).join(' ');
+
+  const scales: PrintScaleRow[] = events
+    .filter(e => e.kind === 'scale' && e.status !== 'void' && e.scale)
+    .slice()
+    .sort((a, b) => a.time.localeCompare(b.time) || a.createdAt.localeCompare(b.createdAt))
+    .map(e => {
+      const def = scaleById(e.scale!.scaleId);
+      const det = def ? resultDetails(def, e.scale!, patient?.species) : { meaning: '', footnotes: [] as string[] };
+      const total = e.scale!.total != null ? `${e.scale!.total}${e.scale!.totalMax != null ? '/' + e.scale!.totalMax : ''}` : '';
+      return {
+        time: hhmm(e.time),
+        author: e.authorInitials,
+        name: def?.name_ru || def?.name || e.scale!.scaleId,
+        total,
+        meaning: det.meaning,
+        footnotes: det.footnotes,
+      };
+    });
+
+  const overflowNotes: PrintNoteRow[] = [];
+  for (const row of gridRows) {
+    if (row.kind !== 'mon' && row.kind !== 'lab') continue;
+    for (let i = 0; i < row.cells.length; i++) {
+      const c = row.cells[i];
+      const full = [c.text, c.sub].filter(Boolean).join(' ');
+      if (full.length > 10) overflowNotes.push({ time: `${hourLabel(i)}:00`, text: `${row.label}: ${full}` });
+    }
+  }
+
+  const notes: PrintNoteRow[] = [];
+  if (day.attention.trim()) notes.push({ text: `Внимание: ${day.attention.trim()}` });
+  const slotNotes = events
+    .filter(e => e.note && e.note.trim() && e.status !== 'void')
+    .sort((a, b) => a.time.localeCompare(b.time) || a.createdAt.localeCompare(b.createdAt));
+  const seen = new Set<string>();
+  for (const e of slotNotes) {
+    const key = `${e.slot}|${e.note!.trim()}|${e.authorInitials}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    notes.push({ time: hhmm(e.time), author: e.authorInitials, text: e.note!.trim() });
+  }
+  notes.push(...overflowNotes);
+
+  const diet = day.diet;
+  const dietLines: string[] = [];
+  if (diet.diet || diet.dailyVolume || diet.feedings || diet.portion || diet.percentRer || diet.water) {
+    const bits = [
+      diet.diet && `диета: ${diet.diet}`,
+      diet.dailyVolume && `сут. объём: ${diet.dailyVolume}`,
+      diet.feedings && `кормлений: ${diet.feedings}`,
+      diet.portion && `порция: ${diet.portion}`,
+      diet.percentRer && `% от сут. N: ${diet.percentRer}`,
+      diet.water && `вода: ${diet.water}`,
+    ].filter(Boolean) as string[];
+    if (bits.length) dietLines.push(bits.join(' · '));
+  }
+
+  const cath = [day.catheter.type, day.catheter.size].filter(Boolean).join(' ');
+  const outcomeText = outcome
+    ? [outcomeLabel(outcome.kind), hhmm(outcome.time), new Date(outcome.time).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric' }), outcome.doctor].filter(Boolean).join(' · ')
+    : '';
+
+  return {
+    clinic: CLINIC_NAME,
+    patientName: patient?.name?.trim() || 'Без клички',
+    species: patient?.species || '',
+    weightText,
+    dayRange: dayRangeText(day.date),
+    severity: severityLabel(severityOf(day)),
+    problems: day.problems || '',
+    hospitalDay: day.hospitalDay || '',
+    doctor: day.doctor || '',
+    code: patient?.code || '',
+    status: day.status || '',
+    age: ageText(patient, day.date),
+    catheter: cath,
+    chronic: day.chronic || '',
+    allergies: day.allergies || '',
+    attention: day.attention || '',
+    dietLines,
+    gridRows,
+    infusions,
+    infusionSum: views.length ? (sum.ml != null ? `${fmtMl(sum.ml)} мл` : '—') : '',
+    infusionNote,
+    scales,
+    notes,
+    outcome: outcomeText,
+    generatedAt: formatGeneratedAt(generatedAt),
+    moduleVersion: version,
+  };
+}
+
+function cellLong(c: PrintCell): boolean {
+  return (c.text?.length ?? 0) > 8 || (c.sub?.length ?? 0) > 8;
+}
+function rowHeight(row: PrintGridRow): number {
+  if (row.kind === 'section') return SECTION_H;
+  const long = row.cells.some(cellLong) || (row.sub?.length ?? 0) > 40;
+  if (row.kind === 'rx') return long ? 10 : RX_ROW_H;
+  return long ? 10.5 : MON_ROW_H;
+}
+
+function blockHeight(b: PrintBlock): number {
+  if (b.t === 'diet') return BLOCK_TITLE_H + b.lines.length * BLOCK_LINE_H;
+  if (b.t === 'infusions') return BLOCK_TITLE_H + b.rows.length * BLOCK_LINE_H + (b.sum ? BLOCK_LINE_H : 0) + (b.note ? NOTE_LINE_H * 2 : 0);
+  if (b.t === 'scales') {
+    let h = BLOCK_TITLE_H;
+    for (const s of b.rows) h += BLOCK_LINE_H + (s.meaning ? NOTE_LINE_H : 0) + s.footnotes.length * NOTE_LINE_H;
+    return h;
+  }
+  if (b.t === 'notes') return BLOCK_TITLE_H + b.rows.length * NOTE_LINE_H;
+  return BLOCK_TITLE_H + BLOCK_LINE_H;
+}
+
+function collectBlocks(model: PrintSheetModel): PrintBlock[] {
+  const out: PrintBlock[] = [];
+  if (model.dietLines.length) out.push({ t: 'diet', lines: model.dietLines });
+  if (model.infusions.length || model.infusionNote) out.push({ t: 'infusions', rows: model.infusions, sum: model.infusionSum, note: model.infusionNote });
+  if (model.scales.length) out.push({ t: 'scales', rows: model.scales });
+  if (model.notes.length) out.push({ t: 'notes', rows: model.notes });
+  if (model.outcome) out.push({ t: 'outcome', text: model.outcome });
+  return out;
+}
+
+function pageBudget(showPassport: boolean, showHourHead: boolean): number {
+  return PAGE_H_MM - PAD_TOP - PAD_BOTTOM - STRIP_H - (showPassport ? PASSPORT_H : 0) - (showHourHead ? THEAD_H : 0) - SAFETY;
+}
+
+export function paginatePrintSheet(model: PrintSheetModel): PrintPage[] {
+  const rows = model.gridRows;
+  const blocks = collectBlocks(model);
+  type Acc = { showPassport: boolean; showHourHead: boolean; rows: PrintGridRow[]; blocks: PrintBlock[] };
+  const acc: Acc[] = [];
+  let cur: Acc = { showPassport: true, showHourHead: true, rows: [], blocks: [] };
+  let used = 0;
+  let budget = pageBudget(true, true);
+
+  const pushPage = () => {
+    if (!cur.rows.length && !cur.blocks.length) return;
+    acc.push(cur);
+    cur = { showPassport: false, showHourHead: true, rows: [], blocks: [] };
+    used = 0;
+    budget = pageBudget(false, true);
+  };
+
+  for (const row of rows) {
+    const h = rowHeight(row);
+    if (used + h > budget && (cur.rows.length || cur.blocks.length)) {
+      pushPage();
+      budget = pageBudget(false, true);
+    }
+    cur.rows.push(row);
+    used += h;
+  }
+
+  const placeBlock = (b: PrintBlock) => {
+    const h = blockHeight(b);
+    const needHead = cur.rows.length > 0; // hour head already accounted if rows present
+    if (used + h > budget && (cur.rows.length || cur.blocks.length)) {
+      pushPage();
+      // blocks-only page: no hour head
+      cur.showHourHead = false;
+      budget = pageBudget(false, false);
+    } else if (cur.rows.length === 0) {
+      cur.showHourHead = false;
+      budget = pageBudget(cur.showPassport, false);
+    }
+    void needHead;
+    cur.blocks.push(b);
+    used += h;
+  };
+  for (const b of blocks) placeBlock(b);
+
+  if (cur.rows.length || cur.blocks.length) acc.push(cur);
+  if (!acc.length) acc.push({ showPassport: true, showHourHead: true, rows: [], blocks: [] });
+
+  const total = acc.length;
+  return acc.map((p, i) => ({
+    page: i + 1,
+    total,
+    showPassport: p.showPassport,
+    showHourHead: p.showHourHead,
+    rows: p.rows,
+    blocks: p.blocks,
+    footer: footerLine(model.generatedAt, model.moduleVersion, i + 1, total),
+    model,
+  }));
+}
+
+/** Для тестов и защиты 152-ФЗ: в модели печатного листа нет полей владельца. */
+export function modelOwnerKeys(model: PrintSheetModel): string[] {
+  const blob = JSON.stringify(model).toLowerCase();
+  const hits: string[] = [];
+  for (const k of ['owner', 'владел', 'телефон', 'phone', 'address', 'адрес', 'email', 'паспорт', 'consent', 'согласие владельца']) {
+    if (blob.includes(k)) hits.push(k);
+  }
+  return hits;
+}
+
+export function hourHeadLabels(): string[] {
+  return HOURS.map(h => String(h));
+}
+
+export { overdueCount };

@@ -18,6 +18,7 @@ import { InfusionSheet, OutcomeSheet } from './lifecycle';
 import { DayNav, DaysSheet } from './DaysSheet';
 import { ScaleListCard, ScalePickSheet, ScaleSheet } from './scales';
 import { countsByDay, type DayCounts } from '../core/audit';
+import { buildPages, DayPrintView } from './print';
 import { useNow, useRefList } from './common';
 import { PhotoSheet } from './PhotoSheet';
 import { FreqSheet, HeaderSheet, LabSheet, MarkSheet, QuickEntry, RxSheet, BlockSheet, WeightSheet } from './sheets';
@@ -62,6 +63,7 @@ export function DayScreen({ dayId, onBack, onOpen, topRight }: { dayId: string; 
   }, [dayId]);
   const [open, setOpenRaw] = useState<Open>(null);
   const [showLog, setShowLog] = useState(false);
+  const [printAt, setPrintAt] = useState(() => new Date());
   const win = getDefaultWindow();
   useEffect(() => {
     let alive = true;
@@ -86,9 +88,15 @@ export function DayScreen({ dayId, onBack, onOpen, topRight }: { dayId: string; 
   const w = weights[0];
   const cDay = catheterDay(day.catheter.placedOn, day.date);
   const nowSlot = slotIndexOf(day.date, now);
+  const printPages = buildPages({ day, patient, rxs, events, infEvents, outcome, now, generatedAt: printAt, defaultWindow: win });
+  const onPrint = () => {
+    setPrintAt(new Date());
+    requestAnimationFrame(() => requestAnimationFrame(() => window.print()));
+  };
 
   return (
     <>
+      <div className="no-print">
       <div className="top">
         <button className="back" onClick={onBack}>‹ Пациенты</button>
         <h1>{patient?.name || 'Без клички'} <span className="muted" style={{ fontWeight: 500, fontSize: 17 }}>{patient?.species}</span></h1>
@@ -121,7 +129,8 @@ export function DayScreen({ dayId, onBack, onOpen, topRight }: { dayId: string; 
             </div>
             {day.attention && <div className="kv wide att"><span>Внимание</span><b>{day.attention}</b></div>}
           </div>
-          <div style={{ marginTop: 10, display: 'flex', gap: 16, alignItems: 'center' }}><button className="link" onClick={() => setOpen({ t: 'header' })}>Изменить шапку</button>
+          <div style={{ marginTop: 10, display: 'flex', gap: 16, alignItems: 'center', flexWrap: 'wrap' }}><button className="link" onClick={() => setOpen({ t: 'header' })}>Изменить шапку</button>
+            <button className="link" type="button" onClick={onPrint} aria-label="Печать или сохранить как PDF">PDF</button>
             {!outcome && <button className="link" style={{ color: 'var(--red)' }} onClick={() => setOpen({ t: 'outcome' })}>Исход…</button>}</div>
         </div>
         {outcome && <button className="closedbar" onClick={() => setOpen({ t: 'outcome' })}>
@@ -155,6 +164,8 @@ export function DayScreen({ dayId, onBack, onOpen, topRight }: { dayId: string; 
           <div key={e.id}><b>{hhmm(e.at)} {e.authorInitials}</b> · {e.entity}.{e.field}: <span className="muted">{e.oldValue || '∅'}</span> → {e.newValue || '∅'}</div>)}</div>}
       </div>
       <Sheets outcome={outcome} locked={locked} open={open} setOpen={setOpen} onOpen={onOpen} allDays={allDays} dayCounts={dayCounts} day={day} patient={patient} rxs={rxs} events={events} weightKg={w ? Number(w.value) : null} now={now} win={win} />
+      </div>
+      <DayPrintView pages={printPages.pages} />
     </>
   );
 }

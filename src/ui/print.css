@@ -1,0 +1,133 @@
+/* Печать листа суток: A4 альбом, ч/б, ночная тема не попадает на бумагу. */
+@page { size: A4 landscape; margin: 0; }
+
+.print-root { display: none; }
+
+@media print {
+  :root, :root.dark {
+    --bg: #fff; --card: #fff; --txt: #000; --mut: #222; --line: #000; --line2: #444;
+    --field: #fff; --blue: #000; --red: #000; color-scheme: light;
+  }
+  html, body, #root { background: #fff !important; color: #000 !important; }
+  .no-print { display: none !important; }
+  .print-root { display: block !important; background: #fff; color: #000; }
+  .print-page { page-break-after: always; break-after: page; }
+  .print-page:last-child { page-break-after: auto; break-after: auto; }
+}
+
+@media screen {
+  .print-root { display: none !important; }
+}
+
+.print-page {
+  box-sizing: border-box;
+  width: 297mm;
+  height: 210mm;
+  padding: 8mm 8mm 16mm 8mm;
+  position: relative;
+  background: #fff;
+  color: #000;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+  overflow: hidden;
+}
+
+.print-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 11mm;
+  max-height: 12mm;
+  border-bottom: 0.5pt solid #000;
+  padding-bottom: 2mm;
+  margin-bottom: 2mm;
+  font-size: 10pt;
+  line-height: 1.2;
+  font-weight: 600;
+  color: #000;
+  background: #fff;
+}
+.print-strip img { height: 9mm; width: auto; display: block; flex: none; }
+.print-strip .clinic { white-space: nowrap; margin-right: 4px; }
+.print-strip .bits { font-weight: 500; flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 0 10px; align-items: baseline; }
+.print-strip .bits span { white-space: nowrap; }
+.print-strip .name { font-weight: 700; }
+
+.print-pass {
+  font-size: 8.5pt;
+  line-height: 1.3;
+  margin: 0 0 2mm;
+  color: #000;
+}
+.print-pass b { font-weight: 700; }
+.print-legend { font-size: 8pt; color: #000; margin: 0 0 1.5mm; }
+
+.print-grid {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 8pt;
+  line-height: 1.15;
+  color: #000;
+  background: #fff;
+}
+.print-grid th, .print-grid td {
+  border: 0.3pt solid #000;
+  padding: 0.5mm 0.35mm;
+  text-align: center;
+  vertical-align: middle;
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+  overflow: hidden;
+  color: #000;
+  background: #fff;
+}
+.print-grid td.nowrap { white-space: nowrap; }
+.print-grid td.wrap { white-space: normal; word-break: normal; overflow-wrap: break-word; hyphens: manual; }
+.print-grid thead th { font-size: 8pt; font-weight: 700; height: 7mm; }
+.print-grid .lbl {
+  width: 38mm;
+  text-align: left;
+  padding: 0.6mm 1.2mm;
+  font-weight: 600;
+  overflow: hidden;
+}
+.print-grid .lbl .n { font-size: 8pt; }
+.print-grid .lbl .s { font-size: 8pt; font-weight: 400; }
+.print-grid tr.sec .lbl { font-weight: 700; background: #f3f3f3; letter-spacing: 0.02em; }
+.print-grid tr.cx .lbl .n { text-decoration: line-through; }
+.print-grid td.night { background: #eeeeee; }
+.print-grid th.night { background: #eeeeee; }
+.print-grid td.third, .print-grid th.third { border-left-width: 1.1pt; }
+.print-grid td.oor { font-weight: 700; }
+.print-grid td .a { display: block; font-weight: 700; }
+.print-grid td .b { display: block; font-size: 8pt; }
+.print-grid td .bang { font-weight: 700; }
+
+.print-blocks { margin-top: 2mm; font-size: 8pt; line-height: 1.3; color: #000; }
+.print-blocks h3 { font-size: 9pt; font-weight: 700; margin: 1.5mm 0 0.8mm; }
+.print-blocks p, .print-blocks li { margin: 0 0 0.4mm; }
+.print-blocks ul { margin: 0; padding: 0 0 0 4mm; }
+.print-inf { width: 100%; border-collapse: collapse; }
+.print-inf td { border: 0.3pt solid #000; padding: 0.5mm 1.2mm; font-size: 8pt; }
+.print-inf td.r { text-align: right; font-variant-numeric: tabular-nums; }
+
+.print-foot {
+  position: absolute;
+  left: 8mm;
+  right: 8mm;
+  bottom: 5mm;
+  font-size: 8pt;
+  line-height: 1.35;
+  color: #000;
+  border-top: 0.4pt solid #000;
+  padding-top: 1.5mm;
+  display: flex;
+  justify-content: space-between;
+  gap: 8mm;
+  align-items: baseline;
+}
+.print-foot .sign { white-space: nowrap; font-weight: 500; }

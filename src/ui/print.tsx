@@ -1,0 +1,158 @@
+import type { InfEvent, MarkEvent, Outcome, Patient, PatientDay, Prescription } from '../db/db';
+import { buildPrintSheet, hourHeadLabels, paginatePrintSheet, type PrintBlock, type PrintCell, type PrintPage, type PrintSheetModel } from '../core/print';
+import './print.css';
+
+const MARK = `${import.meta.env.BASE_URL}brand/mark-flat.svg`;
+
+export function buildPages(input: {
+  day: PatientDay;
+  patient: Patient | undefined;
+  rxs: Prescription[];
+  events: MarkEvent[];
+  infEvents: InfEvent[];
+  outcome: Outcome | null | undefined;
+  now: Date;
+  generatedAt: Date;
+  defaultWindow: number | null;
+}): { model: PrintSheetModel; pages: PrintPage[] } {
+  const model = buildPrintSheet(input);
+  return { model, pages: paginatePrintSheet(model) };
+}
+
+function softWrap(s: string): string { return s.replace(/([,;])\s*/g, '$1\u200B'); }
+
+function cellClass(c: PrintCell): string {
+  const long = (c.text?.length ?? 0) > 8 || (c.sub?.length ?? 0) > 8;
+  return [c.night ? 'night' : '', c.third ? 'third' : '', c.oor ? 'oor' : '', long ? 'wrap' : 'nowrap'].filter(Boolean).join(' ');
+}
+
+function CellView({ c }: { c: PrintCell }) {
+  const bang = c.bang ? <span className="bang">!</span> : null;
+  if (c.kind === 'done') return <><span className="a">{c.text}</span>{c.sub && <span className="b">{c.sub}</span>}</>;
+  if (c.kind === 'skipped') return <>{bang}{bang ? ' ' : ''}<span className="a">{c.text}</span><span className="b">{c.sub || 'проп.'}</span></>;
+  if (c.kind === 'overdue') return <span className="bang">!</span>;
+  if (c.kind === 'planned') return <span>○</span>;
+  if (c.kind === 'value') {
+    return <>{c.carried ? '← ' : ''}{bang}{bang ? ' ' : ''}{softWrap(c.text)}{c.sub ? <span className="b">{softWrap(c.sub)}</span> : null}</>;
+  }
+  return bang;
+}
+
+function Blocks({ blocks }: { blocks: PrintBlock[] }) {
+  if (!blocks.length) return null;
+  return (
+    <div className="print-blocks">
+      {blocks.map((b, i) => {
+        if (b.t === 'diet') return <div key={i}><h3>Диета</h3>{b.lines.map((l, j) => <p key={j}>{l}</p>)}</div>;
+        if (b.t === 'infusions') return (
+          <div key={i}>
+            <h3>Инфузии / баланс жидкости</h3>
+            {b.rows.length > 0 && (
+              <table className="print-inf">
+                <tbody>
+                  {b.rows.map((r, j) => <tr key={j}><td>{r.solution}{r.detail ? ` · ${r.detail}` : ''}</td><td className="r">{r.mlText}</td></tr>)}
+                  {b.sum ? <tr><td>Итого за сутки (баланс жидкости)</td><td className="r">{b.sum}</td></tr> : null}
+                </tbody>
+              </table>
+            )}
+            {b.note ? <p>{b.note}</p> : null}
+          </div>
+        );
+        if (b.t === 'scales') return (
+          <div key={i}>
+            <h3>Шкалы</h3>
+            <ul>
+              {b.rows.map((s, j) => (
+                <li key={j}>
+                  {s.time} · {s.author} · {s.name}{s.total ? `: ${s.total}` : ''}{s.meaning ? ` · ${s.meaning}` : ''}
+                  {s.footnotes.length ? ` (${s.footnotes.join('; ')})` : ''}
+                </li>
+              ))}
+            </ul>
+          </div>
+        );
+        if (b.t === 'notes') return (
+          <div key={i}>
+            <h3>Заметки</h3>
+            <ul>{b.rows.map((n, j) => <li key={j}>{[n.time, n.author, n.text].filter(Boolean).join(' · ')}</li>)}</ul>
+          </div>
+        );
+        return <div key={i}><h3>Исход</h3><p>{b.text}</p></div>;
+      })}
+    </div>
+  );
+}
+
+function passportLine(m: PrintSheetModel): string {
+  const bits = [
+    m.problems && `диагноз: ${m.problems}`,
+    m.hospitalDay && `день стац. ${m.hospitalDay}`,
+    m.status,
+    m.doctor && `врач ${m.doctor}`,
+    m.code,
+    m.age,
+    m.catheter && `катетер ${m.catheter}`,
+    m.chronic && `хронические: ${m.chronic}`,
+    m.allergies && `аллергии: ${m.allergies}`,
+  ].filter(Boolean);
+  return bits.join(' · ');
+}
+
+function PageView({ page }: { page: PrintPage }) {
+  const m = page.model;
+  const hours = hourHeadLabels();
+  return (
+    <section className="print-page">
+      <header className="print-strip">
+        <img src={MARK} alt="" />
+        <span className="clinic">{m.clinic}</span>
+        <span className="bits">
+          <span className="name">{m.patientName}</span>
+          {m.species ? <span>{m.species}</span> : null}
+          <span>{m.weightText}</span>
+          <span>{m.dayRange}</span>
+          <span>{m.severity}</span>
+        </span>
+      </header>
+      {page.showPassport && (
+        <>
+          {passportLine(m) ? <div className="print-pass">{passportLine(m)}</div> : null}
+          <div className="print-legend">! просрочено или пропущено · ○ запланировано · ← перенесено с прошлого часа · жирный и ↑↓ — вне нормы (только если нормы уже записаны при вводе) · * МАД вручную</div>
+        </>
+      )}
+      {page.rows.length > 0 && (
+        <table className="print-grid">
+          {page.showHourHead && (
+            <thead>
+              <tr>
+                <th className="lbl"> </th>
+                {hours.map((h, i) => <th key={i} className={(page.rows[0]?.cells[i]?.night ? 'night' : '') + (page.rows[0]?.cells[i]?.third ? ' third' : '')}>{h}</th>)}
+              </tr>
+            </thead>
+          )}
+          <tbody>
+            {page.rows.map(row => (
+              <tr key={row.id} className={row.kind === 'section' ? 'sec' : row.cancelled ? 'cx' : ''}>
+                <th className="lbl"><div className="n">{row.label}</div>{row.sub ? <div className="s">{row.sub}</div> : null}</th>
+                {row.cells.map((c, i) => <td key={i} className={cellClass(c)}>{row.kind === 'section' ? null : <CellView c={c} />}</td>)}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <Blocks blocks={page.blocks} />
+      <footer className="print-foot">
+        <span>{page.footer}</span>
+        <span className="sign">Врач ________ / Подпись ________</span>
+      </footer>
+    </section>
+  );
+}
+
+export function DayPrintView({ pages }: { pages: PrintPage[] }) {
+  return (
+    <div className="print-root" aria-hidden="true" lang="ru">
+      {pages.map(p => <PageView key={p.page} page={p} />)}
+    </div>
+  );
+}
