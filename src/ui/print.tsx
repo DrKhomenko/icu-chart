@@ -46,12 +46,12 @@ function Blocks({ blocks }: { blocks: PrintBlock[] }) {
         if (b.t === 'diet') return <div key={i}><h3>Диета</h3>{b.lines.map((l, j) => <p key={j}>{l}</p>)}</div>;
         if (b.t === 'infusions') return (
           <div key={i}>
-            <h3>Инфузии / баланс жидкости</h3>
+            <h3>Инфузии</h3>
             {b.rows.length > 0 && (
               <table className="print-inf">
                 <tbody>
                   {b.rows.map((r, j) => <tr key={j}><td>{r.solution}{r.detail ? ` · ${r.detail}` : ''}</td><td className="r">{r.mlText}</td></tr>)}
-                  {b.sum ? <tr><td>Итого за сутки (баланс жидкости)</td><td className="r">{b.sum}</td></tr> : null}
+                  {b.sum ? <tr><td>Введено за сутки</td><td className="r">{b.sum}</td></tr> : null}
                 </tbody>
               </table>
             )}
@@ -65,7 +65,7 @@ function Blocks({ blocks }: { blocks: PrintBlock[] }) {
               {b.rows.map((s, j) => (
                 <li key={j}>
                   {s.time} · {s.author} · {s.name}{s.total ? `: ${s.total}` : ''}{s.meaning ? ` · ${s.meaning}` : ''}
-                  {s.footnotes.length ? ` (${s.footnotes.join('; ')})` : ''}
+                  {s.footnotes.length ? ` · ${s.footnotes.join(' · ')}` : ''}
                 </li>
               ))}
             </ul>

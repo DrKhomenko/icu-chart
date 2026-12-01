@@ -155,6 +155,12 @@ export function buildBoardPatient(input: {
   };
 }
 
+export function overduePhrase(list: ShiftItem[]): string {
+  if (!list.length) return '';
+  const first = `${list[0].label} ${list[0].time}`;
+  return list.length === 1 ? `Просрочено: ${first}` : `Просрочено: ${first} +${list.length - 1}`;
+}
+
 export function sortBoard(rows: BoardPatient[]): BoardPatient[] {
   return rows.slice().sort((a, b) => {
     if (b.overdue !== a.overdue) return b.overdue - a.overdue;

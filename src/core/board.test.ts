@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { MarkEvent, Patient, PatientDay, Prescription } from '../db/db';
-import { buildBoardPatient, lastPain, ownerKeysInBoard, sortBoard, soonRx } from './board';
+import { buildBoardPatient, lastPain, overduePhrase, ownerKeysInBoard, sortBoard, soonRx } from './board';
 
 const ISO = '2026-12-01T12:00:00';
 // 13:30 — слот 13:00 уже идёт, 14:00 ещё в окне 2 ч, 16:00 уже нет.
@@ -96,5 +96,10 @@ describe('доска отделения и передача смены', () => {
     expect(row.skipped.some(s => s.label === 'Амоксициллин' && s.author === 'ПВ')).toBe(true);
     expect(row.handoverNote).toBe('следить за рвотой');
     expect(ownerKeysInBoard(row)).toEqual([]);
+  });
+
+  it('плашка просрочки называет препарат и время, при нескольких — +N', () => {
+    expect(overduePhrase([{ label: 'Омепразол', time: '20:00' }])).toBe('Просрочено: Омепразол 20:00');
+    expect(overduePhrase([{ label: 'Омепразол', time: '20:00' }, { label: 'Температура', time: '16:00' }])).toBe('Просрочено: Омепразол 20:00 +1');
   });
 });

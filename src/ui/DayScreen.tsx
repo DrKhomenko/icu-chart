@@ -345,7 +345,7 @@ function InfusionsCard({ day, views, now, weightKg, locked, setOpen }: { day: Pa
         return <button key={v.infusionId} className="infrow" onClick={() => setOpen({ t: 'inf', infusionId: v.infusionId })}>
           <span><b>{v.segments[0].solution}</b><small className="muted">{v.stoppedMs ? `остановлена ${hhmm(new Date(v.stoppedMs))}` : `${rateText(cur)}${cur.additives ? ' · ' + cur.additives : ''}`}{v.segments.length > 1 ? ` · отрезков: ${v.segments.length}` : ''}</small></span>
           <b className="tot">{t.ml != null ? `${fmtMl(t.ml)} мл` : '—'}{t.needsWeight ? <small className="muted">нужен вес</small> : t.notVolume && t.ml == null ? <small className="muted">{cur.rateUnit}</small> : null}</b></button>; })}
-      {views.length > 0 && <div className="infsum"><span>Итого за сутки (баланс жидкости)</span><b>{sum.ml != null ? `${fmtMl(sum.ml)} мл` : '—'}</b></div>}
+      {views.length > 0 && <div className="infsum"><span>Введено за сутки</span><b>{sum.ml != null ? `${fmtMl(sum.ml)} мл` : '—'}</b></div>}
       {views.length > 0 && sum.partial && <div className="muted small">В сумму не входят инфузии в единицах без объёма (например, мкг/кг/мин) и мл/кг/ч без веса дня.</div>}
       {hasLegacy && <div className="muted small" style={{ marginTop: 8 }}>Прежняя запись (до обновления): {legacy.solution || '—'}, {legacy.rate ? `${legacy.rate} ${legacy.rateUnit ?? ''}`.trim() : 'скорость не указана'}{legacy.additives ? `, ${legacy.additives}` : ''}</div>}
     </div>

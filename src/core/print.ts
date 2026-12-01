@@ -22,16 +22,16 @@ export const PAGE_W_MM = 297;
 /** Поля .print-page: 8mm сверху, 16mm снизу (там колонтитул). Не вычитать их повторно. */
 const PAD_TOP = 8;
 const PAD_BOTTOM = 16;
-const SAFETY = 12;
+const SAFETY = 6;
 const STRIP_H = 11;
 const PASSPORT_H = 15;
 const THEAD_H = 7;
 const SECTION_H = 5.2;
 const MON_ROW_H = 6.6;
 const RX_ROW_H = 9.8;
-const BLOCK_TITLE_H = 6;
+const BLOCK_TITLE_H = 5;
 const BLOCK_LINE_H = 5;
-const NOTE_LINE_H = 5;
+const NOTE_LINE_H = 4.5;
 
 export function dayRangeText(date: string): string {
   return `${ruDateShort(date)} 12:00 – ${ruDateShort(nextDayKey(date))} 11:00`;
@@ -153,6 +153,75 @@ export function formatMonPrint(value: MarkEvent['value'], rowId: string, flags?:
     return { text: main, oor };
   }
   return { text: `${value.sys}/${value.dia}${ar('sys') || ar('dia')}`, sub: value.map ? `(${value.map})${value.mapManual ? '*' : ''}${ar('map')}` : undefined, oor };
+}
+
+/** Доля латинских букв среди букв; > 0,5 считаем английской вставкой. */
+function mostlyLatin(s: string): boolean {
+  const letters = [...s].filter(c => /[A-Za-zА-Яа-яЁё]/.test(c));
+  if (!letters.length) return false;
+  const latin = letters.filter(c => /[A-Za-z]/.test(c)).length;
+  return latin / letters.length > 0.5;
+}
+
+/** Короткая русская часть meaning_ru для печати: без «Бланк:…», FAQ и английских цитат. Новых формулировок не вводит. */
+export function shortMeaningRu(text: string): string {
+  let s = (text ?? '').trim();
+  s = s.replace(/\s*Бланк:[^.]*\.?/gi, '');
+  s = s.replace(/\s*;?\s*WSAVA FAQ:\s*«[^»]*»\.?/gi, '');
+  s = s.replace(/«([^»]*)»/g, (all, inner) => mostlyLatin(inner) ? '' : all);
+  s = s.replace(/\(([^)]*)\)/g, (all, inner) => mostlyLatin(inner) ? '' : all);
+  s = s.replace(/\(\s*([^);]*?)\s*;\s*\)/g, '($1)');
+  s = s.replace(/\(\s*([^)]*?)\s*[:;]\s*\)/g, '($1)');
+  s = s.replace(/:\s*—/g, ' —');
+  s = s.replace(/\s{2,}/g, ' ').replace(/\s+([.,;:])/g, '$1');
+  s = s.replace(/\(\s+/g, '(').replace(/\s+\)/g, ')');
+  s = s.replace(/[.;]\s*$/g, '').replace(/^[,;.\s]+|[,;\s]+$/g, '').trim();
+  return s;
+}
+
+/** Печатная подпись шкалы: короткий meaning_ru + сноски, без дубля. Полный текст остаётся в окне оценки. */
+export function printScaleDetails(scale: Parameters<typeof resultDetails>[0], a: Parameters<typeof resultDetails>[1], species?: string): { meaning: string; footnotes: string[] } {
+  const det = resultDetails(scale, a, species);
+  const meaning = shortMeaningRu(det.meaning);
+  const footnotes = det.footnotes.filter(f => f && !meaning.includes(f));
+  return { meaning, footnotes };
+}
+
+/** Короткий текст клетки без разрыва слов. Полное значение — в заметках, если сократили. */
+export function compactCellText(full: string, rowId = ''): string {
+  const t = (full ?? '').trim();
+  if (!t) return '';
+  if (rowId === 'mucosa') {
+    const crt = t.match(/(\d+([.,]\d+)?)\s*с/);
+    const word = t.match(/^[А-Яа-яЁёA-Za-z]+/);
+    if (word && crt) {
+      const stem = word[0].length > 3 ? word[0].slice(0, 3).toLowerCase() : word[0].toLowerCase();
+      return `${stem} · ${crt[1].replace('.', ',')} с`;
+    }
+  }
+  if (t.length <= 10) return t;
+  const cut = t.slice(0, 10);
+  const i = Math.max(cut.lastIndexOf(' '), cut.lastIndexOf('·'), cut.lastIndexOf(','));
+  const base = (i >= 3 ? cut.slice(0, i) : cut).trim();
+  return `${base}…`;
+}
+
+export function rowHasEntry(row: PrintGridRow): boolean {
+  if (row.kind === 'section' || row.kind === 'rx') return true;
+  return row.cells.some(c => c.kind === 'value' || c.kind === 'done' || c.kind === 'skipped' || c.kind === 'overdue' || !!c.text);
+}
+
+/** Скрыть в печати строки без единой записи за сутки; пустые заголовки секций тоже. */
+export function filterEmptyPrintRows(rows: PrintGridRow[]): PrintGridRow[] {
+  const kept = rows.filter(r => r.kind === 'section' || rowHasEntry(r));
+  return kept.filter((r, i) => {
+    if (r.kind !== 'section') return true;
+    for (const x of kept.slice(i + 1)) {
+      if (x.kind === 'section') break;
+      return true;
+    }
+    return false;
+  });
 }
 
 function latestByKey(events: readonly MarkEvent[]): Map<string, MarkEvent> {
@@ -294,7 +363,7 @@ export function buildPrintSheet(input: {
     .sort((a, b) => a.time.localeCompare(b.time) || a.createdAt.localeCompare(b.createdAt))
     .map(e => {
       const def = scaleById(e.scale!.scaleId);
-      const det = def ? resultDetails(def, e.scale!, patient?.species) : { meaning: '', footnotes: [] as string[] };
+      const det = def ? printScaleDetails(def, e.scale!, patient?.species) : { meaning: '', footnotes: [] as string[] };
       const total = e.scale!.total != null ? `${e.scale!.total}${e.scale!.totalMax != null ? '/' + e.scale!.totalMax : ''}` : '';
       return {
         time: hhmm(e.time),
@@ -309,12 +378,19 @@ export function buildPrintSheet(input: {
   const overflowNotes: PrintNoteRow[] = [];
   for (const row of gridRows) {
     if (row.kind !== 'mon' && row.kind !== 'lab') continue;
+    const rowId = row.id.startsWith('mon-') ? row.id.slice(4) : row.id === 'lab-labs' ? 'labs' : '';
     for (let i = 0; i < row.cells.length; i++) {
       const c = row.cells[i];
       const full = [c.text, c.sub].filter(Boolean).join(' ');
-      if (full.length > 10) overflowNotes.push({ time: `${hourLabel(i)}:00`, text: `${row.label}: ${full}` });
+      if (!full) continue;
+      const short = compactCellText(c.text, rowId);
+      if (short !== c.text) {
+        overflowNotes.push({ time: `${hourLabel(i)}:00`, text: `${row.label}: ${full}` });
+        c.text = short;
+      }
     }
   }
+  gridRows.splice(0, gridRows.length, ...filterEmptyPrintRows(gridRows));
 
   const notes: PrintNoteRow[] = [];
   if (day.attention.trim()) notes.push({ text: `Внимание: ${day.attention.trim()}` });
@@ -394,7 +470,10 @@ function blockHeight(b: PrintBlock): number {
   if (b.t === 'infusions') return BLOCK_TITLE_H + b.rows.length * BLOCK_LINE_H + (b.sum ? BLOCK_LINE_H : 0) + (b.note ? NOTE_LINE_H * 2 : 0);
   if (b.t === 'scales') {
     let h = BLOCK_TITLE_H;
-    for (const s of b.rows) h += BLOCK_LINE_H + (s.meaning ? NOTE_LINE_H : 0) + s.footnotes.length * NOTE_LINE_H;
+    for (const s of b.rows) {
+      const len = s.name.length + s.meaning.length + s.footnotes.join(' ').length + 20;
+      h += BLOCK_LINE_H + (len > 140 ? NOTE_LINE_H : 0);
+    }
     return h;
   }
   if (b.t === 'notes') return BLOCK_TITLE_H + b.rows.length * NOTE_LINE_H;

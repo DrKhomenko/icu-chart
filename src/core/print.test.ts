@@ -3,8 +3,8 @@ import pkg from '../../package.json';
 import type { InfEvent, MarkEvent, Outcome, Patient, PatientDay, Prescription } from '../db/db';
 import { MGCS_CAT_FOOTNOTE, scaleById } from './scales';
 import {
-  buildPrintSheet, dayRangeText, footerLine, formatGeneratedAt, formatMonPrint,
-  modelOwnerKeys, MODULE_VERSION, paginatePrintSheet,
+  buildPrintSheet, compactCellText, dayRangeText, filterEmptyPrintRows, footerLine, formatGeneratedAt, formatMonPrint,
+  modelOwnerKeys, MODULE_VERSION, paginatePrintSheet, printScaleDetails, shortMeaningRu,
 } from './print';
 
 const ISO = '2026-11-27T15:00:00';
@@ -144,13 +144,26 @@ describe('печатный лист суток', () => {
     });
     expect(dog.scales).toHaveLength(1);
     expect(dog.scales[0].meaning).toBeTruthy();
-    expect(JSON.stringify(dog.scales)).not.toMatch(/threshold_note|caveats/);
+    expect(JSON.stringify(dog.scales)).not.toMatch(/threshold_note|caveats|Reassess|WSAVA FAQ|grave|guarded|rescue analgesia/i);
     expect(mgcs.threshold_note_ru && JSON.stringify(dog.scales).includes(mgcs.threshold_note_ru)).toBeFalsy();
     expect(dog.scales[0].footnotes.join(' ')).not.toContain(MGCS_CAT_FOOTNOTE);
     expect(cat.scales[0].footnotes.join(' ')).toContain(MGCS_CAT_FOOTNOTE);
   });
 
-  it('длинное значение мониторинга полностью уходит в заметки', () => {
+  it('в PDF короткие подписи шкал по решению Клиники, без английских цитат', () => {
+    const csu = scaleById('csu_canine_acute_pain')!;
+    const bcs = scaleById('wsava_bcs_dog_9')!;
+    const csuDet = printScaleDetails(csu, { scaleId: csu.id, total: 2, totalMax: 4, answers: { behavior: 2, palpation: 2, body_tension: 2 } });
+    const line = [csuDet.meaning, ...csuDet.footnotes].filter(Boolean).join(' · ');
+    expect(line).toBe('От лёгкой до умеренной · пересмотреть анальгезию');
+    const bcsDet = printScaleDetails(bcs, { scaleId: bcs.id, total: 4, totalMax: 9, answers: { bcs: 4 } });
+    expect(bcsDet.meaning).toBe('Идеал (4–5 из 9)');
+    expect(shortMeaningRu(csu.thresholds.find(th => th.min === 2)!.meaning_ru)).toBe('От лёгкой до умеренной');
+    expect(JSON.stringify({ csuDet, bcsDet })).not.toMatch(/Reassess|WSAVA FAQ|considered ideal/i);
+  });
+
+  it('в клетке слизистых коротко «роз · 1,5 с», полный текст в заметках; пустые строки скрыты', () => {
+    expect(compactCellText('розовые, СНК 1,5 с', 'mucosa')).toBe('роз · 1,5 с');
     const events: MarkEvent[] = [
       ev({ kind: 'mon', rowId: 'mucosa', slot: 0, value: 'розовые, СНК 1,5 с', time: '2026-11-27T12:07:00' }),
     ];
@@ -158,8 +171,12 @@ describe('печатный лист суток', () => {
       day: day(), patient: patient(), rxs: [], events, infEvents: [], outcome: null,
       now: NOW, generatedAt: NOW, defaultWindow: null,
     });
+    const muc = model.gridRows.find(r => r.id === 'mon-mucosa')!;
+    expect(muc.cells[0].text).toBe('роз · 1,5 с');
     const texts = model.notes.map(n => `${n.time || ''} ${n.text}`);
     expect(texts.some(s => s.includes('розовые, СНК 1,5 с') && s.includes('Слизистые'))).toBe(true);
+    expect(model.gridRows.some(r => r.id === 'mon-rr' || r.id === 'mon-appetite' || r.id === 'lab-labs')).toBe(false);
+    expect(filterEmptyPrintRows(model.gridRows).every(r => r.kind === 'section' || r.cells.some(c => c.kind !== 'empty' || c.text))).toBe(true);
   });
 
   it('инфузии и баланс, если есть в модели', () => {
@@ -175,6 +192,48 @@ describe('печатный лист суток', () => {
     expect(model.infusions).toHaveLength(1);
     expect(model.infusions[0].solution).toBe('NaCl 0,9%');
     expect(model.infusionSum).toMatch(/мл/);
+  });
+
+  it('четыре назначения с пустыми строками мониторинга остаются на первой странице вместе', () => {
+    const rxs = [
+      rx({ id: 'rxc', drug: 'Амоксициллин', frequency: 'BID', slots: [0, 12], courseLen: 5, courseStartDate: '2026-11-26', courseDate: '2026-11-27', courseOriginId: 'rxc0' }),
+      rx({ id: 'rx-mar', drug: 'Маропитант', slots: [2] }),
+      rx({ id: 'rx-met', drug: 'Метронидазол', slots: [6], doseMgKg: '10' }),
+      rx({ id: 'rx-ome', drug: 'Омепразол', slots: [2] }),
+    ];
+    const events: MarkEvent[] = [
+      ev({ kind: 'weight', rowId: 'dayWeight', slot: 0, value: '12,5' }),
+      ev({ kind: 'mon', rowId: 'temp', slot: 0, value: '38,6' }),
+      ev({ kind: 'mon', rowId: 'mucosa', slot: 0, value: 'розовые, СНК 1,5 с' }),
+      ev({
+        kind: 'scale', rowId: 'csu_canine_acute_pain', slot: 3, time: '2026-11-27T13:10:00',
+        scale: { scaleId: 'csu_canine_acute_pain', total: 2, totalMax: 4, answers: { behavior: 2, palpation: 2, body_tension: 2 } },
+      }),
+      ev({
+        kind: 'scale', rowId: 'wsava_bcs_dog_9', slot: 3, time: '2026-11-27T13:15:00',
+        scale: { scaleId: 'wsava_bcs_dog_9', total: 4, totalMax: 9, answers: { bcs: 4 } },
+      }),
+    ];
+    const inf: InfEvent = {
+      id: 'i1', patientId: 'p1', patientDayId: 'd1', infusionId: 'inf1', kind: 'start',
+      time: '2026-11-27T12:00:00', solution: 'NaCl 0,9%', additives: '', rate: '10', rateUnit: 'мл/ч',
+      authorInitials: 'АК', createdAt: ISO, deviceId: 't',
+    };
+    const model = buildPrintSheet({
+      day: day(), patient: patient(), rxs, events, infEvents: [inf], outcome: null,
+      now: NOW, generatedAt: NOW, defaultWindow: 60,
+    });
+    const pages = paginatePrintSheet(model);
+    const p1 = pages[0].rows.map(r => r.label).join(' ');
+    expect(p1).toContain('Амоксициллин');
+    expect(p1).toContain('Маропитант');
+    expect(p1).toContain('Метронидазол');
+    expect(p1).toContain('Омепразол');
+    expect(pages[0].blocks.some(b => b.t === 'notes' || b.t === 'scales' || b.t === 'infusions')).toBe(true);
+    if (pages.length > 1) {
+      const p2rx = pages[1].rows.filter(r => r.kind === 'rx');
+      expect(p2rx).toHaveLength(0); // не отрывать одно назначение на следующую страницу
+    }
   });
 
   it('длинный список назначений даёт 2+ страницы, шапка часов на страницах с сеткой, «стр. N из M»', () => {

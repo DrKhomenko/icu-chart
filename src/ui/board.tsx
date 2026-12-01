@@ -1,10 +1,9 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, getDefaultWindow, updateWithLog } from '../db/db';
 import { rxsOnDay } from '../db/courseApply';
-import { buildBoardPatient, sortBoard, type BoardPatient } from '../core/board';
+import { buildBoardPatient, overduePhrase, sortBoard, type BoardPatient } from '../core/board';
 import { dayKeyFor, ruDate, ruDateShort } from '../core/day';
-import { overdueText } from '../core/compute';
 import { CLINIC_NAME, footerLine, formatGeneratedAt, MODULE_VERSION } from '../core/print';
 import { activeOutcome } from '../core/outcome';
 import { BrandMark } from './brand';
@@ -68,14 +67,14 @@ export function BoardScreen({ onOpen, onList, onHandover, topRight }: {
           {rows.map(r => (
             <button key={r.dayId} className={`card pcard sev-${r.severity || 'none'} board-row`} style={{ textAlign: 'left' }} onClick={() => onOpen(r.dayId)}>
               <div className="row1">
-                {r.overdue > 0 && <span className="ovd board-bang" title="Просрочено"><b>! {r.overdue}</b></span>}
                 <b>{r.name}</b>
                 <span className="muted">{r.species}</span>
-                <span className="tag" style={{ marginLeft: 'auto' }}>{r.severityText}</span>
+                {r.overdue > 0 && <span className="ovd" style={{ marginLeft: 'auto' }}><b>⏱ {r.overdue} просрочено</b></span>}
+                <span className="tag" style={{ marginLeft: r.overdue > 0 ? 8 : 'auto' }}>{r.severityText}</span>
               </div>
               <div className="board-meta">
                 {!r.isToday && <span className="tag">лист {ruDateShort(r.dayDate)}</span>}
-                {r.overdue > 0 && <span>{overdueText({ rx: r.overdueRx, mon: r.overdueMon })}</span>}
+                {r.overdueList.length > 0 && <span>{overduePhrase(r.overdueList)}</span>}
                 {r.soon ? <span>скоро: {r.soon.drug} {r.soon.time}</span> : <span className="muted">в ближайшие 2 ч введений нет</span>}
               </div>
               {r.pain && <div className="muted board-pain">боль · {r.pain.time} · {r.pain.text}</div>}
@@ -132,14 +131,27 @@ export function HandoverScreen({ onOpen, onBoard, topRight }: {
 function HandoverCard({ row, me, onOpen }: { row: BoardPatient; me: string; onOpen: (id: string) => void }) {
   const [note, setNote] = useState(row.handoverNote);
   const [saved, setSaved] = useState(false);
-  const save = async () => {
+  const noteRef = useRef(note);
+  noteRef.current = note;
+  const persist = async (value: string) => {
     if (!me) return;
     const rec = await db.days.get(row.dayId);
     if (!rec) return;
-    await updateWithLog(db.days, 'сутки', rec.id, rec, { handoverNote: note }, me);
+    if ((rec.handoverNote ?? '') === value) return;
+    await updateWithLog(db.days, 'сутки', rec.id, rec, { handoverNote: value }, me);
     setSaved(true);
-    setTimeout(() => setSaved(false), 1500);
   };
+  useEffect(() => {
+    if (!me) return;
+    if (note === row.handoverNote) return;
+    setSaved(false);
+    const t = setTimeout(() => { void persist(note); }, 700);
+    return () => clearTimeout(t);
+  }, [note, me, row.handoverNote, row.dayId]);
+  useEffect(() => () => {
+    const v = noteRef.current;
+    if (me && v !== row.handoverNote) void persist(v);
+  }, []);
   const active = row.rxs.filter(r => !r.cancelled);
   return (
     <div className={`card pcard sev-${row.severity || 'none'}`}>
@@ -164,10 +176,9 @@ function HandoverCard({ row, me, onOpen }: { row: BoardPatient; me: string; onOp
       )}
       {row.overdueList.length === 0 && row.skipped.length === 0 && <div className="muted">Просрочек и пропусков за эти сутки нет.</div>}
       <label className="handover-note">
-        <span>На что обратить внимание</span>
+        <span>На что обратить внимание{saved ? <small className="handover-saved"> сохранено ✓</small> : null}</span>
         <textarea value={note} onChange={e => setNote(e.target.value)} rows={3} />
       </label>
-      <button className="btn sec" type="button" disabled={!me || note === row.handoverNote} onClick={() => void save()}>{saved ? 'Сохранено' : 'Сохранить заметку'}</button>
     </div>
   );
 }
