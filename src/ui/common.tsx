@@ -19,10 +19,10 @@ export function useInitials(): [string, (s: string) => void] {
   return [v, (s: string) => { setCurrentInitials(s); listeners.forEach(f => f()); }];
 }
 
-export function Sheet({ title, onClose, children, right }: { title: string; onClose: () => void; children: ReactNode; right?: ReactNode }) {
+export function Sheet({ title, onClose, children, right, wide }: { title: string; onClose: () => void; children: ReactNode; right?: ReactNode; wide?: boolean }) {
   return (
     <div className="ov" onClick={onClose}>
-      <div className="sheet" role="dialog" aria-label={title} onClick={e => e.stopPropagation()}>
+      <div className={`sheet${wide ? ' wide' : ''}`} role="dialog" aria-label={title} onClick={e => e.stopPropagation()}>
         <div className="sh"><h2>{title}</h2><div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>{right}<button className="link" onClick={onClose}>Закрыть</button></div></div>
         {children}
       </div>

@@ -23,14 +23,25 @@ export interface VoiceScale {
   source: string; spans: Array<[number, number]>;
   uncertain?: string;
   label: string;
+  /** Особое состояние CSU из справочника: sleeping | unrousable. */
+  specialState?: string;
+  /** FGS: назван неполный знаменатель или неоценённые единицы — в лист не пишем. */
+  incomplete?: boolean;
 }
 export interface VoiceResult { phrase: string; fields: VoiceField[]; scales: VoiceScale[]; unparsed: Array<{ text: string; span: [number, number] }>; note: string }
 
+/** Склонение «поле / поля / полей». */
+export function fieldsWord(n: number): string {
+  const n10 = n % 10, n100 = n % 100;
+  return n10 === 1 && n100 !== 11 ? 'поле' : (n10 >= 2 && n10 <= 4 && (n100 < 12 || n100 > 14) ? 'поля' : 'полей');
+}
 /** «Проверьте N поля/полей» — под неактивной «Подтвердить». */
 export function checkFieldsLabel(n: number): string {
-  const n10 = n % 10, n100 = n % 100;
-  const word = n10 === 1 && n100 !== 11 ? 'поле' : (n10 >= 2 && n10 <= 4 && (n100 < 12 || n100 > 14) ? 'поля' : 'полей');
-  return `Проверьте ${n} ${word}`;
+  return `Проверьте ${n} ${fieldsWord(n)}`;
+}
+/** «Подтвердить 5 полей», без скобок-счётчика. */
+export function confirmFieldsLabel(n: number): string {
+  return n > 0 ? `Подтвердить ${n} ${fieldsWord(n)}` : 'Подтвердить';
 }
 
 const VOICE_SCALE_IDS = ['csu_canine_acute_pain', 'csu_feline_acute_pain', 'feline_grimace_scale', 'modified_glasgow_coma_scale'] as const;
@@ -82,7 +93,7 @@ export function tokenize(text: string): Tok[] {
   return joined;
 }
 
-const UNITS: Record<string, number> = { ноль: 0, нуль: 0, один: 1, одна: 1, одно: 1, одну: 1, одной: 1, два: 2, две: 2, двух: 2, три: 3, трех: 3, четыре: 4, четырех: 4, пять: 5, шесть: 6, семь: 7, восемь: 8, девять: 9 };
+const UNITS: Record<string, number> = { ноль: 0, нуль: 0, один: 1, одна: 1, одно: 1, одну: 1, одной: 1, одни: 1, два: 2, две: 2, двух: 2, двое: 2, три: 3, трех: 3, трое: 3, четыре: 4, четырех: 4, пять: 5, шесть: 6, семь: 7, восемь: 8, девять: 9 };
 const TEENS: Record<string, number> = { десять: 10, одиннадцать: 11, двенадцать: 12, тринадцать: 13, четырнадцать: 14, пятнадцать: 15, шестнадцать: 16, семнадцать: 17, восемнадцать: 18, девятнадцать: 19 };
 const TENS: Record<string, number> = { двадцать: 20, тридцать: 30, сорок: 40, пятьдесят: 50, шестьдесят: 60, семьдесят: 70, восемьдесят: 80, девяносто: 90 };
 const HUNDREDS: Record<string, number> = { сто: 100, двести: 200, триста: 300, четыреста: 400, пятьсот: 500, шестьсот: 600, семьсот: 700, восемьсот: 800, девятьсот: 900 };
@@ -113,7 +124,16 @@ function readNum(t: Tok[], j: number, decimal: boolean, bare = decimal): Num | n
   else { const r = wordsInt(t, j); if (!r) return null; val = r.v; intStr = String(r.v); next = r.next; }
   if (decimal && !hasFrac && next < t.length && !t[next].punct) {
     const w = t[next].w;
-    if (w === 'и' && next + 1 < t.length && !t[next + 1].punct) {
+    if (w.startsWith('цел')) {
+      let k = next + 1;
+      if (t[k] && !t[k].punct && t[k].w === 'и') k++;
+      const f = readNum(t, k, false);
+      const u = f ? t[f.next]?.w ?? '' : '';
+      if (f && u.startsWith('десят')) { val = val + f.val / 10; intStr = String(val); next = f.next + 1; hasFrac = true; }
+      else if (f && u.startsWith('сот')) { val = val + f.val / 100; intStr = String(val); next = f.next + 1; hasFrac = true; }
+    } else if (w === 'с' && t[next + 1] && !t[next + 1].punct && t[next + 1].w.startsWith('половин')) {
+      val = val + 0.5; intStr = String(val); next = next + 2; hasFrac = true;
+    } else if (w === 'и' && next + 1 < t.length && !t[next + 1].punct) {
       const f = readNum(t, next + 1, false);
       if (f && /^\d$/.test(f.str)) { intStr = `${intStr}.${f.str}`; next = f.next; if (t[next]?.w.startsWith('десят')) next++; }
     } else if (w === 'запятая' || w === 'точка') {
@@ -251,6 +271,8 @@ export function parseVoice(text: string, lists: VoiceLists, species?: string): V
   const PREFIX = (w: string) => w === 'боль' || w === 'боли' || w === 'болью' || w.startsWith('сознани');
   const PRE_FILL = new Set(['по', 'балл', 'балла', 'баллов', 'оценка', 'оценке']);
   const POST_U = new Set(['балл', 'балла', 'баллов', 'из']);
+  const FGS_INCOMPLETE = 'FGS: не все единицы оценены — уточните в окне шкалы';
+  const CSU_BOTH = 'названы и балл, и особое состояние';
   function resolveKind(kind: ScaleKind, hint?: 'dog' | 'cat'): { scale: ScaleDef | undefined; uncertain?: string; label: string } {
     const sp = hint ?? patientSpecies(species);
     if (kind === 'csu') {
@@ -271,6 +293,72 @@ export function parseVoice(text: string, lists: VoiceLists, species?: string): V
     if (total < scale.totalMin || total > scale.totalMax) return `балл ${total} вне диапазона шкалы (${scale.totalMin}–${scale.totalMax})`;
     return undefined;
   }
+  /** Конец фразы после позиции: до следующего ключевого слова, точки или точки с запятой. Запятая не рвёт фразу. */
+  function phraseEnd(from: number): number {
+    let k = from;
+    for (; k < t.length; k++) {
+      if (k > from && isKw(k)) break;
+      if (k > from && t[k].punct && /[.!;]/.test(t[k].raw)) break;
+    }
+    return k;
+  }
+  function mentionsIncomplete(from: number, to: number): boolean {
+    if (to <= from) return false;
+    const s = norm(text.slice(t[from].start, t[to - 1].end));
+    return /не\s+(все(\s+единиц\w*)?\s+)?оцени/.test(s)
+      || /не\s+(все(\s+единиц\w*)?\s+)?оцене?н/.test(s)
+      || /(невозможно|нельзя|не\s+удалось|не\s+удаётся|не\s+удается)\s+оценить/.test(s)
+      || /единиц\w*\s+не\s+оцен/.test(s)
+      || /не\s+оцен(ил|ила|или|ён|ен|ены|ена|ено)/.test(s);
+  }
+  /** Особые состояния CSU, если шаблон начинается в j (запятые внутри допускаются). */
+  function csuStateAt(tt: Tok[], j: number): { state: 'sleeping' | 'unrousable'; end: number } | null {
+    if (j >= tt.length || tt[j].punct) return null;
+    let from = j;
+    if (['животное', 'пациент', 'пациента'].includes(tt[j].w)) {
+      let k = j + 1; while (k < tt.length && tt[k].punct) k++;
+      if (k >= tt.length) return null;
+      from = k;
+    }
+    const idx: number[] = [];
+    for (let k = from; k < tt.length && idx.length < 8; k++) {
+      if (k > from && isKw(k)) break;
+      // punct = «перед словом был знак»; само слово всё равно входит («спит, будится»).
+      idx.push(k);
+    }
+    if (!idx.length) return null;
+    const join = idx.map(i => tt[i].w).join(' ');
+    const endAfter = (word: string, fromI = 0) => {
+      const at = idx.findIndex((i, n) => n >= fromI && tt[i].w === word);
+      return at >= 0 ? idx[at] + 1 : idx[idx.length - 1] + 1;
+    };
+    // \b в JS не работает с кириллицей — якорим пробелами.
+    if (/не (удаётся|удается|удалось)( [а-я]+ ){0,3} *разбудить/.test(join) || /нельзя( [а-я]+ ){0,2} *разбудить/.test(join)) {
+      return { state: 'unrousable', end: Math.max(endAfter('разбудить'), j + 1) };
+    }
+    if (/(^| )не будится($| )/.test(' ' + join + ' ') || /(^| )не просыпается($| )/.test(' ' + join + ' ')) {
+      const w = join.includes('просыпается') ? 'просыпается' : 'будится';
+      return { state: 'unrousable', end: Math.max(endAfter(w), j + 1) };
+    }
+    if (join.split(' ').includes('спит') && (join.split(' ').includes('будится') || /можно( [а-я]+)? разбудить/.test(join) || /разбудить можно/.test(join))) {
+      const last = join.includes('разбудить') ? 'разбудить' : 'будится';
+      let end = endAfter(last);
+      if (join.includes('разбудить можно')) end = Math.max(end, endAfter('можно', 1));
+      return { state: 'sleeping', end: Math.max(end, j + 1) };
+    }
+    return null;
+  }
+  function csuStateIn(from: number, to: number): { state: 'sleeping' | 'unrousable'; end: number; at: number } | null {
+    for (let j = from; j < to; j++) {
+      const st = csuStateAt(t, j);
+      if (st && st.end <= to + 1) return { ...st, at: j };
+    }
+    return null;
+  }
+  function nearbyHint(from: number, to: number): 'dog' | 'cat' | undefined {
+    for (let k = Math.max(0, from - 2); k < to; k++) { const h = hintOf(t[k].w); if (h) return h; }
+    return undefined;
+  }
   /** Разбор шкалы с позиции i. Возвращает конец (не включая), либо -1. */
   function takeScale(i: number): number {
     const prefix = PREFIX(t[i].w);
@@ -287,28 +375,93 @@ export function parseVoice(text: string, lists: VoiceLists, species?: string): V
       if (b >= 0 && !used[b] && !t[i].punct && PREFIX(t[b].w)) start = b;
       j = i;
     }
+    const stHere = !found ? csuStateAt(t, i) : null;
+    if (!found && stHere) {
+      let b = i - 1;
+      while (b >= 0 && !used[b] && (t[b].punct || PRE_FILL.has(t[b].w) || PREFIX(t[b].w) || ['животное', 'пациент', 'пациента'].includes(t[b].w))) {
+        if (!t[b].punct) start = b;
+        const maybe = scaleKindAt(t, b);
+        if (maybe?.kind === 'csu') { found = maybe; start = b; break; }
+        b--;
+      }
+      if (prefix) start = i;
+      const lookTo = Math.max(stHere.end, phraseEnd(stHere.end));
+      // балл в той же фразе?
+      let n: Num | null = null;
+      for (let k = start; k < lookTo; k++) {
+        if (used[k] || t[k].punct) continue;
+        if (scaleKindAt(t, k) || PREFIX(t[k].w) || PRE_FILL.has(t[k].w)) continue;
+        const cand = readNum(t, k, false);
+        if (cand) { n = cand; break; }
+      }
+      const r = resolveKind('csu', (found && found.kind === 'csu' ? found.hint : undefined) ?? nearbyHint(start, lookTo));
+      let end = Math.max(stHere.end, n ? n.next : start + 1);
+      let msg = r.uncertain ?? (n ? CSU_BOTH : undefined);
+      mark(start, end);
+      scales.push({
+        scaleId: r.scale?.id ?? '', total: n ? n.val : null, totalMax: r.scale?.totalMax ?? null,
+        answers: {}, source: text.slice(t[start].start, t[end - 1].end), spans: [span(start, end)],
+        uncertain: msg, label: r.label, specialState: stHere.state,
+      });
+      return end;
+    }
     if (found) {
       const vs = skipFill(j + found.len);
       const n = readNum(t, vs, false);
-      if (!n) return -1;
-      let end = n.next;
-      if (t[end] && !t[end].punct && POST_U.has(t[end].w)) {
-        end++;
-        if (t[end - 1].w === 'из') { const n2 = readNum(t, end, false); if (n2) end = n2.next; }
+      let end = n ? n.next : vs;
+      let denom: number | undefined;
+      if (n && t[end] && !t[end].punct && POST_U.has(t[end].w)) {
+        if (t[end].w === 'из') {
+          const n2 = readNum(t, end + 1, false);
+          if (n2) { denom = n2.val; end = n2.next; } else end++;
+        } else end++;
       }
+      const lookTo = phraseEnd(end);
+      const st = found.kind === 'csu' ? csuStateIn(start, lookTo) : null;
+      if (st) end = Math.max(end, st.end);
+      if (!n && !st) return -1;
       const r = resolveKind(found.kind, found.hint);
-      let msg = n.uncertain ?? r.uncertain;
+      let msg = (n?.uncertain) ?? r.uncertain;
       let answers: Record<string, ScaleAnswer> = {};
-      if (r.scale) {
+      let incomplete = false;
+      let totalMax = r.scale?.totalMax ?? null;
+      if (found.kind === 'fgs' && r.scale) {
+        const full = r.scale.totalMax;
+        const incWords = mentionsIncomplete(start, lookTo);
+        if (incWords || (denom != null && denom !== full)) {
+          incomplete = true;
+          totalMax = denom ?? null;
+          msg = msg ?? FGS_INCOMPLETE;
+          end = Math.max(end, lookTo);
+        } else {
+          totalMax = full;
+        }
+      }
+      if (st && n) msg = msg ?? CSU_BOTH;
+      if (r.scale && n && !incomplete && !st) {
         msg = msg ?? rangeMsg(r.scale, n.val);
         answers = answersForVoiceTotal(r.scale, n.val);
-      } else if (!Number.isInteger(n.val)) msg = msg ?? 'ожидается целый балл';
-      else if (found.kind === 'csu') {
-        const any = scaleById('csu_canine_acute_pain');
-        if (any) msg = msg ?? rangeMsg(any, n.val);
+      } else if (n && !st && !incomplete && !r.scale) {
+        if (!Number.isInteger(n.val)) msg = msg ?? 'ожидается целый балл';
+        else if (found.kind === 'csu') {
+          const any = scaleById('csu_canine_acute_pain');
+          if (any) msg = msg ?? rangeMsg(any, n.val);
+        }
+      } else if (r.scale && n && !incomplete && st) {
+        const rg = rangeMsg(r.scale, n.val);
+        if (rg) msg = msg ?? rg;
+      }
+      // добрать неоценённые единицы в источник
+      if (incomplete) {
+        const pe = phraseEnd(end);
+        if (pe > end) end = pe;
       }
       mark(start, end);
-      scales.push({ scaleId: r.scale?.id ?? '', total: n.val, totalMax: r.scale?.totalMax ?? null, answers, source: text.slice(t[start].start, t[end - 1].end), spans: [span(start, end)], uncertain: msg, label: r.label });
+      scales.push({
+        scaleId: r.scale?.id ?? '', total: n ? n.val : null, totalMax,
+        answers, source: text.slice(t[start].start, t[end - 1].end), spans: [span(start, end)],
+        uncertain: msg, label: r.label, specialState: st?.state, incomplete: incomplete || undefined,
+      });
       return end;
     }
     if (prefix) {

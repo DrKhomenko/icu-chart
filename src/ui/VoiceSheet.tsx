@@ -8,7 +8,7 @@ import { MON_ROW_BY_ID } from '../core/rows';
 import { isEmptyValue, type MonValue } from '../core/carry';
 import { calcMap, makeBp } from '../core/vitals';
 import { eventSummary, scoreAssessment, type ScaleAssessment } from '../core/scales';
-import { answersForVoiceTotal, checkFieldsLabel, parseVoice, voiceScaleDef, voiceScalesForSpecies, VOICE_ROWS, type VoiceResult, type VoiceScale } from '../core/voice';
+import { answersForVoiceTotal, checkFieldsLabel, confirmFieldsLabel, parseVoice, voiceScaleDef, voiceScalesForSpecies, VOICE_ROWS, type VoiceResult, type VoiceScale } from '../core/voice';
 import { Field, Sheet, useInitials, useRefList } from './common';
 import { MeLine, NeedInitials } from './sheets';
 import { speechAvailable, startSpeech, type SpeechHandle } from './speech';
@@ -38,10 +38,30 @@ function Phrase({ r, bad }: { r: VoiceResult; bad: Set<string> }) {
 
 function assessmentOf(s: VoiceScale): ScaleAssessment | null {
   const def = s.scaleId ? voiceScaleDef(s.scaleId) : undefined;
-  if (!def || s.total == null) return null;
+  if (!def || s.incomplete) return null;
+  if (s.specialState && s.total == null) return scoreAssessment(def, {}, s.specialState);
+  if (s.total == null) return null;
   if (def.scoring_mode === 'single_row_select' || def.scoring_mode === 'single_select') return scoreAssessment(def, s.answers);
+  if (def.id === 'feline_grimace_scale') {
+    const totalMax = def.totalMax;
+    const normalized = s.total / totalMax;
+    const cutoff = def.normalized_cutoff;
+    return { scaleId: def.id, total: s.total, totalMax, normalized, aboveCutoff: cutoff == null ? null : normalized > cutoff, answers: {} };
+  }
   return { scaleId: def.id, total: s.total, totalMax: def.totalMax, answers: {} };
 }
+
+function showMon(id: string, v: MonValue): string {
+  if (v == null || v === '') return '';
+  if (typeof v === 'object') return v.sys && v.dia ? `${v.sys}/${v.dia}` : '';
+  return showPm(v);
+}
+
+const UNSPOKEN_NAME: Record<string, string> = {
+  temp: 'Температура', pulse: 'Пульс', bp: 'Давление', rr: 'ЧДД',
+  mucosa: 'Слизистые', stool: 'Стул', urine: 'Моча', vomit: 'Рвота',
+  mental: 'Сознание / боль', appetite: 'Аппетит', weight: 'Вес',
+};
 
 /** Голосовой ввод осмотра / переоценки: речь → поля → сверка → «Подтвердить». Прошлые значения не переносятся, ничего не пишется без подтверждения. */
 export function VoiceSheet({ day, slot, events, species, onClose, onBack }: { day: PatientDay; slot: number; events: MarkEvent[]; species?: string; onClose: () => void; onBack: () => void }) {
@@ -89,10 +109,13 @@ export function VoiceSheet({ day, slot, events, species, onClose, onBack }: { da
   }, [events, slot]);
 
   const setVal = (id: string, v: MonValue) => { setVals({ ...vals, [id]: v }); const t = new Set(touched); t.add(id); setTouched(t); };
+  const setDraft = (id: string, v: MonValue) => { setVals({ ...vals, [id]: v }); };
   const touch = (id: string) => { const t = new Set(touched); t.add(id); setTouched(t); };
   const scaleDoubt = (s: VoiceScale, i: number) => {
     if (dropped.has(i)) return false;
+    if (s.incomplete) return true;
     if (!s.scaleId) return true;
+    if (s.specialState && s.total != null) return !touched.has(scaleKey(i));
     return !!s.uncertain && !touched.has(scaleKey(i));
   };
   const doubtful = [
@@ -100,9 +123,27 @@ export function VoiceSheet({ day, slot, events, species, onClose, onBack }: { da
     ...scales.map((s, i) => scaleDoubt(s, i) ? scaleKey(i) : '').filter(Boolean),
   ];
   const toSave = VOICE_ROWS.filter(id => !isEmptyValue(vals[id]));
-  const scalesToSave = scales.filter((s, i) => !dropped.has(i) && !!s.scaleId && s.total != null && (() => {
-    const d = voiceScaleDef(s.scaleId); return d && Number.isInteger(s.total) && s.total >= d.totalMin && s.total <= d.totalMax;
-  })());
+  const scaleSavable = (s: VoiceScale, i: number) => {
+    if (dropped.has(i) || !s.scaleId || s.incomplete) return false;
+    if (s.specialState && s.total == null) return true;
+    if (s.specialState && s.total != null) return false;
+    const d = voiceScaleDef(s.scaleId);
+    return !!(d && s.total != null && Number.isInteger(s.total) && s.total >= d.totalMin && s.total <= d.totalMax);
+  };
+  const scalesToSave = scales.filter((s, i) => scaleSavable(s, i));
+  const fieldAcceptReady = (id: string, uncertain?: string) => {
+    if (id === 'mucosa' && (uncertain ?? '').includes('на границе')) {
+      return !!parseMucosa(typeof vals[id] === 'string' ? vals[id] : '').crt;
+    }
+    return !isEmptyValue(vals[id]);
+  };
+  const scaleAcceptReady = (s: VoiceScale) => {
+    if (s.incomplete) return false;
+    if (!s.scaleId) return false;
+    if (s.specialState && s.total != null) return false;
+    if (s.specialState) return true;
+    return s.total != null;
+  };
   const unparsedToNote = (txt: string) => setNote(n => (n.trim() ? `${n.trim()}; ${txt}` : txt));
   const nowSlot = slotIndexOf(day.date, new Date());
   const canConfirm = !!me && !saving && doubtful.length === 0 && (toSave.length + scalesToSave.length) > 0;
@@ -137,7 +178,7 @@ export function VoiceSheet({ day, slot, events, species, onClose, onBack }: { da
       for (const s of scalesToSave) {
         const def = voiceScaleDef(s.scaleId)!;
         const a = assessmentOf(s);
-        if (!a || a.total == null) continue;
+        if (!a || (a.total == null && !a.specialState)) continue;
         await addEvent({ patientDayId: day.id, kind: 'scale', rowId: def.id, slot, time: at.toISOString(), value: eventSummary(def, a, species), status: 'done', authorInitials: me, scale: a });
       }
       onClose();
@@ -157,7 +198,8 @@ export function VoiceSheet({ day, slot, events, species, onClose, onBack }: { da
       </div>;
     }
     if (id === 'mucosa') {
-      const m = parseMucosa(sv); const setM = (mu: string, crt: string) => setVal(id, formatMucosa(mu, crt));
+      const pending = !!(res?.fields.find(f => f.id === id)?.uncertain) && !touched.has(id);
+      const m = parseMucosa(sv); const setM = (mu: string, crt: string) => (pending ? setDraft : setVal)(id, formatMucosa(mu, crt));
       return <div>
         <div className="swgrid">{mucosaList.map(x => <button key={x.name} className={`swb ${m.mucosa === x.name ? 'on' : ''}`} onClick={() => setM(m.mucosa === x.name ? '' : x.name, m.crt)}><i style={{ background: x.color }} />{x.name}</button>)}</div>
         <div className="crt" style={{ marginTop: 10 }}>{CRT_OPTIONS.map(c => <button key={c} className={m.crt === c ? 'on' : ''} onClick={() => setM(m.mucosa, m.crt === c ? '' : c)}>{c}</button>)}</div>
@@ -184,7 +226,7 @@ export function VoiceSheet({ day, slot, events, species, onClose, onBack }: { da
   const pickable = voiceScalesForSpecies(species);
 
   return (
-    <Sheet title={`Надиктовать · ${hourLabel(slot)}:00`} onClose={onClose} right={<button className="link" onClick={onBack}>К полям</button>}>
+    <Sheet wide title={`Надиктовать · ${hourLabel(slot)}:00`} onClose={onClose} right={<button className="link" onClick={onBack}>К полям</button>}>
       <NeedInitials />
       {step === 'input' && <>
         <div className="muted small" style={{ marginBottom: 10 }}>
@@ -203,58 +245,95 @@ export function VoiceSheet({ day, slot, events, species, onClose, onBack }: { da
         <div className="actions"><button className="btn ok" disabled={!text.trim() || listening} onClick={analyze}>Разобрать</button></div>
       </>}
       {step === 'review' && res && <>
-        <div className="info" style={{ marginBottom: 10 }}>Сверьте с тем, что вы сказали. В лист ничего не записано, пока вы не нажмёте «Подтвердить». Янтарные поля нужно проверить.</div>
+        <div className="info" style={{ marginBottom: 10 }}>В лист ничего не записано, пока не нажмёте «Подтвердить». Янтарные поля нужно проверить.</div>
         <div className="muted small" style={{ margin: '0 2px 4px' }}>Распознанная фраза</div>
         <Phrase r={res} bad={bad} />
         {nowSlot !== slot && <div className="info" style={{ marginTop: 10 }}>Запись пойдёт в клетку {hourLabel(slot)}:00, время записи — сейчас ({hm(new Date())}).</div>}
         <div className="vrows">
-          {VOICE_ROWS.map(id => {
-            const row = MON_ROW_BY_ID[id]; const f = res.fields.find(x => x.id === id);
-            const cur = current[id] && current[id].status !== 'void' && !current[id].carried ? current[id].value : null;
-            const curTxt = cur == null ? '' : typeof cur === 'string' ? showPm(cur) : `${cur.sys}/${cur.dia}`;
-            if (!f && !opened.has(id)) return (
-              <div key={id} className="vrow empty">
-                <div className="vh"><b>{row.label}</b><span className="vtag">не прозвучало</span>
-                  <button className="link" style={{ marginLeft: 'auto', minHeight: 0 }} onClick={() => setOpened(new Set(opened).add(id))}>Ввести</button></div>
-              </div>);
-            const doubt = !!f?.uncertain && !touched.has(id);
-            return (
-              <div key={id} className={`vrow ${doubt ? 'doubt' : ''} ${f ? '' : 'empty'}`} ref={el => bindDoubt(el, doubt)}>
-                <div className="vh"><b>{row.label}</b>{row.unit && <small className="muted">{row.unit}</small>}
-                  {f ? <span className="vsrc">из: «{f.source}»</span> : <span className="vtag">не прозвучало</span>}</div>
-                {f?.uncertain && <div className={doubt ? 'vwhy' : 'muted small'}>{doubt ? '⚠ ' : '✓ проверено · '}{f.uncertain}</div>}
-                {editor(id)}
-                {doubt && <div className="actions" style={{ marginTop: 8 }}>
-                  <button className="btn sec" disabled={isEmptyValue(vals[id])} onClick={() => touch(id)}>Верно</button>
-                  <button className="btn sec" onClick={() => setVal(id, '')}>Не записывать</button>
-                </div>}
-                {curTxt && <div className="muted small" style={{ marginTop: 6 }}>В этом часу уже записано: {curTxt}. Новая запись будет последней.</div>}
-              </div>);
-          })}
-          {scales.map((s, i) => {
-            if (dropped.has(i)) return null;
-            const doubt = scaleDoubt(s, i);
-            const def = s.scaleId ? voiceScaleDef(s.scaleId) : undefined;
-            return (
-              <div key={scaleKey(i)} className={`vrow ${doubt ? 'doubt' : ''}`} ref={el => bindDoubt(el, doubt)}>
-                <div className="vh"><b>{s.label}</b>{def && <small className="muted">{def.totalMin}–{def.totalMax}</small>}
-                  <span className="vsrc">из: «{s.source}»</span></div>
-                {s.uncertain && <div className={doubt ? 'vwhy' : 'muted small'}>{doubt ? '⚠ ' : '✓ проверено · '}{s.uncertain}</div>}
-                {(!s.scaleId || pickable.length > 0) && !def && (
-                  <div className="seg" style={{ marginBottom: 8 }}>
-                    {pickable.map(sc => <button key={sc.id} onClick={() => patchScale(i, { scaleId: sc.id, uncertain: undefined }, true)}>{shortScale(sc.id)}</button>)}
+          {(() => {
+            const liveScales = scales.map((s, i) => ({ s, i })).filter(({ i }) => !dropped.has(i));
+            const hasScale = liveScales.length > 0;
+            const present = (id: string) => id === 'mental' ? (hasScale || !!res.fields.find(x => x.id === id) || opened.has(id)) : (!!res.fields.find(x => x.id === id) || opened.has(id));
+            const unspoken = VOICE_ROWS.filter(id => !present(id));
+            const renderScale = (s: VoiceScale, i: number, nested: boolean) => {
+              const doubt = scaleDoubt(s, i);
+              const def = s.scaleId ? voiceScaleDef(s.scaleId) : undefined;
+              const st = def?.special_states?.find(x => x.id === s.specialState);
+              return (
+                <div key={scaleKey(i)} className={nested ? `vscale ${doubt ? 'doubt' : ''}` : `vrow ${doubt ? 'doubt' : ''}`} ref={el => bindDoubt(el, doubt)}>
+                  <div className="vh"><b>{s.scaleId ? shortScale(s.scaleId) : s.label}</b>{def && !s.specialState && s.total != null && <span className="vval-inline">{s.total}{def.totalMax != null ? ` / ${s.totalMax ?? def.totalMax}` : ''}</span>}
+                    {def && !s.specialState && s.total == null && <small className="muted">{def.totalMin}–{def.totalMax}</small>}
+                    {!nested && <span className="vsrc">из: «{s.source}»</span>}</div>
+                  {s.uncertain && <div className={doubt ? 'vwhy' : 'muted small'}>{doubt ? '⚠ ' : '✓ проверено · '}{s.uncertain}</div>}
+                  {s.specialState && <div className="vstate">{st?.text_ru ?? s.specialState}</div>}
+                  {(!s.scaleId || pickable.filter(sc => sc.id.includes('csu')).length > 0) && !def && (
+                    <div className="seg" style={{ marginBottom: 8 }}>
+                      {pickable.filter(sc => !s.specialState || sc.id.includes('csu')).map(sc => <button key={sc.id} onClick={() => patchScale(i, { scaleId: sc.id, uncertain: s.specialState && s.total != null ? s.uncertain : undefined, label: sc.name_ru }, false)}>{shortScale(sc.id)}</button>)}
+                    </div>
+                  )}
+                  {s.specialState && s.total != null && <div className="seg" style={{ marginBottom: 8 }}>
+                    <button type="button" onClick={() => patchScale(i, { total: null, answers: {}, uncertain: undefined }, false)}>Оставить состояние</button>
+                    <button type="button" onClick={() => patchScale(i, { specialState: undefined, uncertain: undefined }, false)}>Оставить балл {s.total}</button>
+                  </div>}
+                  {!s.specialState && !s.incomplete && (doubt || s.total == null) && <Field label="Балл" value={s.total == null ? '' : String(s.total)} inputMode="numeric" onChange={x => {
+                    const n = Number(x.trim().replace(',', '.'));
+                    patchScale(i, { total: x.trim() === '' || !isFinite(n) ? null : n }, false);
+                  }} />}
+                  {s.incomplete && <div className="muted small">Этот балл в лист не запишется. Уточните единицы в окне шкалы или нажмите «Не записывать».</div>}
+                  {doubt && <div className="actions" style={{ marginTop: 8 }}>
+                    <button className="btn sec" disabled={!scaleAcceptReady(s)} onClick={() => touch(scaleKey(i))}>Принять поле</button>
+                    <button className="btn sec" onClick={() => setDropped(new Set(dropped).add(i))}>Не записывать</button>
+                  </div>}
+                </div>
+              );
+            };
+            return <>
+              {VOICE_ROWS.filter(present).map(id => {
+                const row = MON_ROW_BY_ID[id]; const f = res.fields.find(x => x.id === id);
+                const cur = current[id] && current[id].status !== 'void' && !current[id].carried ? current[id].value : null;
+                const curTxt = cur == null ? '' : typeof cur === 'string' ? showPm(cur) : `${cur.sys}/${cur.dia}`;
+                if (id === 'mental' && hasScale) {
+                  const src = liveScales.map(({ s }) => s.source).filter(Boolean).join(' · ');
+                  const anyDoubt = liveScales.some(({ s, i }) => scaleDoubt(s, i));
+                  return (
+                    <div key={id} className={`vrow vmental ${anyDoubt ? 'doubt' : ''}`} ref={el => bindDoubt(el, anyDoubt && liveScales[0] ? scaleDoubt(liveScales[0].s, liveScales[0].i) : false)}>
+                      <div className="vh"><b>{row.label}</b>{src && <span className="vsrc">из: «{src}»</span>}</div>
+                      {liveScales.map(({ s, i }) => renderScale(s, i, true))}
+                      {curTxt && <div className="muted small" style={{ marginTop: 6 }}>В этом часу уже записано: {curTxt}. Новая запись будет последней.</div>}
+                    </div>
+                  );
+                }
+                const doubt = !!f?.uncertain && !touched.has(id);
+                const compact = !!f && !doubt && !opened.has('edit:' + id);
+                if (compact) {
+                  return (
+                    <div key={id} className="vrow compact">
+                      <div className="vh"><b>{row.label}</b>{row.unit && <small className="muted">{row.unit}</small>}
+                        <span className="vsrc">из: «{f.source}»</span></div>
+                      <div className="vval">{showMon(id, vals[id] ?? f.value)}{row.unit ? <small> {row.unit}</small> : ''}</div>
+                    </div>
+                  );
+                }
+                return (
+                  <div key={id} className={`vrow ${doubt ? 'doubt' : ''} ${f ? '' : 'empty'}`} ref={el => bindDoubt(el, doubt)}>
+                    <div className="vh"><b>{row.label}</b>{row.unit && <small className="muted">{row.unit}</small>}
+                      {f ? <span className="vsrc">из: «{f.source}»</span> : <span className="vtag">не прозвучало</span>}</div>
+                    {f?.uncertain && <div className={doubt ? 'vwhy' : 'muted small'}>{doubt ? '⚠ ' : '✓ проверено · '}{f.uncertain}</div>}
+                    {editor(id)}
+                    {doubt && <div className="actions" style={{ marginTop: 8 }}>
+                      <button className="btn sec" disabled={!fieldAcceptReady(id, f?.uncertain)} onClick={() => touch(id)}>Принять поле</button>
+                      <button className="btn sec" onClick={() => setVal(id, '')}>Не записывать</button>
+                    </div>}
+                    {curTxt && <div className="muted small" style={{ marginTop: 6 }}>В этом часу уже записано: {curTxt}. Новая запись будет последней.</div>}
                   </div>
-                )}
-                <Field label="Балл" value={s.total == null ? '' : String(s.total)} inputMode="numeric" onChange={x => {
-                  const n = Number(x.trim().replace(',', '.'));
-                  patchScale(i, { total: x.trim() === '' || !isFinite(n) ? null : n });
-                }} />
-                {doubt && <div className="actions" style={{ marginTop: 8 }}>
-                  <button className="btn sec" disabled={!s.scaleId || s.total == null} onClick={() => touch(scaleKey(i))}>Верно</button>
-                  <button className="btn sec" onClick={() => setDropped(new Set(dropped).add(i))}>Не записывать</button>
-                </div>}
-              </div>);
-          })}
+                );
+              })}
+              {unspoken.length > 0 && <div className="vrow vmiss">
+                <span className="vtag">Не прозвучало: </span>
+                {unspoken.map((id, n) => <span key={id}>{n > 0 ? ', ' : ''}<button type="button" className="vmiss-item" onClick={() => setOpened(new Set(opened).add(id))}>{UNSPOKEN_NAME[id] ?? MON_ROW_BY_ID[id].label}</button></span>)}
+              </div>}
+            </>;
+          })()}
         </div>
         {res.unparsed.length > 0 && <div className="vrow unp">
           <div className="vh"><b>Не разобрано</b></div>
@@ -265,7 +344,7 @@ export function VoiceSheet({ day, slot, events, species, onClose, onBack }: { da
         {err && <div className="err">{err}</div>}
         <MeLine />
         <div className="actions vactions">
-          <button className="btn ok" disabled={!canConfirm} onClick={confirm}>Подтвердить{toSave.length + scalesToSave.length ? ` (${toSave.length + scalesToSave.length})` : ''}</button>
+          <button className="btn ok" disabled={!canConfirm} onClick={confirm}>{confirmFieldsLabel(toSave.length + scalesToSave.length)}</button>
           {doubtful.length > 0 && <button type="button" className="vcheck" onClick={scrollFirst}>{checkFieldsLabel(doubtful.length)}</button>}
           <button className="btn sec" onClick={() => setStep('input')}>Назад к тексту</button>
         </div>

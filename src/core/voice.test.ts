@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkFieldsLabel, parseVoice, type VoiceLists } from './voice';
+import { checkFieldsLabel, confirmFieldsLabel, parseVoice, type VoiceLists } from './voice';
 import { DEFAULT_MUCOSA } from './lists';
 
 const L: VoiceLists = { mucosa: DEFAULT_MUCOSA.map(m => m.name), stool: ['Жидкий', 'Оформленный'], vomit: [], mental: ['Ясное', 'Угнетённое'] };
@@ -166,5 +166,49 @@ describe('голос: СНК 2 с и шкалы', () => {
     expect(sc('боль 2')[0]).toMatchObject({ scaleId: '', total: 2, uncertain: 'шкала не названа' });
     expect(P('температура 38, боль по CSU 2', undefined, 'собака').fields.map(f => f.id)).toEqual(['temp']);
     expect(P('температура 38, боль по CSU 2', undefined, 'собака').scales).toHaveLength(1);
+  });
+
+  it('FGS: полный знаменатель и неполные единицы', () => {
+    const ok = sc('FGS 4', 'кошка')[0];
+    expect(ok).toMatchObject({ total: 4, totalMax: 10, incomplete: undefined, uncertain: undefined });
+    expect(sc('FGS 4 из 10', 'кошка')[0]).toMatchObject({ total: 4, totalMax: 10, incomplete: undefined, uncertain: undefined });
+    const part = sc('FGS 4 из 8', 'кошка')[0];
+    expect(part.incomplete).toBe(true);
+    expect(part.total).toBe(4);
+    expect(part.totalMax).toBe(8);
+    expect(part.uncertain).toMatch(/не все единицы оценены/);
+    const words = sc('FGS 4, уши не оценены', 'кошка')[0];
+    expect(words.incomplete).toBe(true);
+    expect(words.uncertain).toMatch(/не все единицы оценены/);
+    expect(sc('гримас 4 из 8')[0].incomplete).toBe(true);
+  });
+  it('CSU: особые состояния sleeping и unrousable', () => {
+    const sl = sc('спит, но будится', 'собака')[0];
+    expect(sl).toMatchObject({ scaleId: 'csu_canine_acute_pain', specialState: 'sleeping', total: null, uncertain: undefined });
+    expect(sc('CSU спит, будится', 'кошка')[0]).toMatchObject({ scaleId: 'csu_feline_acute_pain', specialState: 'sleeping', total: null });
+    expect(sc('животное спит, но его можно разбудить', 'собака')[0].specialState).toBe('sleeping');
+    const un = sc('не удаётся разбудить', 'собака')[0];
+    expect(un).toMatchObject({ scaleId: 'csu_canine_acute_pain', specialState: 'unrousable', total: null, uncertain: undefined });
+    expect(sc('не будится', 'кошка')[0].specialState).toBe('unrousable');
+    expect(sc('не просыпается', 'собака')[0].specialState).toBe('unrousable');
+    expect(sc('спит, но не будится', 'собака')[0].specialState).toBe('unrousable');
+    expect(sc('спит и не просыпается', 'кошка')[0].specialState).toBe('unrousable');
+    const both = sc('боль по CSU 2, спит но будится', 'собака')[0];
+    expect(both).toMatchObject({ scaleId: 'csu_canine_acute_pain', total: 2, specialState: 'sleeping' });
+    expect(both.uncertain).toMatch(/балл, и особое состояние/);
+    expect(P('температура 38, спит, но будится', undefined, 'собака').unparsed.map(u => u.text).join(' ')).not.toMatch(/спит/);
+  });
+  it('числа из наркозной карты: целых десятых и с половиной', () => {
+    expect(P('температура тридцать восемь целых две десятых').fields[0]).toMatchObject({ id: 'temp', value: '38,2' });
+    expect(P('вес двенадцать с половиной').fields[0]).toMatchObject({ id: 'weight', value: '12,5' });
+    expect(P('температура тридцать восемь и пять').fields[0].value).toBe('38,5');
+  });
+  it('подпись кнопки подтверждения', () => {
+    expect(confirmFieldsLabel(0)).toBe('Подтвердить');
+    expect(confirmFieldsLabel(1)).toBe('Подтвердить 1 поле');
+    expect(confirmFieldsLabel(2)).toBe('Подтвердить 2 поля');
+    expect(confirmFieldsLabel(5)).toBe('Подтвердить 5 полей');
+    expect(confirmFieldsLabel(11)).toBe('Подтвердить 11 полей');
+    expect(confirmFieldsLabel(21)).toBe('Подтвердить 21 поле');
   });
 });

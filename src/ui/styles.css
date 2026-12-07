@@ -86,7 +86,7 @@ input,textarea,select{font:inherit;color:inherit;background:none;border:0;outlin
 /* листы */
 .ov{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.32);display:flex;align-items:flex-end;justify-content:center}
 .sheet{background:var(--card);width:100%;max-width:620px;max-height:92vh;overflow:auto;border-radius:22px 22px 0 0;padding:18px 20px calc(env(safe-area-inset-bottom) + 18px);box-shadow:0 -10px 40px rgba(0,0,0,.18)}
-@media (min-width:700px){.ov{align-items:center}.sheet{border-radius:22px;max-height:88vh}}
+@media (min-width:700px){.ov{align-items:center}.sheet{border-radius:22px;max-height:88vh}.sheet.wide{max-width:min(980px,94vw)}}
 .sh{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px}
 .sh h2{font-size:21px;font-weight:700;letter-spacing:-.3px}
 .fields{display:grid;grid-template-columns:1fr 1fr;gap:10px}
@@ -308,13 +308,32 @@ input,textarea,select{font:inherit;color:inherit;background:none;border:0;outlin
 .vmark{background:color-mix(in srgb,var(--green) 24%,transparent);color:inherit;border-radius:5px;padding:0 2px}
 .vmark.bad{background:color-mix(in srgb,var(--amber) 32%,transparent)}
 .vrows{display:grid;gap:8px;margin-top:12px}
+@media (min-width:800px){
+  .sheet.wide .vrows{grid-template-columns:1fr 1fr;align-items:start}
+  .sheet.wide .vrow.doubt,.sheet.wide .vrow.unp,.sheet.wide .vrow.vmental{grid-column:1/-1}
+}
+.vrow.compact{padding:8px 12px}
+.vrow.compact .vh{margin-bottom:0}
+.vval{font-size:28px;font-weight:700;letter-spacing:-.4px;line-height:1.1;margin-top:4px}
+.vval small{font-size:14px;font-weight:600;color:var(--mut);letter-spacing:0}
+.vval-inline{font-size:22px;font-weight:700;letter-spacing:-.3px}
+.sheet .vactions{position:sticky;bottom:-2px;background:var(--card);padding:10px 0 2px;margin-top:8px;z-index:3;border-top:1px solid var(--line)}
+.vrow .crt button,.vrow .actions .btn{min-height:44px}
+.sheet.wide{padding-bottom:8px}
 .vrow{background:var(--field);border-radius:12px;padding:10px 12px;border:1.5px solid transparent}
 .vrow.doubt{border-color:var(--amber);background:color-mix(in srgb,var(--amber) 10%,var(--field))}
 .vrow.empty{background:transparent;border:1.5px dashed var(--line2)}
 .vrow.unp{border:1.5px dashed var(--amber);background:transparent;margin-top:8px}
 .vh{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin-bottom:6px}.vrow.empty .vh{margin-bottom:0;align-items:center}
 .vh b{font-size:16px}.vh small{font-size:12px}
-.vsrc{font-size:14px;color:var(--mut);margin-left:auto;text-align:right}
+.vsrc{font-size:14px;color:var(--sub);font-style:italic;margin-left:auto;text-align:right}
+.vmiss{background:transparent;border:none;padding:8px 2px}
+.vmiss .vtag{font-size:11px}
+.vmiss-item{background:none;border:none;color:var(--txt);font:inherit;font-size:16px;font-weight:600;min-height:44px;padding:4px 2px;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.vscale{padding:8px 0 0;border-top:1px solid var(--line2);margin-top:8px}
+.vrow .vscale:first-of-type{border-top:none;margin-top:0;padding-top:0}
+.vstate{font-size:16px;line-height:1.4;margin:4px 0 8px}
+.vscale.doubt{border:1.5px solid var(--amber);border-radius:10px;padding:8px 10px;background:color-mix(in srgb,var(--amber) 10%,var(--field));scroll-margin:88px}
 .vtag{font-size:11px;font-weight:500;color:var(--mut);letter-spacing:.01em;padding:0}
 .vwhy{color:var(--amber);font-weight:600;font-size:14px;margin-bottom:6px}
 .vun{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:6px 0;font-size:16px}
