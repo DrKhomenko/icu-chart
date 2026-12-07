@@ -300,3 +300,21 @@ input,textarea,select{font:inherit;color:inherit;background:none;border:0;outlin
 .labsub input[type=text],.labsub input:not([type]){flex:1 1 80px;min-width:0;font-size:15px;min-height:34px}
 .laberrchk{display:flex;gap:6px;align-items:center;font-size:14px;color:var(--mut);white-space:nowrap}
 .laberrchk input{width:20px;height:20px}
+/* голосовой ввод */
+.vlive{display:flex;align-items:center;gap:8px;margin-top:10px;font-size:17px;color:var(--mut)}
+.vdot{width:12px;height:12px;border-radius:50%;background:var(--red);animation:vpulse 1s ease-in-out infinite;flex:0 0 12px}
+@keyframes vpulse{0%,100%{opacity:1}50%{opacity:.25}}
+.vphrase{background:var(--field);border-radius:12px;padding:12px 14px;font-size:19px;line-height:1.5;font-weight:500}
+.vmark{background:color-mix(in srgb,var(--green) 24%,transparent);color:inherit;border-radius:5px;padding:0 2px}
+.vmark.bad{background:color-mix(in srgb,var(--amber) 32%,transparent)}
+.vrows{display:grid;gap:8px;margin-top:12px}
+.vrow{background:var(--field);border-radius:12px;padding:10px 12px;border:1.5px solid transparent}
+.vrow.doubt{border-color:var(--amber);background:color-mix(in srgb,var(--amber) 10%,var(--field))}
+.vrow.empty{background:transparent;border:1.5px dashed var(--line2)}
+.vrow.unp{border:1.5px dashed var(--amber);background:transparent;margin-top:8px}
+.vh{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin-bottom:6px}.vrow.empty .vh{margin-bottom:0;align-items:center}
+.vh b{font-size:16px}.vh small{font-size:12px}
+.vsrc{font-size:14px;color:var(--mut);margin-left:auto;text-align:right}
+.vtag{font-size:12px;font-weight:600;color:var(--mut);border:1px solid var(--line2);border-radius:999px;padding:2px 8px}
+.vwhy{color:var(--amber);font-weight:600;font-size:14px;margin-bottom:6px}
+.vun{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:6px 0;font-size:16px}

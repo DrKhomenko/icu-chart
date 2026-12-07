@@ -21,6 +21,7 @@ import { Field, InitialsPicker, Sheet, StaffPick, Toast, useInitials, useRefList
 import { Dot, RxLine } from './DayScreen';
 import { LabPhotoSheet } from './LabPhotoSheet';
 import { analyzerLabel } from '../core/lab';
+import { VoiceSheet } from './VoiceSheet';
 
 export function NeedInitials() { const [me] = useInitials(); return me ? null : <div style={{ margin: '12px 0' }}><div className="err" style={{ marginBottom: 8 }}>Сначала выберите, кто отмечает</div><InitialsPicker compact /></div>; }
 export function MeLine() { const [me] = useInitials(); return me ? <div className="muted small" style={{ marginTop: 10 }}>Запишется от: <b style={{ color: 'var(--txt)' }}>{me}</b></div> : null; }
@@ -288,6 +289,7 @@ export function QuickEntry({ day, slot, events, species, onClose, onSlot }: { sp
   const rows = all ? MON_ROWS : plannedRows;
   const [draft, setDraft] = useState<Draft>(() => { const d: Draft = {}; for (const [k, e] of Object.entries(current)) if (e.status !== 'void' && !e.carried) d[k] = e.value ?? undefined; return d; });
   const [cleared, setCleared] = useState<Set<string>>(new Set());
+  const [voice, setVoice] = useState(false);
   const slotNote = mon.filter(e => e.slot === slot && e.note && e.status !== 'void').sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]?.note
     ?? (current['note'] && current['note'].status !== 'void' ? String(current['note'].value ?? '') : '');
   const [note, setNote] = useState(slotNote || '');
@@ -311,11 +313,13 @@ export function QuickEntry({ day, slot, events, species, onClose, onSlot }: { sp
     }
     if (next && slot < SLOTS - 1) onSlot(slot + 1); else onClose();
   };
+  if (voice) return <VoiceSheet day={day} slot={slot} events={events} species={species} onClose={onClose} onBack={() => setVoice(false)} />;
   const ph = (id: string) => cleared.has(id) ? '' : (() => { const v = prev[id]; return v == null ? '' : typeof v === 'string' ? v : `${v.sys}/${v.dia}`; })();
   return (
     <Sheet key={slot} title={`Мониторинг · ${hourLabel(slot)}:00`} onClose={onClose}
       right={plannedRows.length > 0 ? <button className="link" onClick={() => setAll(!all)}>{all ? 'По плану' : 'Все строки'}</button> : undefined}>
       <NeedInitials />
+      <div className="actions" style={{ marginTop: 0, marginBottom: 10 }}><button className="btn sec" onClick={() => setVoice(true)}>🎙 Надиктовать</button></div>
       <div className="muted small" style={{ marginBottom: 10 }}>Серым — прошлое значение. Пустое поле перенесётся по «Далее», × — не переносить.</div>
       <div className="qe">
         {rows.map(r => {
