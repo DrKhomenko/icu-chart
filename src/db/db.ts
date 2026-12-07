@@ -80,6 +80,8 @@ export interface MarkEvent extends Stamp {
   note?: string;
   /** Оценка клинической шкалы (kind === 'scale'). Старые клиенты поле игнорируют. */
   scale?: import('../core/scales').ScaleAssessment;
+  /** Анализы с бланка анализатора (kind === 'lab'): подтверждённые врачом показатели. Фото не хранится. Старые клиенты поле игнорируют. */
+  labs?: import('../core/lab').LabPanel[];
   authorInitials: string; createdAt: string; deviceId: string;
 }
 /** Фото: пациента (scope «patient») или строки/часа листа (scope «row», подпись — например «Рана»). Сжато на устройстве; удаление — только пометка. */

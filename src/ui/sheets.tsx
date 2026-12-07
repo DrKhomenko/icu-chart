@@ -19,6 +19,8 @@ import { drugDoseHint } from '../core/reference';
 import { CONC_UNITS, formatTabQty, isTabletUnit, parseTabQty, TAB_FRACTIONS, tabMg, tabMismatch } from '../core/tablets';
 import { Field, InitialsPicker, Sheet, StaffPick, Toast, useInitials, useRefList } from './common';
 import { Dot, RxLine } from './DayScreen';
+import { LabPhotoSheet } from './LabPhotoSheet';
+import { analyzerLabel } from '../core/lab';
 
 export function NeedInitials() { const [me] = useInitials(); return me ? null : <div style={{ margin: '12px 0' }}><div className="err" style={{ marginBottom: 8 }}>Сначала выберите, кто отмечает</div><InitialsPicker compact /></div>; }
 export function MeLine() { const [me] = useInitials(); return me ? <div className="muted small" style={{ marginTop: 10 }}>Запишется от: <b style={{ color: 'var(--txt)' }}>{me}</b></div> : null; }
@@ -429,11 +431,19 @@ export function LabSheet({ day, slot, events, onClose }: { day: PatientDay; slot
   const [me] = useInitials();
   const cur = events.filter(e => e.kind === 'lab' && e.slot === slot).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
   const [v, setV] = useState(cur && cur.status !== 'void' ? String(cur.value ?? '') : '');
-  const save = async () => { await addEvent({ patientDayId: day.id, kind: 'lab', rowId: 'labs', slot, time: new Date().toISOString(), value: v.trim(), status: v.trim() ? 'done' : 'void', authorInitials: me }); onClose(); };
+  const [photo, setPhoto] = useState(false);
+  const panels = cur && cur.status !== 'void' ? cur.labs ?? [] : [];
+  const save = async () => { await addEvent({ patientDayId: day.id, kind: 'lab', rowId: 'labs', slot, time: new Date().toISOString(), value: v.trim(), status: v.trim() ? 'done' : 'void', authorInitials: me, ...(v.trim() && panels.length ? { labs: panels } : {}) }); onClose(); };
+  if (photo) return <LabPhotoSheet day={day} slot={slot} cur={cur} onClose={() => setPhoto(false)} onSaved={onClose} />;
   return (
     <Sheet title={`Анализы · ${hourLabel(slot)}:00`} onClose={onClose}>
       <NeedInitials />
-      <Field label="Что взято / результат" value={v} onChange={setV} autoFocus />
+      <div className="actions" style={{ marginTop: 0, marginBottom: 12 }}><button className="btn pri" onClick={() => setPhoto(true)}>Анализы по фото</button></div>
+      {panels.length > 0 && <div className="labsaved">{panels.map((p, i) => <div key={i} className="info" style={{ marginBottom: 8 }}>
+        <b>{analyzerLabel(p.analyzer)}</b> · {p.takenAt ? `${p.takenAt.slice(8, 10)}.${p.takenAt.slice(5, 7)} ${p.takenAt.slice(11, 16)}` : ''}{p.confirmedBy ? ` · ${p.confirmedBy}` : ''}
+        <div className="small" style={{ marginTop: 4 }}>{p.items.map(it => <div key={it.code + it.value}>{it.code}: {it.error ? 'ошибка анализатора' : `${it.value}${it.unit ? ` ${it.unit}` : ''}`}{it.flag ? ` ${it.flag}` : ''}{it.ref ? ` (${it.ref})` : ''}</div>)}</div>
+      </div>)}</div>}
+      <Field label="Что взято / результат" value={v} onChange={setV} autoFocus={!panels.length} />
       <MeLine />
       <div className="actions"><button className="btn pri" disabled={!me} onClick={save}>Сохранить</button></div>
     </Sheet>
