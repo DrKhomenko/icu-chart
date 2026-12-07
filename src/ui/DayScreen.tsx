@@ -20,6 +20,7 @@ import { ScaleListCard, ScalePickSheet, ScaleSheet } from './scales';
 import { countsByDay, type DayCounts } from '../core/audit';
 import { buildPages, DayPrintView } from './print';
 import { useNow, useRefList } from './common';
+import { isOffFormularyName, OFF_FORMULARY_LABEL } from '../core/formulary';
 import { PhotoSheet } from './PhotoSheet';
 import { FreqSheet, HeaderSheet, LabSheet, MarkSheet, QuickEntry, RxSheet, BlockSheet, WeightSheet } from './sheets';
 
@@ -47,6 +48,7 @@ export function showValue(v: MonValue | null, rowId = '', flags?: Record<string,
 
 export function DayScreen({ dayId, onBack, onOpen, topRight }: { dayId: string; onBack: () => void; onOpen: (id: string) => void; topRight: ReactNode }) {
   const now = useNow();
+  const drugs = useRefList('drugs');
   const data = useLiveQuery(async () => {
     const day = await db.days.get(dayId);
     if (!day) return null;
@@ -88,7 +90,7 @@ export function DayScreen({ dayId, onBack, onOpen, topRight }: { dayId: string; 
   const w = weights[0];
   const cDay = catheterDay(day.catheter.placedOn, day.date);
   const nowSlot = slotIndexOf(day.date, now);
-  const printPages = buildPages({ day, patient, rxs, events, infEvents, outcome, now, generatedAt: printAt, defaultWindow: win });
+  const printPages = buildPages({ day, patient, rxs, events, infEvents, outcome, now, generatedAt: printAt, defaultWindow: win, drugs });
   const onPrint = () => {
     setPrintAt(new Date());
     requestAnimationFrame(() => requestAnimationFrame(() => window.print()));
@@ -138,7 +140,7 @@ export function DayScreen({ dayId, onBack, onOpen, topRight }: { dayId: string; 
           {outcome.kind === 'euthanized' && outcome.ownerConsent ? ' · согласие владельца получено' : ''}<span className="link" style={{ marginLeft: 10 }}>Подробнее</span></button>}
 
         <div className="h"><span>Сетка суток 12:00 → 11:00</span><span className="muted" style={{ textTransform: 'none', letterSpacing: 0 }}>Сейчас {hhmm(now)}</span></div>
-        <Grid day={day} rxs={rxs} events={events} photos={photos} now={now} win={win} nowSlot={nowSlot} setOpen={setOpen} infViews={infViews} locked={locked} weightKg={w ? Number(w.value) : null} />
+        <Grid day={day} rxs={rxs} events={events} photos={photos} now={now} win={win} nowSlot={nowSlot} setOpen={setOpen} infViews={infViews} locked={locked} weightKg={w ? Number(w.value) : null} drugs={drugs} />
         <div className="legend">
           <span><Dot st="planned" small />запланировано</span><span><Dot st="due" small />пора</span><span><Dot st="overdue" />назначение просрочено</span><span><Dot st="overdue" mon />замер просрочен</span>
           <span><Dot st="done" small />сделано</span><span><Dot st="skipped" small />пропущено с причиной</span>
@@ -170,7 +172,7 @@ export function DayScreen({ dayId, onBack, onOpen, topRight }: { dayId: string; 
   );
 }
 
-function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen, infViews, locked, weightKg }: { infViews: InfusionView[]; locked: boolean; weightKg: number | null; day: PatientDay; rxs: Prescription[]; events: MarkEvent[]; photos: Photo[]; now: Date; win: number | null; nowSlot: number | null; setOpen: (o: Open) => void }) {
+function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen, infViews, locked, weightKg, drugs }: { infViews: InfusionView[]; locked: boolean; weightKg: number | null; day: PatientDay; rxs: Prescription[]; events: MarkEvent[]; photos: Photo[]; now: Date; win: number | null; nowSlot: number | null; setOpen: (o: Open) => void; drugs: { name: string }[] }) {
   const slots = useMemo(() => Array.from({ length: SLOTS }, (_, i) => i), []);
   const mins = minutesIntoDay(day.date, now);
   const monLatest = useMemo(() => {
@@ -228,6 +230,7 @@ function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen, infViews, 
           <div className={`gr ${last ? 'course-last' : ''}`} key={rx.id}>
             <button className={`gl ${rx.cancelledAt ? 'cx' : ''}`} onClick={() => setOpen({ t: 'rx', rx })}>
               <span className="n">{rx.drug}</span>
+              {isOffFormularyName(rx.drug, drugs) ? <span className="pill amber">{OFF_FORMULARY_LABEL}</span> : null}
               {cnt ? <span className="tag course-tag">{cnt}{last ? ' · последние сутки' : ''}</span> : null}
               <span className="s rxl"><RxLine rx={rx} /></span>
               {wchg ? <span className="pill amber course-wt">вес изменился — проверьте дозу</span> : null}

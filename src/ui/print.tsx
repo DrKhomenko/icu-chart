@@ -14,6 +14,7 @@ export function buildPages(input: {
   now: Date;
   generatedAt: Date;
   defaultWindow: number | null;
+  drugs?: { name: string }[];
 }): { model: PrintSheetModel; pages: PrintPage[] } {
   const model = buildPrintSheet(input);
   return { model, pages: paginatePrintSheet(model) };

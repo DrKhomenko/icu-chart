@@ -16,6 +16,7 @@ import { monSlots, nextRxInHour, stateOf, type Task } from '../core/compute';
 import { STATE_LABEL } from '../core/state';
 import { validateBirth } from '../core/age';
 import { drugDoseHint } from '../core/reference';
+import { isOffFormularyName, OFF_FORMULARY_LABEL } from '../core/formulary';
 import { CONC_UNITS, formatTabQty, isTabletUnit, parseTabQty, TAB_FRACTIONS, tabMg, tabMismatch } from '../core/tablets';
 import { Field, InitialsPicker, Sheet, StaffPick, Toast, useInitials, useRefList } from './common';
 import { Dot, RxLine } from './DayScreen';
@@ -204,7 +205,8 @@ export function RxSheet({ day, rx, species, weightKg, onClose }: { day: PatientD
             const v = e.target.value, d = drugs.find(x => x.name.toLowerCase() === v.trim().toLowerCase());
             setF(d ? { ...f, drug: d.name, concentration: f.concentration || d.concentration, concUnit: d.concUnit || f.concUnit, route: !routeTouched.current ? (initialRoute(routes, getLastRoute(), d.defaultRoute) || f.route) : f.route } : { ...f, drug: v });
           }} />
-          <datalist id="drug-ref">{drugs.map(d => <option key={d.name} value={d.name} />)}</datalist></div>
+          <datalist id="drug-ref">{drugs.map(d => <option key={d.name} value={d.name} />)}</datalist>
+          {isOffFormularyName(f.drug, drugs) ? <div className="info w" style={{ marginTop: 6 }}>Запись сохранится с меткой «{OFF_FORMULARY_LABEL}». В справочник препарат не попадёт.</div> : null}</div>
         <Field label="Концентрация" value={f.concentration} inputMode="decimal" onChange={s('concentration')} />
         <div className="field"><label>Единица</label><select value={f.concUnit} onChange={e => s('concUnit')(e.target.value)}>{[...CONC_UNITS, ...(f.concUnit && !(CONC_UNITS as readonly string[]).includes(f.concUnit) ? [f.concUnit] : [])].map(u => <option key={u}>{u}</option>)}</select></div>
         {(() => {

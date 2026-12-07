@@ -11,6 +11,7 @@ import { outcomeLabel } from './outcome';
 import { MON_ROWS, MON_ROW_BY_ID } from './rows';
 import { resultDetails, scaleById } from './scales';
 import { severityLabel, severityOf } from './severity';
+import { labeledDrugName } from './formulary';
 
 export const MODULE_VERSION = '0.1.0';
 export const CLINIC_NAME = 'Крымский ветеринарный госпиталь';
@@ -270,8 +271,10 @@ export function buildPrintSheet(input: {
   generatedAt: Date;
   defaultWindow: number | null;
   moduleVersion?: string;
+  drugs?: { name: string }[];
 }): PrintSheetModel {
   const { day, patient, rxs, events, infEvents, outcome, now, generatedAt, defaultWindow } = input;
+  const drugs = input.drugs ?? [];
   const version = input.moduleVersion ?? MODULE_VERSION;
   const latest = latestByKey(events);
   const weights = events.filter(e => e.kind === 'weight' && e.status !== 'void').sort((a, b) => b.createdAt.localeCompare(a.createdAt));
@@ -323,7 +326,7 @@ export function buildPrintSheet(input: {
     gridRows.push({
       id: `rx-${rx.id}`,
       kind: 'rx',
-      label: rx.drug || 'Без названия',
+      label: labeledDrugName(rx.drug, drugs),
       sub: parts.join(' · ') || undefined,
       cells,
       cancelled: !!rx.cancelledAt,

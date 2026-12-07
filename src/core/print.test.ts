@@ -6,6 +6,7 @@ import {
   buildPrintSheet, compactCellText, dayRangeText, filterEmptyPrintRows, footerLine, formatGeneratedAt, formatMonPrint,
   modelOwnerKeys, MODULE_VERSION, paginatePrintSheet, printScaleDetails, shortMeaningRu,
 } from './print';
+import { OFF_FORMULARY_LABEL } from './formulary';
 
 const ISO = '2026-11-27T15:00:00';
 const NOW = new Date('2026-11-27T16:00:00'); // 16:00 — слоты 12–15 уже в прошлом
@@ -258,5 +259,15 @@ describe('печатный лист суток', () => {
     const gridPages = pages.filter(p => p.rows.some(r => r.kind === 'rx' || r.kind === 'mon'));
     expect(gridPages.length).toBeGreaterThanOrEqual(2);
     for (const p of gridPages) expect(p.showHourHead).toBe(true);
+  });
+
+  it('назначение вне справочника в PDF несёт метку, справочный препарат — нет', () => {
+    const model = buildPrintSheet({
+      day: day(), patient: patient(),
+      rxs: [rx({ id: 'rx1', drug: 'Маропитант' }), rx({ id: 'rx2', drug: 'Цефтриаксон' })],
+      events: [], infEvents: [], outcome: null, now: NOW, generatedAt: NOW, defaultWindow: null,
+    });
+    const rows = model.gridRows.filter(r => r.kind === 'rx');
+    expect(rows.map(r => r.label)).toEqual(['Маропитант', `Цефтриаксон (${OFF_FORMULARY_LABEL})`]);
   });
 });
