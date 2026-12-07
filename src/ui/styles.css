@@ -317,7 +317,16 @@ input,textarea,select{font:inherit;color:inherit;background:none;border:0;outlin
 .vval{font-size:28px;font-weight:700;letter-spacing:-.4px;line-height:1.1;margin-top:4px}
 .vval small{font-size:14px;font-weight:600;color:var(--mut);letter-spacing:0}
 .vval-inline{font-size:22px;font-weight:700;letter-spacing:-.3px}
-.sheet .vactions{position:sticky;bottom:0;z-index:3;background:var(--card);margin-top:8px;padding:8px 0 4px;border-top:1px solid var(--line)}
+.sheet.vdock{display:flex;flex-direction:column;overflow:hidden;min-height:0}
+.sheet.vdock > .sh{flex:0 0 auto}
+.sheet.vdock .vscroll{flex:1 1 auto;min-height:0;overflow:auto;-webkit-overflow-scrolling:touch}
+.sheet.vdock .vscroll-inner{padding-bottom:8px}
+.sheet .vactions{position:relative;z-index:3;background:var(--card);margin-top:8px;padding:8px 0 4px;border-top:1px solid var(--line)}
+.sheet.vdock .vactions{flex:0 0 auto;margin-top:0;background:var(--card)}
+.sheet.vdock .vactions.more{box-shadow:0 -8px 20px rgba(0,0,0,.12)}
+.sheet.vdock .vactions.more:before{content:'';position:absolute;left:0;right:0;top:-20px;height:20px;pointer-events:none;background:linear-gradient(to bottom,transparent 0%,var(--card) 90%)}
+.sheet.vdock .vrow.doubt,.sheet.vdock .vrow.vmental,.sheet.vdock .vrow.vmiss{scroll-margin-bottom:12px}
+.sheet.vdock .vscale.doubt{scroll-margin:12px}
 .sheet .vactions .muted{margin-top:0;margin-bottom:8px}
 .vrow .crt button,.vrow .actions .btn{min-height:44px}
 .sheet.wide{padding-bottom:calc(env(safe-area-inset-bottom,0px) + 16px);scroll-padding-bottom:108px}

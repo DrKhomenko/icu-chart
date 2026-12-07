@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { addEvent, latestNorms, type MarkEvent, type PatientDay } from '../db/db';
 import { CRT_OPTIONS, formatMucosa, isPmNo, isPmYes, parseMucosa, PM_NO, PM_YES, showPm } from '../core/lists';
@@ -63,6 +63,24 @@ const UNSPOKEN_NAME: Record<string, string> = {
   mental: 'Сознание / боль', appetite: 'Аппетит', weight: 'Вес',
 };
 
+/** Есть ли в списке сверки ещё поля ниже видимой области — тогда над панелью кнопок нужна тень. */
+function useOverflowHint(ref: RefObject<HTMLDivElement | null>, on: boolean) {
+  const [more, setMore] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!on || !el) { setMore(false); return; }
+    const check = () => setMore(el.scrollHeight - el.scrollTop - el.clientHeight > 2);
+    check();
+    el.addEventListener('scroll', check, { passive: true });
+    const ro = new ResizeObserver(check);
+    ro.observe(el);
+    const inner = el.firstElementChild;
+    if (inner) ro.observe(inner);
+    return () => { el.removeEventListener('scroll', check); ro.disconnect(); };
+  }, [on]);
+  return more;
+}
+
 /** Голосовой ввод осмотра / переоценки: речь → поля → сверка → «Подтвердить». Прошлые значения не переносятся, ничего не пишется без подтверждения. */
 export function VoiceSheet({ day, slot, events, species, onClose, onBack }: { day: PatientDay; slot: number; events: MarkEvent[]; species?: string; onClose: () => void; onBack: () => void }) {
   const [me] = useInitials();
@@ -83,6 +101,8 @@ export function VoiceSheet({ day, slot, events, species, onClose, onBack }: { da
   const [note, setNote] = useState('');
   const [saving, setSaving] = useState(false);
   const firstDoubt = useRef<HTMLElement | null>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const canScrollMore = useOverflowHint(scrollRef, step === 'review' && !!res);
   useEffect(() => () => sp.current?.stop(), []);
 
   const toggleMic = () => {
@@ -225,7 +245,7 @@ export function VoiceSheet({ day, slot, events, species, onClose, onBack }: { da
   const pickable = voiceScalesForSpecies(species);
 
   return (
-    <Sheet wide title={`Надиктовать · ${hourLabel(slot)}:00`} onClose={onClose} right={<button className="link" onClick={onBack}>К полям</button>}>
+    <Sheet wide className={step === 'review' ? 'vdock' : undefined} title={`Надиктовать · ${hourLabel(slot)}:00`} onClose={onClose} right={<button className="link" onClick={onBack}>К полям</button>}>
       <NeedInitials />
       {step === 'input' && <>
         <div className="muted small" style={{ marginBottom: 10 }}>
@@ -244,6 +264,8 @@ export function VoiceSheet({ day, slot, events, species, onClose, onBack }: { da
         <div className="actions"><button className="btn ok" disabled={!text.trim() || listening} onClick={analyze}>Разобрать</button></div>
       </>}
       {step === 'review' && res && <>
+        <div className="vscroll" ref={scrollRef}>
+          <div className="vscroll-inner">
         <div className="info" style={{ marginBottom: 10 }}>В карту ничего не записано, пока не нажмёте „Подтвердить“.</div>
         <div className="muted small" style={{ margin: '0 2px 4px' }}>Распознанная фраза</div>
         <Phrase r={res} bad={bad} />
@@ -341,7 +363,9 @@ export function VoiceSheet({ day, slot, events, species, onClose, onBack }: { da
         </div>}
         <div className="fields" style={{ marginTop: 10 }}><Field label="Заметка к этому часу" value={note} onChange={setNote} wide /></div>
         {err && <div className="err">{err}</div>}
-        <div className="vactions">
+          </div>
+        </div>
+        <div className={`vactions${canScrollMore ? ' more' : ''}`}>
           <MeLine />
           {!toSave.length && !scalesToSave.length && <div className="muted small">Нет ни одного значения для записи.</div>}
           <div className="actions">
