@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { parseVoice, type VoiceLists } from './voice';
+import { checkFieldsLabel, parseVoice, type VoiceLists } from './voice';
 import { DEFAULT_MUCOSA } from './lists';
 
 const L: VoiceLists = { mucosa: DEFAULT_MUCOSA.map(m => m.name), stool: ['Жидкий', 'Оформленный'], vomit: [], mental: ['Ясное', 'Угнетённое'] };
-const P = (s: string, l: VoiceLists = L) => parseVoice(s, l);
-const val = (s: string, id: string, l?: VoiceLists) => P(s, l).fields.find(f => f.id === id);
+const P = (s: string, l: VoiceLists = L, species?: string) => parseVoice(s, l, species);
+const val = (s: string, id: string, l?: VoiceLists, species?: string) => P(s, l, species).fields.find(f => f.id === id);
+const sc = (s: string, species?: string, l: VoiceLists = L) => P(s, l, species).scales;
 
 describe('голос: числа', () => {
   it('словами и цифрами', () => {
@@ -42,10 +43,18 @@ describe('голос: слизистые и СНК', () => {
   it('из списка и по секундам', () => {
     const r = val('слизистые бледные, СНК три секунды', 'mucosa');
     expect(r).toMatchObject({ value: 'Бледные / >2 с', uncertain: undefined });
-    expect(val('слизистые розовые снк две секунды', 'mucosa')?.value).toBe('Розовые / 1–2 с');
     expect(val('СНК меньше секунды', 'mucosa')?.value).toBe('<1 с');
     expect(val('снк один два секунды', 'mucosa')?.value).toBe('1–2 с');
     expect(val('капиллярное наполнение полторы', 'mucosa')).toBeUndefined();
+    expect(val('слизистые розовые снк 1,5 секунды', 'mucosa')?.value).toBe('Розовые / 1–2 с');
+  });
+  it('ровно 2 с — на границе, вариант не ставится', () => {
+    const a = val('слизистые розовые снк две секунды', 'mucosa');
+    expect(a).toMatchObject({ value: 'Розовые', uncertain: 'на границе: 2 с' });
+    expect(val('СНК 2', 'mucosa')).toMatchObject({ value: '', uncertain: 'на границе: 2 с' });
+    expect(val('СНК 2,0 секунды', 'mucosa')?.uncertain).toBe('на границе: 2 с');
+    expect(val('СНК 2 секунды', 'mucosa')?.value).toBe('');
+    expect(val('СНК три секунды', 'mucosa')?.value).toBe('>2 с');
   });
   it('не из списка и без ключевого слова — сомнение', () => {
     expect(val('слизистые серые', 'mucosa')).toMatchObject({ value: '', uncertain: expect.stringContaining('нет в списке') });
@@ -67,9 +76,12 @@ describe('голос: было / не было и списки', () => {
   });
   it('значения только из справочника', () => {
     expect(val('стул жидкий', 'stool')?.value).toBe('Жидкий');
-    expect(val('сознание ясное', 'mental')?.value).toBe('Ясное');
-    expect(val('сознание заторможено', 'mental')).toMatchObject({ value: '', uncertain: expect.stringContaining('нет в списке') });
-    expect(val('сознание ясное', 'mental', { ...L, mental: [] })).toBeUndefined();
+  });
+  it('словесное сознание не заполняет поле — уходит в «Не разобрано»', () => {
+    const r = P('сознание ясное, боль угнетённая');
+    expect(r.fields.find(f => f.id === 'mental')).toBeUndefined();
+    expect(r.scales).toEqual([]);
+    expect(r.unparsed.map(u => u.text)).toEqual(['сознание ясное', 'боль угнетённая']);
   });
 });
 
@@ -115,5 +127,44 @@ describe('голос: сомнительный формат', () => {
   it('пустая и посторонняя фраза', () => {
     expect(P('').fields).toEqual([]);
     expect(P('привет как дела').fields).toEqual([]);
+  });
+});
+
+describe('голос: СНК 2 с и шкалы', () => {
+  it('склонение «Проверьте N поля»', () => {
+    expect(checkFieldsLabel(1)).toBe('Проверьте 1 поле');
+    expect(checkFieldsLabel(2)).toBe('Проверьте 2 поля');
+    expect(checkFieldsLabel(3)).toBe('Проверьте 3 поля');
+    expect(checkFieldsLabel(4)).toBe('Проверьте 4 поля');
+    expect(checkFieldsLabel(5)).toBe('Проверьте 5 полей');
+    expect(checkFieldsLabel(11)).toBe('Проверьте 11 полей');
+    expect(checkFieldsLabel(21)).toBe('Проверьте 21 поле');
+    expect(checkFieldsLabel(22)).toBe('Проверьте 22 поля');
+  });
+  it('CSU: балл, вид пациента, неоднозначность', () => {
+    const dog = sc('боль по CSU 2', 'собака')[0];
+    expect(dog).toMatchObject({ scaleId: 'csu_canine_acute_pain', total: 2, totalMax: 4, uncertain: undefined });
+    expect(dog.answers).toEqual({ behavior: 2, palpation: 2, body_tension: 2 });
+    expect(sc('CSU два', 'кошка')[0]).toMatchObject({ scaleId: 'csu_feline_acute_pain', total: 2, uncertain: undefined });
+    const amb = sc('CSU 2')[0];
+    expect(amb).toMatchObject({ scaleId: '', total: 2, uncertain: expect.stringMatching(/собаки или кошки/) });
+    expect(sc('CSU собак 2')[0].scaleId).toBe('csu_canine_acute_pain');
+    expect(sc('CSU 5', 'собака')[0].uncertain).toMatch(/вне диапазона шкалы \(0–4\)/);
+    expect(sc('CSU 0', 'собака')[0]).toMatchObject({ total: 0, uncertain: undefined });
+  });
+  it('FGS и mGCS, в том числе словами', () => {
+    const f = sc('FGS 4', 'кошка')[0];
+    expect(f).toMatchObject({ scaleId: 'feline_grimace_scale', total: 4, totalMax: 10, uncertain: undefined, answers: {} });
+    expect(sc('гримас 4')[0].scaleId).toBe('feline_grimace_scale');
+    expect(sc('mGCS 15')[0]).toMatchObject({ scaleId: 'modified_glasgow_coma_scale', total: 15, totalMax: 18, uncertain: undefined, answers: {} });
+    expect(sc('шкала Глазго пятнадцать')[0]).toMatchObject({ scaleId: 'modified_glasgow_coma_scale', total: 15, uncertain: undefined });
+    expect(sc('mGCS 2')[0].uncertain).toMatch(/вне диапазона шкалы \(3–18\)/);
+    expect(sc('FGS 11')[0].uncertain).toMatch(/вне диапазона шкалы \(0–10\)/);
+    expect(sc('FGS 4', 'собака')[0].uncertain).toMatch(/для кошек/);
+  });
+  it('шкала не названа — янтарь; слова без балла не трогаем', () => {
+    expect(sc('боль 2')[0]).toMatchObject({ scaleId: '', total: 2, uncertain: 'шкала не названа' });
+    expect(P('температура 38, боль по CSU 2', undefined, 'собака').fields.map(f => f.id)).toEqual(['temp']);
+    expect(P('температура 38, боль по CSU 2', undefined, 'собака').scales).toHaveLength(1);
   });
 });

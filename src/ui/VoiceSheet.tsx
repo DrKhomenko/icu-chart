@@ -7,7 +7,8 @@ import { hourLabel, slotIndexOf } from '../core/day';
 import { MON_ROW_BY_ID } from '../core/rows';
 import { isEmptyValue, type MonValue } from '../core/carry';
 import { calcMap, makeBp } from '../core/vitals';
-import { parseVoice, VOICE_ROWS, type VoiceResult } from '../core/voice';
+import { eventSummary, scoreAssessment, type ScaleAssessment } from '../core/scales';
+import { answersForVoiceTotal, checkFieldsLabel, parseVoice, voiceScaleDef, voiceScalesForSpecies, VOICE_ROWS, type VoiceResult, type VoiceScale } from '../core/voice';
 import { Field, Sheet, useInitials, useRefList } from './common';
 import { MeLine, NeedInitials } from './sheets';
 import { speechAvailable, startSpeech, type SpeechHandle } from './speech';
@@ -15,10 +16,15 @@ import { speechAvailable, startSpeech, type SpeechHandle } from './speech';
 type Step = 'input' | 'review';
 const PM_IDS = ['stool', 'urine', 'vomit', 'appetite'];
 const hm = (d: Date) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+const scaleKey = (i: number) => `scale:${i}`;
+const shortScale = (id: string) => id.includes('canine') ? 'CSU, собаки' : id.includes('csu_feline') ? 'CSU, кошки' : id.includes('grimace') ? 'FGS' : id.includes('glasgow') ? 'mGCS' : id;
 
 /** Рендер фразы с подсветкой кусков, из которых взяты поля (зелёным) и сомнительных (янтарным). */
 function Phrase({ r, bad }: { r: VoiceResult; bad: Set<string> }) {
-  const marks = r.fields.flatMap(f => f.spans.map(s => ({ s, bad: bad.has(f.id) }))).sort((a, b) => a.s[0] - b.s[0]);
+  const marks = [
+    ...r.fields.flatMap(f => f.spans.map(s => ({ s, bad: bad.has(f.id) }))),
+    ...r.scales.flatMap((f, i) => f.spans.map(s => ({ s, bad: bad.has(scaleKey(i)) }))),
+  ].sort((a, b) => a.s[0] - b.s[0]);
   const parts: ReactNode[] = []; let pos = 0;
   for (const m of marks) {
     if (m.s[0] < pos) continue;
@@ -28,6 +34,13 @@ function Phrase({ r, bad }: { r: VoiceResult; bad: Set<string> }) {
   }
   if (pos < r.phrase.length) parts.push(r.phrase.slice(pos));
   return <div className="vphrase">{parts}</div>;
+}
+
+function assessmentOf(s: VoiceScale): ScaleAssessment | null {
+  const def = s.scaleId ? voiceScaleDef(s.scaleId) : undefined;
+  if (!def || s.total == null) return null;
+  if (def.scoring_mode === 'single_row_select' || def.scoring_mode === 'single_select') return scoreAssessment(def, s.answers);
+  return { scaleId: def.id, total: s.total, totalMax: def.totalMax, answers: {} };
 }
 
 /** Голосовой ввод осмотра / переоценки: речь → поля → сверка → «Подтвердить». Прошлые значения не переносятся, ничего не пишется без подтверждения. */
@@ -43,10 +56,13 @@ export function VoiceSheet({ day, slot, events, species, onClose, onBack }: { da
   const canSpeech = useMemo(() => speechAvailable(), []);
   const [res, setRes] = useState<VoiceResult | null>(null);
   const [vals, setVals] = useState<Record<string, MonValue>>({});
+  const [scales, setScales] = useState<VoiceScale[]>([]);
+  const [dropped, setDropped] = useState<Set<number>>(new Set());
   const [touched, setTouched] = useState<Set<string>>(new Set());
   const [opened, setOpened] = useState<Set<string>>(new Set());
   const [note, setNote] = useState('');
   const [saving, setSaving] = useState(false);
+  const firstDoubt = useRef<HTMLElement | null>(null);
   useEffect(() => () => sp.current?.stop(), []);
 
   const toggleMic = () => {
@@ -61,9 +77,9 @@ export function VoiceSheet({ day, slot, events, species, onClose, onBack }: { da
   };
   const analyze = () => {
     sp.current?.stop();
-    const r = parseVoice(text, lists);
+    const r = parseVoice(text, lists, species);
     const v: Record<string, MonValue> = {}; for (const f of r.fields) v[f.id] = f.value;
-    setRes(r); setVals(v); setTouched(new Set()); setOpened(new Set()); setNote(r.note); setErr(''); setStep('review');
+    setRes(r); setVals(v); setScales(r.scales); setDropped(new Set()); setTouched(new Set()); setOpened(new Set()); setNote(r.note); setErr(''); setStep('review');
   };
 
   const current = useMemo(() => {
@@ -74,13 +90,42 @@ export function VoiceSheet({ day, slot, events, species, onClose, onBack }: { da
 
   const setVal = (id: string, v: MonValue) => { setVals({ ...vals, [id]: v }); const t = new Set(touched); t.add(id); setTouched(t); };
   const touch = (id: string) => { const t = new Set(touched); t.add(id); setTouched(t); };
-  const doubtful = (res?.fields ?? []).filter(f => f.uncertain && !touched.has(f.id)).map(f => f.id);
+  const scaleDoubt = (s: VoiceScale, i: number) => {
+    if (dropped.has(i)) return false;
+    if (!s.scaleId) return true;
+    return !!s.uncertain && !touched.has(scaleKey(i));
+  };
+  const doubtful = [
+    ...(res?.fields ?? []).filter(f => f.uncertain && !touched.has(f.id)).map(f => f.id),
+    ...scales.map((s, i) => scaleDoubt(s, i) ? scaleKey(i) : '').filter(Boolean),
+  ];
   const toSave = VOICE_ROWS.filter(id => !isEmptyValue(vals[id]));
+  const scalesToSave = scales.filter((s, i) => !dropped.has(i) && !!s.scaleId && s.total != null && (() => {
+    const d = voiceScaleDef(s.scaleId); return d && Number.isInteger(s.total) && s.total >= d.totalMin && s.total <= d.totalMax;
+  })());
   const unparsedToNote = (txt: string) => setNote(n => (n.trim() ? `${n.trim()}; ${txt}` : txt));
   const nowSlot = slotIndexOf(day.date, new Date());
+  const canConfirm = !!me && !saving && doubtful.length === 0 && (toSave.length + scalesToSave.length) > 0;
+
+  const patchScale = (i: number, patch: Partial<VoiceScale>, doTouch = true) => {
+    setScales(scales.map((s, k) => {
+      if (k !== i) return s;
+      const n = { ...s, ...patch };
+      const def = n.scaleId ? voiceScaleDef(n.scaleId) : undefined;
+      if (def && n.total != null) {
+        n.totalMax = def.totalMax;
+        n.answers = answersForVoiceTotal(def, n.total);
+        n.label = def.name_ru;
+        const range = !Number.isInteger(n.total) ? 'ожидается целый балл' : (n.total < def.totalMin || n.total > def.totalMax ? `балл ${n.total} вне диапазона шкалы (${def.totalMin}–${def.totalMax})` : undefined);
+        n.uncertain = range;
+      }
+      return n;
+    }));
+    if (doTouch) touch(scaleKey(i));
+  };
 
   const confirm = async () => {
-    if (doubtful.length || !toSave.length || !me) return;
+    if (!canConfirm) return;
     setSaving(true);
     try {
       const at = new Date(); const group = groupOf(day, species);
@@ -88,6 +133,12 @@ export function VoiceSheet({ day, slot, events, species, onClose, onBack }: { da
         const value = vals[id]; const flags = norms && group ? flagsFor(id, value, norms.data, group) : {};
         await addEvent({ patientDayId: day.id, kind: 'mon', rowId: id, slot, time: at.toISOString(), value, status: 'done', authorInitials: me,
           ...(note.trim() ? { note: note.trim() } : {}), ...(norms && group ? { normsVersionId: norms.id, flags } : {}) });
+      }
+      for (const s of scalesToSave) {
+        const def = voiceScaleDef(s.scaleId)!;
+        const a = assessmentOf(s);
+        if (!a || a.total == null) continue;
+        await addEvent({ patientDayId: day.id, kind: 'scale', rowId: def.id, slot, time: at.toISOString(), value: eventSummary(def, a, species), status: 'done', authorInitials: me, scale: a });
       }
       onClose();
     } catch (e) { setErr(e instanceof Error ? e.message : 'Не удалось записать'); setSaving(false); }
@@ -126,12 +177,18 @@ export function VoiceSheet({ day, slot, events, species, onClose, onBack }: { da
     return <Field label={row.unit || row.label} value={sv} inputMode={row.kind === 'num' ? (row.decimal ? 'decimal' : 'numeric') : 'text'} onChange={x => setVal(id, x)} />;
   };
 
+  firstDoubt.current = null;
+  const bindDoubt = (el: HTMLDivElement | null, doubt: boolean) => { if (el && doubt && !firstDoubt.current) firstDoubt.current = el; };
+  const scrollFirst = () => firstDoubt.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  const bad = new Set(doubtful);
+  const pickable = voiceScalesForSpecies(species);
+
   return (
     <Sheet title={`Надиктовать · ${hourLabel(slot)}:00`} onClose={onClose} right={<button className="link" onClick={onBack}>К полям</button>}>
       <NeedInitials />
       {step === 'input' && <>
         <div className="muted small" style={{ marginBottom: 10 }}>
-          Назовите показатели: «пульс сто сорок восемь, дыхание сорок, температура тридцать восемь и пять, слизистые бледные, СНК три секунды». Распознаются только строки листа; что не названо — останется пустым. Прошлые значения не подставляются.
+          Назовите показатели: «пульс сто сорок восемь, дыхание сорок, температура тридцать восемь и пять, слизистые бледные, СНК три секунды, боль по CSU 2». Распознаются строки листа и баллы шкал CSU, FGS и mGCS; что не названо — останется пустым. Прошлые значения не подставляются.
         </div>
         {canSpeech && <div className="actions" style={{ marginTop: 0 }}>
           <button className={`btn ${listening ? 'danger' : 'pri'}`} onClick={toggleMic}>{listening ? '■ Остановить' : '🎙 Говорить'}</button>
@@ -148,7 +205,7 @@ export function VoiceSheet({ day, slot, events, species, onClose, onBack }: { da
       {step === 'review' && res && <>
         <div className="info" style={{ marginBottom: 10 }}>Сверьте с тем, что вы сказали. В лист ничего не записано, пока вы не нажмёте «Подтвердить». Янтарные поля нужно проверить.</div>
         <div className="muted small" style={{ margin: '0 2px 4px' }}>Распознанная фраза</div>
-        <Phrase r={res} bad={new Set(doubtful)} />
+        <Phrase r={res} bad={bad} />
         {nowSlot !== slot && <div className="info" style={{ marginTop: 10 }}>Запись пойдёт в клетку {hourLabel(slot)}:00, время записи — сейчас ({hm(new Date())}).</div>}
         <div className="vrows">
           {VOICE_ROWS.map(id => {
@@ -162,7 +219,7 @@ export function VoiceSheet({ day, slot, events, species, onClose, onBack }: { da
               </div>);
             const doubt = !!f?.uncertain && !touched.has(id);
             return (
-              <div key={id} className={`vrow ${doubt ? 'doubt' : ''} ${f ? '' : 'empty'}`}>
+              <div key={id} className={`vrow ${doubt ? 'doubt' : ''} ${f ? '' : 'empty'}`} ref={el => bindDoubt(el, doubt)}>
                 <div className="vh"><b>{row.label}</b>{row.unit && <small className="muted">{row.unit}</small>}
                   {f ? <span className="vsrc">из: «{f.source}»</span> : <span className="vtag">не прозвучало</span>}</div>
                 {f?.uncertain && <div className={doubt ? 'vwhy' : 'muted small'}>{doubt ? '⚠ ' : '✓ проверено · '}{f.uncertain}</div>}
@@ -174,6 +231,30 @@ export function VoiceSheet({ day, slot, events, species, onClose, onBack }: { da
                 {curTxt && <div className="muted small" style={{ marginTop: 6 }}>В этом часу уже записано: {curTxt}. Новая запись будет последней.</div>}
               </div>);
           })}
+          {scales.map((s, i) => {
+            if (dropped.has(i)) return null;
+            const doubt = scaleDoubt(s, i);
+            const def = s.scaleId ? voiceScaleDef(s.scaleId) : undefined;
+            return (
+              <div key={scaleKey(i)} className={`vrow ${doubt ? 'doubt' : ''}`} ref={el => bindDoubt(el, doubt)}>
+                <div className="vh"><b>{s.label}</b>{def && <small className="muted">{def.totalMin}–{def.totalMax}</small>}
+                  <span className="vsrc">из: «{s.source}»</span></div>
+                {s.uncertain && <div className={doubt ? 'vwhy' : 'muted small'}>{doubt ? '⚠ ' : '✓ проверено · '}{s.uncertain}</div>}
+                {(!s.scaleId || pickable.length > 0) && !def && (
+                  <div className="seg" style={{ marginBottom: 8 }}>
+                    {pickable.map(sc => <button key={sc.id} onClick={() => patchScale(i, { scaleId: sc.id, uncertain: undefined }, true)}>{shortScale(sc.id)}</button>)}
+                  </div>
+                )}
+                <Field label="Балл" value={s.total == null ? '' : String(s.total)} inputMode="numeric" onChange={x => {
+                  const n = Number(x.trim().replace(',', '.'));
+                  patchScale(i, { total: x.trim() === '' || !isFinite(n) ? null : n });
+                }} />
+                {doubt && <div className="actions" style={{ marginTop: 8 }}>
+                  <button className="btn sec" disabled={!s.scaleId || s.total == null} onClick={() => touch(scaleKey(i))}>Верно</button>
+                  <button className="btn sec" onClick={() => setDropped(new Set(dropped).add(i))}>Не записывать</button>
+                </div>}
+              </div>);
+          })}
         </div>
         {res.unparsed.length > 0 && <div className="vrow unp">
           <div className="vh"><b>Не разобрано</b></div>
@@ -183,12 +264,12 @@ export function VoiceSheet({ day, slot, events, species, onClose, onBack }: { da
         <div className="fields" style={{ marginTop: 10 }}><Field label="Заметка к этому часу" value={note} onChange={setNote} wide /></div>
         {err && <div className="err">{err}</div>}
         <MeLine />
-        <div className="actions">
-          <button className="btn ok" disabled={!me || saving || doubtful.length > 0 || !toSave.length} onClick={confirm}>Подтвердить{toSave.length ? ` (${toSave.length})` : ''}</button>
+        <div className="actions vactions">
+          <button className="btn ok" disabled={!canConfirm} onClick={confirm}>Подтвердить{toSave.length + scalesToSave.length ? ` (${toSave.length + scalesToSave.length})` : ''}</button>
+          {doubtful.length > 0 && <button type="button" className="vcheck" onClick={scrollFirst}>{checkFieldsLabel(doubtful.length)}</button>}
           <button className="btn sec" onClick={() => setStep('input')}>Назад к тексту</button>
         </div>
-        {doubtful.length > 0 && <div className="muted small" style={{ marginTop: 8 }}>Проверьте янтарные поля: «Верно», исправьте или «Не записывать».</div>}
-        {!toSave.length && <div className="muted small" style={{ marginTop: 8 }}>Нет ни одного значения для записи.</div>}
+        {!toSave.length && !scalesToSave.length && <div className="muted small" style={{ marginTop: 8 }}>Нет ни одного значения для записи.</div>}
       </>}
     </Sheet>
   );

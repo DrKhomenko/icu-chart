@@ -3,6 +3,7 @@
 // проверки — только формат записи (целое/десятичное, число цифр). Что не прозвучало — остаётся пустым.
 import { CRT_OPTIONS, formatMucosa, PM_NO, PM_YES } from './lists';
 import { makeBp, type BpValue } from './vitals';
+import { patientSpecies, scaleById, type ScaleAnswer, type ScaleDef } from './scales';
 
 export interface VoiceLists { mucosa: readonly string[]; stool: readonly string[]; vomit: readonly string[]; mental: readonly string[] }
 export type VoiceValue = string | BpValue;
@@ -13,7 +14,44 @@ export interface VoiceField {
   /** Причина сомнения: поле нельзя записать, пока врач его не проверил. Пусто — разобрано однозначно. */
   uncertain?: string;
 }
-export interface VoiceResult { phrase: string; fields: VoiceField[]; unparsed: Array<{ text: string; span: [number, number] }>; note: string }
+export interface VoiceScale {
+  scaleId: string;
+  /** Итог, названный голосом. Пункты суммы (FGS, mGCS) не выдумываем. */
+  total: number | null;
+  totalMax: number | null;
+  answers: Record<string, ScaleAnswer>;
+  source: string; spans: Array<[number, number]>;
+  uncertain?: string;
+  label: string;
+}
+export interface VoiceResult { phrase: string; fields: VoiceField[]; scales: VoiceScale[]; unparsed: Array<{ text: string; span: [number, number] }>; note: string }
+
+/** «Проверьте N поля/полей» — под неактивной «Подтвердить». */
+export function checkFieldsLabel(n: number): string {
+  const n10 = n % 10, n100 = n % 100;
+  const word = n10 === 1 && n100 !== 11 ? 'поле' : (n10 >= 2 && n10 <= 4 && (n100 < 12 || n100 > 14) ? 'поля' : 'полей');
+  return `Проверьте ${n} ${word}`;
+}
+
+const VOICE_SCALE_IDS = ['csu_canine_acute_pain', 'csu_feline_acute_pain', 'feline_grimace_scale', 'modified_glasgow_coma_scale'] as const;
+export function voiceScaleDef(id: string): ScaleDef | undefined { return scaleById(id); }
+export function voiceScalesForSpecies(species?: string): ScaleDef[] {
+  const sp = patientSpecies(species);
+  return VOICE_SCALE_IDS.map(id => scaleById(id)!).filter(sc => {
+    if (!sc) return false;
+    if (sp == null) return true;
+    if (sc.id === 'modified_glasgow_coma_scale') return true;
+    return sc.species.includes(sp);
+  });
+}
+/** Ответы для single_row_select (CSU): все колонки — названный балл, как в окне шкалы. Для суммы пунктов — пусто. */
+export function answersForVoiceTotal(scale: ScaleDef, total: number): Record<string, ScaleAnswer> {
+  if (total < scale.totalMin || total > scale.totalMax || !Number.isInteger(total)) return {};
+  if (scale.scoring_mode !== 'single_row_select' && scale.scoring_mode !== 'single_select') return {};
+  const answers: Record<string, ScaleAnswer> = {};
+  for (const it of scale.items) answers[it.id] = total;
+  return answers;
+}
 
 /** Порядок и подписи полей на экране сверки — как строки листа. */
 export const VOICE_ROWS = ['temp', 'pulse', 'bp', 'rr', 'mucosa', 'stool', 'urine', 'vomit', 'mental', 'appetite', 'weight'] as const;
@@ -129,7 +167,6 @@ function kwAt(t: Tok[], i: number): { id: KwId; len: number } | null {
   if (['моча', 'мочи', 'мочу', 'мочеиспускание', 'мочеиспускания'].includes(w)) return { id: 'urine', len: 1 };
   if (['рвота', 'рвоты', 'рвоту', 'рвотой'].includes(w)) return { id: 'vomit', len: 1 };
   if (['аппетит', 'аппетита'].includes(w)) return { id: 'appetite', len: 1 };
-  if (['сознание', 'сознания', 'сознанием', 'боль', 'боли', 'болью'].includes(w)) return { id: 'mental', len: 1 };
   if (['заметка', 'заметку', 'заметки'].includes(w)) return { id: 'note', len: 1 };
   return null;
 }
@@ -146,12 +183,13 @@ function matchOptions(options: readonly string[], t: Tok[], idx: number[]): stri
   return hits.filter(a => !hits.some(b => b !== a && norm(b).includes(norm(a))));
 }
 
-export function parseVoice(text: string, lists: VoiceLists): VoiceResult {
+export function parseVoice(text: string, lists: VoiceLists, species?: string): VoiceResult {
   const t = tokenize(text);
   const used = t.map(() => false);
   const fields: VoiceField[] = [];
+  const scales: VoiceScale[] = [];
   let note = '';
-  const isKw = (i: number) => !!kwAt(t, i);
+  const isKw = (i: number) => !!kwAt(t, i) || !!scaleKindAt(t, i);
   const mark = (a: number, b: number) => { for (let i = a; i < b; i++) used[i] = true; };
   const span = (a: number, b: number): [number, number] => [t[a].start, t[b - 1].end];
   const put = (id: string, value: VoiceValue, a: number, b: number, uncertain?: string) => {
@@ -176,8 +214,118 @@ export function parseVoice(text: string, lists: VoiceLists): VoiceResult {
     return idx;
   };
 
+
+  type ScaleKind = 'csu' | 'fgs' | 'mgcs';
+  function hintOf(w: string): 'dog' | 'cat' | undefined {
+    if (/^(собак|canine)/.test(w)) return 'dog';
+    if (/^(кошек|кошки|кошка|кошк|feline)/.test(w)) return 'cat';
+    return undefined;
+  }
+  function scaleKindAt(tt: Tok[], j: number): { kind: ScaleKind; len: number; hint?: 'dog' | 'cat' } | null {
+    if (j >= tt.length) return null;
+    const w = tt[j].w, w1 = tt[j + 1]?.w ?? '', p1 = !!tt[j + 1]?.punct;
+    let kind: ScaleKind | null = null, len = 0;
+    if (w === 'csu' || w === 'цсу' || w.startsWith('колорад')) { kind = 'csu'; len = 1; }
+    else if (w === 'fgs' || w === 'фгс' || w.startsWith('гримас') || w === 'grimace') { kind = 'fgs'; len = 1; }
+    else if (w === 'mgcs' || w === 'мгкс' || w === 'глазго' || w === 'glasgow') { kind = 'mgcs'; len = 1; }
+    else if ((w === 'шкала' || w === 'шкале' || w === 'шкалы') && !p1) {
+      if (w1 === 'глазго' || w1 === 'glasgow' || w1 === 'mgcs' || w1 === 'мгкс') { kind = 'mgcs'; len = 2; }
+      else if (w1.startsWith('гримас') || w1 === 'fgs' || w1 === 'фгс' || w1 === 'grimace') { kind = 'fgs'; len = 2; }
+      else if (w1 === 'csu' || w1 === 'цсу') { kind = 'csu'; len = 2; }
+    } else if (w.startsWith('модифицирован') && !p1) {
+      if (w1 === 'глазго' || w1 === 'glasgow') { kind = 'mgcs'; len = 2; }
+      else if ((w1 === 'шкала' || w1 === 'шкале') && tt[j + 2] && !tt[j + 1].punct && (tt[j + 2].w === 'глазго' || tt[j + 2].w === 'glasgow')) { kind = 'mgcs'; len = 3; }
+    }
+    if (!kind) return null;
+    let hint: 'dog' | 'cat' | undefined;
+    for (const k of [j - 2, j - 1]) if (k >= 0 && !tt[j].punct) { const h = hintOf(tt[k].w); if (h) hint = h; }
+    let extra = 0;
+    const a = tt[j + len], b = tt[j + len + 1];
+    if (a && !a.punct) {
+      const h = hintOf(a.w);
+      if (h) { hint = h; extra = 1; }
+      else if (['для', 'у'].includes(a.w) && b && !b.punct) { const h2 = hintOf(b.w); if (h2) { hint = h2; extra = 2; } }
+    }
+    return { kind, len: len + extra, hint };
+  }
+  const PREFIX = (w: string) => w === 'боль' || w === 'боли' || w === 'болью' || w.startsWith('сознани');
+  const PRE_FILL = new Set(['по', 'балл', 'балла', 'баллов', 'оценка', 'оценке']);
+  const POST_U = new Set(['балл', 'балла', 'баллов', 'из']);
+  function resolveKind(kind: ScaleKind, hint?: 'dog' | 'cat'): { scale: ScaleDef | undefined; uncertain?: string; label: string } {
+    const sp = hint ?? patientSpecies(species);
+    if (kind === 'csu') {
+      if (sp === 'dog') return { scale: scaleById('csu_canine_acute_pain'), label: scaleById('csu_canine_acute_pain')?.name_ru ?? 'CSU' };
+      if (sp === 'cat') return { scale: scaleById('csu_feline_acute_pain'), label: scaleById('csu_feline_acute_pain')?.name_ru ?? 'CSU' };
+      return { scale: undefined, uncertain: 'уточните шкалу: CSU собаки или кошки', label: 'CSU' };
+    }
+    if (kind === 'fgs') {
+      const sc = scaleById('feline_grimace_scale');
+      const bad = sp === 'dog' && !!sc && !sc.species.includes('dog');
+      return { scale: sc, uncertain: bad ? 'шкала FGS только для кошек' : undefined, label: sc?.name_ru ?? 'FGS' };
+    }
+    const sc = scaleById('modified_glasgow_coma_scale');
+    return { scale: sc, label: sc?.name_ru ?? 'mGCS' };
+  }
+  function rangeMsg(scale: ScaleDef, total: number): string | undefined {
+    if (!Number.isInteger(total)) return 'ожидается целый балл';
+    if (total < scale.totalMin || total > scale.totalMax) return `балл ${total} вне диапазона шкалы (${scale.totalMin}–${scale.totalMax})`;
+    return undefined;
+  }
+  /** Разбор шкалы с позиции i. Возвращает конец (не включая), либо -1. */
+  function takeScale(i: number): number {
+    const prefix = PREFIX(t[i].w);
+    let j = i;
+    if (prefix) {
+      j = i + 1;
+      while (j < t.length && !t[j].punct && PRE_FILL.has(t[j].w)) j++;
+    }
+    let found = prefix ? scaleKindAt(t, j) : scaleKindAt(t, i);
+    let start = i;
+    if (!prefix && found) {
+      let b = i - 1;
+      while (b >= 0 && !used[b] && !t[b + 1].punct && PRE_FILL.has(t[b].w)) b--;
+      if (b >= 0 && !used[b] && !t[i].punct && PREFIX(t[b].w)) start = b;
+      j = i;
+    }
+    if (found) {
+      const vs = skipFill(j + found.len);
+      const n = readNum(t, vs, false);
+      if (!n) return -1;
+      let end = n.next;
+      if (t[end] && !t[end].punct && POST_U.has(t[end].w)) {
+        end++;
+        if (t[end - 1].w === 'из') { const n2 = readNum(t, end, false); if (n2) end = n2.next; }
+      }
+      const r = resolveKind(found.kind, found.hint);
+      let msg = n.uncertain ?? r.uncertain;
+      let answers: Record<string, ScaleAnswer> = {};
+      if (r.scale) {
+        msg = msg ?? rangeMsg(r.scale, n.val);
+        answers = answersForVoiceTotal(r.scale, n.val);
+      } else if (!Number.isInteger(n.val)) msg = msg ?? 'ожидается целый балл';
+      else if (found.kind === 'csu') {
+        const any = scaleById('csu_canine_acute_pain');
+        if (any) msg = msg ?? rangeMsg(any, n.val);
+      }
+      mark(start, end);
+      scales.push({ scaleId: r.scale?.id ?? '', total: n.val, totalMax: r.scale?.totalMax ?? null, answers, source: text.slice(t[start].start, t[end - 1].end), spans: [span(start, end)], uncertain: msg, label: r.label });
+      return end;
+    }
+    if (prefix) {
+      const vs = skipFill(j);
+      const n = readNum(t, vs, false);
+      if (!n) return -1;
+      const end = n.next;
+      mark(i, end);
+      scales.push({ scaleId: '', total: n.val, totalMax: null, answers: {}, source: text.slice(t[i].start, t[end - 1].end), spans: [span(i, end)], uncertain: 'шкала не названа', label: t[i].w.startsWith('сознани') ? 'сознание' : 'боль' });
+      return end;
+    }
+    return -1;
+  }
+
   for (let i = 0; i < t.length; i++) {
     if (used[i]) continue;
+    const se = takeScale(i); if (se >= 0) { i = se - 1; continue; }
     const kw = kwAt(t, i); if (!kw) continue;
     const a = i, vs = skipFill(i + kw.len);
     switch (kw.id) {
@@ -219,7 +367,8 @@ export function parseVoice(text: string, lists: VoiceLists): VoiceResult {
         else if (rel === '>') { if (n1.val >= 2) crt = CRT_OPTIONS[2]; else msg = 'нет такого варианта СНК'; }
         else if (n2 && n1.val === 1 && n2.val === 2) { crt = CRT_OPTIONS[1]; end = n2.next; }
         else if (n1.val < 1) crt = CRT_OPTIONS[0];
-        else if (n1.val <= 2) crt = CRT_OPTIONS[1];
+        else if (n1.val === 2) { crt = ''; msg = msg ?? 'на границе: 2 с'; }
+        else if (n1.val < 2) crt = CRT_OPTIONS[1];
         else crt = CRT_OPTIONS[2];
         end = skipUnits(end);
         mark(a, end); i = end - 1;
@@ -246,8 +395,8 @@ export function parseVoice(text: string, lists: VoiceLists): VoiceResult {
         else if (fw.length) { const e = fw[fw.length - 1] + 1; mark(a, e); put('mucosa', '', a, e, `«${text.slice(t[fw[0]].start, t[e - 1].end)}» нет в списке слизистых`); }
         break;
       }
-      case 'stool': case 'urine': case 'vomit': case 'appetite': case 'mental': {
-        const opts = kw.id === 'stool' ? lists.stool : kw.id === 'vomit' ? lists.vomit : kw.id === 'mental' ? lists.mental : [];
+      case 'stool': case 'urine': case 'vomit': case 'appetite': {
+        const opts = kw.id === 'stool' ? lists.stool : kw.id === 'vomit' ? lists.vomit : [];
         const fw = windowAfter(i + kw.len, 5);
         const b1 = i - 1 >= 0 && !used[i - 1] && !t[i].punct ? i - 1 : -1;
         const back = b1 >= 0 && !isKw(b1) ? [b1, ...(b1 - 1 >= 0 && !used[b1 - 1] && !t[b1].punct && !isKw(b1 - 1) ? [b1 - 1] : [])] : [];
@@ -256,7 +405,7 @@ export function parseVoice(text: string, lists: VoiceLists): VoiceResult {
         // полярность «был / не было / нет»
         const fwNeg = fw.filter(j => NEG.has(t[j].w)), fwPos = fw.filter(j => POS.has(t[j].w));
         let pol: 'yes' | 'no' | '' = '', pIdx: number[] = [];
-        if (kw.id !== 'mental') {
+        {
           if (fwNeg.length) { pol = 'no'; pIdx = [...fwNeg, ...fw.filter(j => POS.has(t[j].w) && fwNeg.some(n => n < j))]; }
           else if (fwPos.length) { pol = 'yes'; pIdx = fwPos; }
           else if (b1 >= 0) {
@@ -270,7 +419,6 @@ export function parseVoice(text: string, lists: VoiceLists): VoiceResult {
         if (hits.length === 1) { mark(lo, hi2); put(kw.id, hits[0], lo, hi2); }
         else if (hits.length > 1) { mark(lo, hi2); put(kw.id, '', lo, hi2, `названо несколько: ${hits.join(', ')}`); }
         else if (pol) { mark(lo, hi2); put(kw.id, pol === 'yes' ? PM_YES : PM_NO, lo, hi2); }
-        else if (kw.id === 'mental' && opts.length && fw.length) { const e = fw[fw.length - 1] + 1; mark(a, e); put('mental', '', a, e, `«${text.slice(t[fw[0]].start, t[e - 1].end)}» нет в списке «сознание / боль»`); }
         break;
       }
     }
@@ -298,6 +446,6 @@ export function parseVoice(text: string, lists: VoiceLists): VoiceResult {
   for (let j = 0; j < t.length; j++) { if (used[j]) { flush(); continue; } if (t[j].punct) flush(); run.push(j); }
   flush();
   fields.sort((x, y) => VOICE_ROWS.indexOf(x.id as never) - VOICE_ROWS.indexOf(y.id as never));
-  return { phrase: text, fields, unparsed, note };
+  return { phrase: text, fields, scales, unparsed, note };
 }
 function parseMucosaCrt(v: string): string { const i = v.lastIndexOf(' / '); const c = i >= 0 ? v.slice(i + 3) : v; return (CRT_OPTIONS as readonly string[]).includes(c) ? c : ''; }
