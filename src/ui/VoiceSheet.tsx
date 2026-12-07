@@ -3,7 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { addEvent, latestNorms, type MarkEvent, type PatientDay } from '../db/db';
 import { CRT_OPTIONS, formatMucosa, isPmNo, isPmYes, parseMucosa, PM_NO, PM_YES, showPm } from '../core/lists';
 import { flagsFor, groupOf } from '../core/norms';
-import { hourLabel, slotIndexOf } from '../core/day';
+import { hourLabel } from '../core/day';
 import { MON_ROW_BY_ID } from '../core/rows';
 import { isEmptyValue, type MonValue } from '../core/carry';
 import { calcMap, makeBp } from '../core/vitals';
@@ -145,7 +145,6 @@ export function VoiceSheet({ day, slot, events, species, onClose, onBack }: { da
     return s.total != null;
   };
   const unparsedToNote = (txt: string) => setNote(n => (n.trim() ? `${n.trim()}; ${txt}` : txt));
-  const nowSlot = slotIndexOf(day.date, new Date());
   const canConfirm = !!me && !saving && doubtful.length === 0 && (toSave.length + scalesToSave.length) > 0;
 
   const patchScale = (i: number, patch: Partial<VoiceScale>, doTouch = true) => {
@@ -245,10 +244,10 @@ export function VoiceSheet({ day, slot, events, species, onClose, onBack }: { da
         <div className="actions"><button className="btn ok" disabled={!text.trim() || listening} onClick={analyze}>Разобрать</button></div>
       </>}
       {step === 'review' && res && <>
-        <div className="info" style={{ marginBottom: 10 }}>В лист ничего не записано, пока не нажмёте «Подтвердить». Янтарные поля нужно проверить.</div>
+        <div className="info" style={{ marginBottom: 10 }}>В карту ничего не записано, пока не нажмёте „Подтвердить“.</div>
         <div className="muted small" style={{ margin: '0 2px 4px' }}>Распознанная фраза</div>
         <Phrase r={res} bad={bad} />
-        {nowSlot !== slot && <div className="info" style={{ marginTop: 10 }}>Запись пойдёт в клетку {hourLabel(slot)}:00, время записи — сейчас ({hm(new Date())}).</div>}
+        <div className="muted small vwhen">Запись пойдёт в {hourLabel(slot)}:00, сейчас {hm(new Date())}</div>
         <div className="vrows">
           {(() => {
             const liveScales = scales.map((s, i) => ({ s, i })).filter(({ i }) => !dropped.has(i));
@@ -342,13 +341,15 @@ export function VoiceSheet({ day, slot, events, species, onClose, onBack }: { da
         </div>}
         <div className="fields" style={{ marginTop: 10 }}><Field label="Заметка к этому часу" value={note} onChange={setNote} wide /></div>
         {err && <div className="err">{err}</div>}
-        <MeLine />
-        <div className="actions vactions">
-          <button className="btn ok" disabled={!canConfirm} onClick={confirm}>{confirmFieldsLabel(toSave.length + scalesToSave.length)}</button>
-          {doubtful.length > 0 && <button type="button" className="vcheck" onClick={scrollFirst}>{checkFieldsLabel(doubtful.length)}</button>}
-          <button className="btn sec" onClick={() => setStep('input')}>Назад к тексту</button>
+        <div className="vactions">
+          <MeLine />
+          {!toSave.length && !scalesToSave.length && <div className="muted small">Нет ни одного значения для записи.</div>}
+          <div className="actions">
+            <button className="btn ok" disabled={!canConfirm} onClick={confirm}>{confirmFieldsLabel(toSave.length + scalesToSave.length)}</button>
+            {doubtful.length > 0 && <button type="button" className="vcheck" onClick={scrollFirst}>{checkFieldsLabel(doubtful.length)}</button>}
+            <button className="btn sec" onClick={() => setStep('input')}>Назад к тексту</button>
+          </div>
         </div>
-        {!toSave.length && !scalesToSave.length && <div className="muted small" style={{ marginTop: 8 }}>Нет ни одного значения для записи.</div>}
       </>}
     </Sheet>
   );
