@@ -147,7 +147,7 @@ export function DayScreen({ dayId, onBack, onOpen, topRight }: { dayId: string; 
         <div className="legend">
           <span><Dot st="planned" small />запланировано</span><span><Dot st="due" small />пора</span><span><Dot st="overdue" />назначение просрочено</span><span><Dot st="overdue" mon />замер просрочен</span>
           <span><Dot st="done" small />сделано</span><span><Dot st="skipped" small />пропущено с причиной</span>
-          <span className="lgrow"><b className="lg-t">Разовые:</b><span><span className="lg-oc planned" />назначено</span><span><span className="lg-oc due" />пора</span><span><b className="lg-bang">!</b> просрочено</span><span><span className="lg-oc done" />выполнено</span><span><span className="lg-pen">✎</span>не выполнено, заметка</span></span>
+          <span className="lgrow"><b className="lg-t">Разовые:</b><span><span className="lg-oc planned" />назначено</span><span><span className="lg-oc due" />пора</span><span><b className="lg-bang">!</b> просрочено</span><span><span className="lg-oc done" />выполнено</span><span><svg className="lg-pen" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-4L16 5l3 3L8 19z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M14 7l3 3" stroke="currentColor" stroke-width="2"/></svg>не выполнено, заметка</span></span>
           <span>серым — перенесено с прошлого часа · * — МАД вручную · касание часа — ввод</span>
         </div>
 

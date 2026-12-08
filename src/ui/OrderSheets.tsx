@@ -28,7 +28,7 @@ export function OrderCell({ o, st, more }: { o: OrderView; st: CellState; more?:
       {st === 'overdue' && <b className="bang">!</b>}
       <span className="w">{t.main}</span>
       {t.sub ? <span className="s">{t.sub}</span> : null}
-      {t.pencil ? <span className="pen" aria-label="заметка">✎</span> : null}
+      {t.pencil ? <svg className="pen" viewBox="0 0 24 24" aria-label="заметка" role="img"><path d="M4 20l1-4L16 5l3 3L8 19z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M14 7l3 3" stroke="currentColor" stroke-width="2"/></svg> : null}
       {t.note ? <i className="n">{t.note}</i> : null}
       {more ? <b className="more">+{more}</b> : null}
     </span>

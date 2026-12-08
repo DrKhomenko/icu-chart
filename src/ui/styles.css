@@ -383,9 +383,9 @@ input,textarea,select{font:inherit;color:inherit;background:none;border:0;outlin
 .lg-oc.done{background:var(--ocfill)}
 .legend .lgrow{display:flex;flex-wrap:wrap;gap:14px;align-items:center}
 
-.oc .pen{font-size:13px;line-height:1;margin-top:2px;font-weight:500;color:var(--txt)}
+.oc .pen{width:15px;height:15px;margin-top:3px;color:var(--txt);display:block}
 .note-field{grid-column:1/-1;display:flex;flex-direction:column;gap:4px;background:var(--field);border-radius:12px;padding:8px 12px;border:1.5px solid transparent}
 .note-field:focus-within{border-color:var(--blue)}
 .note-field .fl{font-size:12px;color:var(--mut);font-weight:500}
 .note-field textarea{font-size:17px;resize:vertical;min-height:72px;color:var(--txt)}
-.lg-pen{margin-right:6px;font-size:14px}
+.lg-pen{margin-right:6px;width:15px;height:15px;vertical-align:-2px}

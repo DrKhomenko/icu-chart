@@ -39,7 +39,7 @@ function CellView({ c }: { c: PrintCell }) {
     const m = c.note ? /^(.*?)\s*(\d{1,2}:\d{2})$/.exec(c.note) : null;
     return <><span className="a">{c.text}</span>{c.note && (m ? <span className="b it">{m[1]}<br />{m[2]}</span> : <span className="b it">{c.note}</span>)}</>;
   }
-  if (c.kind === 'ord-skipped') return <><span className="a"><s>{c.text}</s></span>{c.pencil ? <span className="b pen">✎</span> : c.sub ? <span className="b">{c.sub}</span> : null}</>;
+  if (c.kind === 'ord-skipped') return <><span className="a"><s>{c.text}</s></span>{c.pencil ? <span className="b pen"><svg className="pensvg" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-4L16 5l3 3L8 19z" fill="none" stroke="#000" strokeWidth="2" strokeLinejoin="round"/><path d="M14 7l3 3" stroke="#000" strokeWidth="2"/></svg></span> : c.sub ? <span className="b">{c.sub}</span> : null}</>;
   if (c.kind === 'value') {
     return <>{c.carried ? '← ' : ''}{bang}{bang ? ' ' : ''}{softWrap(c.text)}{c.sub ? <span className="b">{softWrap(c.sub)}</span> : null}</>;
   }
@@ -125,7 +125,7 @@ function PageView({ page }: { page: PrintPage }) {
       {page.showPassport && (
         <>
           {passportLine(m) ? <div className="print-pass">{passportLine(m)}</div> : null}
-          <div className="print-legend">! просрочено или пропущено · ○ запланировано · пунктир — разовое назначение ещё не выполнено (с «!» — просрочено) · <span className="lgfill">заливка</span> — выполнено · ✎ — не выполнено, есть заметка · ← перенесено с прошлого часа · жирный и ↑↓ — вне нормы (только если нормы уже записаны при вводе) · * МАД вручную</div>
+          <div className="print-legend">! просрочено или пропущено · ○ запланировано · пунктир — разовое назначение ещё не выполнено (с «!» — просрочено) · <span className="lgfill">заливка</span> — выполнено · <svg className="pensvg" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-4L16 5l3 3L8 19z" fill="none" stroke="#000" strokeWidth="2" strokeLinejoin="round"/><path d="M14 7l3 3" stroke="#000" strokeWidth="2"/></svg> — не выполнено, есть заметка · ← перенесено с прошлого часа · жирный и ↑↓ — вне нормы (только если нормы уже записаны при вводе) · * МАД вручную</div>
         </>
       )}
       {page.rows.length > 0 && (
