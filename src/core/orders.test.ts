@@ -6,6 +6,7 @@ import { buildOrders, isOffTime, liveOrders, orderCellText, orderState, orderTyp
 import { overdueCount, overdueSplit, overdueText } from './compute';
 import { buildBoardPatient, skippedOnDay } from './board';
 import { countDay } from './audit';
+import { buildPrintSheet } from './print';
 
 const DATE = '2026-11-25';
 // сутки 25.11 12:00 → 26.11 11:00; клетка 2 = 14:00
@@ -218,5 +219,42 @@ describe('разовые назначения: счётчики, доска, п�
   it('в счётчике записей листа цепочка — одно назначение, отменённое не считается', () => {
     const l = [place(), ev('o1', 'done', { time: at(14).toISOString() }), place('o2'), ev('o2', 'cancel', { status: 'void' })];
     expect(countDay(day, l, [], []).events).toBe(1);
+  });
+});
+
+describe('разовые назначения: PDF', () => {
+  const d = { id: 'd', patientId: 'p', date: DATE, hospitalDay: '1', doctor: '', problems: '', status: '', attention: '', catheter: { type: '', size: '', placedOn: '' }, rowFreq: {}, infusion: { solution: '', rate: '', additives: '' }, diet: { diet: '', dailyVolume: '', feedings: '', portion: '', percentRer: '', water: '' }, createdAt: '', deviceId: '' } as PatientDay;
+  const sheet = (events: MarkEvent[], now: Date) => buildPrintSheet({ day: d, patient: undefined, rxs: [], events, infEvents: [], outcome: null, now, generatedAt: now, defaultWindow: null });
+  const row = (m: ReturnType<typeof sheet>, type: string) => m.gridRows.find(r => r.id === `ord-${type}`);
+
+  it('без разовых назначений в печати нет ни раздела, ни строк', () => {
+    const m = sheet([], at(20));
+    expect(m.gridRows.some(r => r.kind === 'order' || r.id === 'sec-ord')).toBe(false);
+  });
+  it('ещё не выполненное печатается пунктиром (ord-open), просроченное — пунктиром с «!»', () => {
+    const open = row(sheet([place()], at(13)), 'reassess')!;
+    expect(open.cells[2]).toMatchObject({ kind: 'ord-open', text: 'Переоц.', sub: 'АК', bang: false });
+    const due = row(sheet([place()], at(14, 30)), 'reassess')!;
+    expect(due.cells[2].kind).toBe('ord-open');
+    const late = row(sheet([place()], at(16)), 'reassess')!;
+    expect(late.cells[2]).toMatchObject({ kind: 'ord-overdue', bang: true });
+  });
+  it('выполненное — обычная клетка; больше 15 минут — со временем и «назначено»', () => {
+    const ok = row(sheet([place(), ev('o1', 'done', { time: at(14, 10).toISOString(), authorInitials: 'ИП' })], at(20)), 'reassess')!;
+    expect(ok.cells[2]).toMatchObject({ kind: 'ord-done', text: 'ИП' });
+    expect(ok.cells[2].note).toBeUndefined();
+    const off = row(sheet([place(), ev('o1', 'done', { time: at(14, 40).toISOString(), authorInitials: 'АК' })], at(20)), 'reassess')!;
+    expect(off.cells[2]).toMatchObject({ kind: 'ord-done', text: '14:40 · АК', note: 'назначено 14:00' });
+  });
+  it('не выполнено — с причиной; длинная причина целиком уходит в заметки листа', () => {
+    const m = sheet([place(), ev('o1', 'notdone', { status: 'skipped', reason: 'пациент на дополнительном обследовании' })], at(20));
+    const c = row(m, 'reassess')!.cells[2];
+    expect(c.kind).toBe('ord-skipped');
+    expect(c.sub!.length).toBeLessThan(15);
+    expect(m.notes.some(n => n.text.includes('пациент на дополнительном обследовании'))).toBe(true);
+  });
+  it('отменённое в печать не попадает', () => {
+    const m = sheet([place(), ev('o1', 'cancel', { status: 'void' })], at(20));
+    expect(m.gridRows.some(r => r.kind === 'order')).toBe(false);
   });
 });

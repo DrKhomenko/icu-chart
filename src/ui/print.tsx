@@ -33,6 +33,9 @@ function CellView({ c }: { c: PrintCell }) {
   if (c.kind === 'skipped') return <>{bang}{bang ? ' ' : ''}<span className="a">{c.text}</span><span className="b">{c.sub || 'проп.'}</span></>;
   if (c.kind === 'overdue') return <span className="bang">!</span>;
   if (c.kind === 'planned') return <span>○</span>;
+  if (c.kind === 'ord-open' || c.kind === 'ord-overdue') return <span className="odash">{c.bang ? <span className="bang">! </span> : null}<span className="a">{c.text}</span>{c.sub && <span className="b">{c.sub}</span>}</span>;
+  if (c.kind === 'ord-done') return <><span className="a">{c.text}</span>{c.note && <span className="b it">{c.note}</span>}</>;
+  if (c.kind === 'ord-skipped') return <><span className="a"><s>{c.text}</s></span><span className="b">{c.sub}</span></>;
   if (c.kind === 'value') {
     return <>{c.carried ? '← ' : ''}{bang}{bang ? ' ' : ''}{softWrap(c.text)}{c.sub ? <span className="b">{softWrap(c.sub)}</span> : null}</>;
   }
@@ -118,7 +121,7 @@ function PageView({ page }: { page: PrintPage }) {
       {page.showPassport && (
         <>
           {passportLine(m) ? <div className="print-pass">{passportLine(m)}</div> : null}
-          <div className="print-legend">! просрочено или пропущено · ○ запланировано · ← перенесено с прошлого часа · жирный и ↑↓ — вне нормы (только если нормы уже записаны при вводе) · * МАД вручную</div>
+          <div className="print-legend">! просрочено или пропущено · ○ запланировано · пунктир — разовое назначение ещё не выполнено · ← перенесено с прошлого часа · жирный и ↑↓ — вне нормы (только если нормы уже записаны при вводе) · * МАД вручную</div>
         </>
       )}
       {page.rows.length > 0 && (
@@ -133,7 +136,7 @@ function PageView({ page }: { page: PrintPage }) {
           )}
           <tbody>
             {page.rows.map(row => (
-              <tr key={row.id} className={row.kind === 'section' ? 'sec' : row.cancelled ? 'cx' : ''}>
+              <tr key={row.id} className={row.kind === 'section' ? 'sec' : row.kind === 'order' ? 'ord' : row.cancelled ? 'cx' : ''}>
                 <th className="lbl"><div className="n">{row.label}</div>{row.sub ? <div className="s">{row.sub}</div> : null}</th>
                 {row.cells.map((c, i) => <td key={i} className={cellClass(c)}>{row.kind === 'section' ? null : <CellView c={c} />}</td>)}
               </tr>

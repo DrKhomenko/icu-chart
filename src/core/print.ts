@@ -12,6 +12,8 @@ import { MON_ROWS, MON_ROW_BY_ID } from './rows';
 import { resultDetails, scaleById } from './scales';
 import { severityLabel, severityOf } from './severity';
 import { labeledDrugName } from './formulary';
+import { liveOrders, orderCellText, orderState, orderTypeOf, ORDER_TYPES, type OrderView } from './orders';
+import type { CellState } from './state';
 
 export const MODULE_VERSION = '0.1.0';
 export const CLINIC_NAME = 'Крымский ветеринарный госпиталь';
@@ -47,7 +49,8 @@ export function footerLine(generatedAt: string, version: string, page: number, t
   return `Сформировано ${generatedAt} · версия модуля ${version} · стр. ${page} из ${total}`;
 }
 
-export type PrintCellKind = 'empty' | 'value' | 'done' | 'skipped' | 'planned' | 'overdue';
+/** ord-*: разовые назначения. ord-open и ord-overdue (ещё не выполнено) печатаются пунктиром. */
+export type PrintCellKind = 'empty' | 'value' | 'done' | 'skipped' | 'planned' | 'overdue' | 'ord-open' | 'ord-overdue' | 'ord-done' | 'ord-skipped';
 
 export interface PrintCell {
   text: string;
@@ -58,11 +61,13 @@ export interface PrintCell {
   third: boolean;
   oor: boolean;
   carried: boolean;
+  /** Мелкая строка курсивом (разовые: «назначено 14:00»). */
+  note?: string;
 }
 
 export interface PrintGridRow {
   id: string;
-  kind: 'section' | 'mon' | 'lab' | 'rx';
+  kind: 'section' | 'mon' | 'lab' | 'rx' | 'order';
   label: string;
   sub?: string;
   cells: PrintCell[];
@@ -209,6 +214,7 @@ export function compactCellText(full: string, rowId = ''): string {
 
 export function rowHasEntry(row: PrintGridRow): boolean {
   if (row.kind === 'section' || row.kind === 'rx') return true;
+  if (row.kind === 'order') return row.cells.some(c => c.kind !== 'empty');
   return row.cells.some(c => c.kind === 'value' || c.kind === 'done' || c.kind === 'skipped' || c.kind === 'overdue' || !!c.text);
 }
 
@@ -260,6 +266,22 @@ function rxCell(e: MarkEvent | undefined, planned: boolean, st: string, slot: nu
   return { text: '', kind: 'empty', bang: false, night, third, oor: false, carried: false };
 }
 
+const URG: Record<CellState, number> = { overdue: 0, due: 1, planned: 2, skipped: 3, done: 4, none: 5 };
+/** Клетка печати для разовых назначений: ещё не выполненное — пунктиром (ord-open; просрочено — ещё и «!»). */
+export function orderPrintCell(os: OrderView[], slot: number, now: Date, win: number | null): PrintCell {
+  const night = isNightSlot(slot), third = isThirdHour(slot);
+  const base = { bang: false, night, third, oor: false, carried: false };
+  if (!os.length) return { ...base, text: '', kind: 'empty' };
+  const rated = os.map(o => ({ o, st: orderState(o, now, win) })).sort((a, b) => URG[a.st] - URG[b.st] || a.o.plannedAt.getTime() - b.o.plannedAt.getTime());
+  const { o, st } = rated[0];
+  const t = orderCellText(o, st);
+  const more = rated.length > 1 ? ` +${rated.length - 1}` : '';
+  if (st === 'done') return { ...base, text: t.main + more, note: t.note, kind: 'ord-done' };
+  if (st === 'skipped') return { ...base, text: t.main, sub: (t.sub ?? '') + more, kind: 'ord-skipped' };
+  if (st === 'overdue') return { ...base, bang: true, text: t.main, sub: (t.sub ?? '') + more, kind: 'ord-overdue' };
+  return { ...base, text: t.main, sub: (t.sub ?? '') + more, kind: 'ord-open' };
+}
+
 export function buildPrintSheet(input: {
   day: PatientDay;
   patient: Patient | undefined;
@@ -309,6 +331,15 @@ export function buildPrintSheet(input: {
       return { text: '', kind: 'empty' as const, bang: false, night, third, oor: false, carried: false };
     });
     gridRows.push({ id: 'lab-labs', kind: 'lab', label: 'Анализы', cells });
+  }
+  {
+    const ords = liveOrders(events);
+    const types = [...ORDER_TYPES.filter(t => ords.some(o => o.type === t.id)), ...[...new Set(ords.map(o => o.type))].filter(id => !ORDER_TYPES.some(t => t.id === id)).map(orderTypeOf)];
+    if (types.length) gridRows.push({ id: 'sec-ord', kind: 'section', label: 'Разовые назначения', cells: emptyCells() });
+    for (const t of types) {
+      const cells = Array.from({ length: SLOTS }, (_, i) => orderPrintCell(ords.filter(o => o.type === t.id && o.slot === i), i, now, defaultWindow));
+      gridRows.push({ id: `ord-${t.id}`, kind: 'order', label: t.rowLabel, cells });
+    }
   }
   gridRows.push({ id: 'sec-rx', kind: 'section', label: 'Назначения', cells: emptyCells() });
   for (const rx of rxs) {
@@ -393,6 +424,14 @@ export function buildPrintSheet(input: {
       }
     }
   }
+  for (const row of gridRows) {
+    if (row.kind !== 'order') continue;
+    row.cells.forEach((c, i) => {
+      if (c.kind !== 'ord-skipped' || !c.sub) return;
+      const short = compactCellText(c.sub);
+      if (short !== c.sub) { overflowNotes.push({ time: `${hourLabel(i)}:00`, text: `${row.label}, не выполнено: ${c.sub}` }); c.sub = short; }
+    });
+  }
   gridRows.splice(0, gridRows.length, ...filterEmptyPrintRows(gridRows));
 
   const notes: PrintNoteRow[] = [];
@@ -465,6 +504,7 @@ function rowHeight(row: PrintGridRow): number {
   if (row.kind === 'section') return SECTION_H;
   const long = row.cells.some(cellLong) || (row.sub?.length ?? 0) > 40;
   if (row.kind === 'rx') return long ? 10 : RX_ROW_H;
+  if (row.kind === 'order') return row.cells.some(c => c.note) ? 13.5 : RX_ROW_H;
   return long ? 10.5 : MON_ROW_H;
 }
 
