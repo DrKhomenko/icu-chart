@@ -138,6 +138,20 @@ describe('обмен между двумя устройствами через �
     expect(s.rows.size).toBe(3);
   });
 
+  it('разовые назначения (цепочка событий order) уходят на сервер и доходят до второго устройства', async () => {
+    const s = fakeServer();
+    await A.patients.add(mkPatient('p1', 'Честер', 'devA')); await A.days.add(mkDay('d1', 'p1', 'devA'));
+    const base = { patientDayId: 'd1', kind: 'order' as const, rowId: 'o1', slot: 2, value: null, deviceId: 'devA' };
+    await A.events.add({ ...base, id: 'o-place', time: '2026-11-27T14:00:00Z', status: 'done', authorInitials: 'АК', createdAt: '2026-11-27T13:00:00Z', order: { op: 'place', type: 'labs', note: 'газы' } });
+    await A.events.add({ ...base, id: 'o-done', time: '2026-11-27T14:40:00Z', status: 'done', authorInitials: 'ИП', createdAt: '2026-11-27T14:41:00Z', order: { op: 'done' } });
+    const r1 = await syncOnce(s.client, null, A);
+    expect(r1.pushed).toBe(4);
+    const r2 = await syncOnce(s.client, r1.cursor, B);
+    expect(r2.pulled).toBe(4);
+    expect(await B.events.get('o-place')).toMatchObject({ kind: 'order', order: { op: 'place', type: 'labs', note: 'газы' }, authorInitials: 'АК' });
+    expect(await B.events.get('o-done')).toMatchObject({ order: { op: 'done' }, authorInitials: 'ИП' });
+  });
+
   it('правка на одном устройстве доходит до другого; позднейшая правка побеждает, ранняя сохраняется в журнале, ничего не удалено', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-11-27T10:00:00.000Z'));
