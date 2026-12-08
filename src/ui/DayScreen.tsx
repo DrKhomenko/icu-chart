@@ -240,7 +240,7 @@ function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen, infViews, 
           <div className={`gr ${last ? 'course-last' : ''}`} key={rx.id}>
             <button className={`gl ${rx.cancelledAt ? 'cx' : ''}`} onClick={() => setOpen({ t: 'rx', rx })}>
               <span className="n">{rx.drug}</span>
-              {isOffFormularyName(rx.drug, drugs) ? <span className="pill amber">{OFF_FORMULARY_LABEL}</span> : null}
+              {isOffFormularyName(rx.drug, drugs) ? <span className="pill neutral">{OFF_FORMULARY_LABEL}</span> : null}
               {cnt ? <span className="tag course-tag">{cnt}{last ? ' · последние сутки' : ''}</span> : null}
               <span className="s rxl"><RxLine rx={rx} /></span>
               {wchg ? <span className="pill amber course-wt">вес изменился — проверьте дозу</span> : null}
