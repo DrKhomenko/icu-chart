@@ -389,3 +389,14 @@ input,textarea,select{font:inherit;color:inherit;background:none;border:0;outlin
 .note-field .fl{font-size:12px;color:var(--mut);font-weight:500}
 .note-field textarea{font-size:17px;resize:vertical;min-height:72px;color:var(--txt)}
 .lg-pen{margin-right:6px;width:15px;height:15px;vertical-align:-2px}
+/* Анестезия: полоса на сетке суток (фиолетовая — отличается от синих инфузий), метка в легенде */
+.abar{position:absolute;top:7px;bottom:7px;z-index:1;display:flex;flex-direction:column;justify-content:center;gap:1px;padding:0 8px;border-radius:9px;background:color-mix(in srgb,var(--purple) 30%,var(--card));border:1.5px solid var(--purple);color:var(--txt);text-align:left;overflow:hidden;white-space:nowrap;min-width:12px}
+.abar b{font-size:13px;font-weight:700;line-height:1.1}.abar small{font-size:11px;font-weight:700;color:var(--txt);line-height:1.1}
+.abar.open{border-right-style:dashed;border-top-right-radius:2px;border-bottom-right-radius:2px}
+.abar.cutl{border-left-style:dashed;border-top-left-radius:2px;border-bottom-left-radius:2px}
+.abar.cutr{border-right-style:dashed;border-top-right-radius:2px;border-bottom-right-radius:2px}
+.abar.plan{background:transparent;border-style:dashed}
+.lg-anes{display:inline-block;width:16px;height:10px;border-radius:4px;background:color-mix(in srgb,var(--purple) 30%,var(--card));border:1.5px solid var(--purple);vertical-align:-1px;margin-right:6px}
+.albl{position:absolute;top:50%;transform:translateY(-50%);z-index:1;display:flex;flex-direction:column;gap:1px;margin-left:6px;padding:2px 6px;border-radius:6px;background:color-mix(in srgb,var(--card) 86%,transparent);white-space:nowrap;text-align:left}
+.albl.l{transform:translate(-100%,-50%);margin-left:-6px;text-align:right}
+.albl b{font-size:13px;font-weight:700;line-height:1.1}.albl small{font-size:11px;font-weight:700;line-height:1.1}

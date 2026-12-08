@@ -146,3 +146,6 @@
 .print-legend .pensvg { margin-right: 1mm; }
 .pensvg { width: 9px; height: 9px; vertical-align: -1px; }
 .print-grid td .b.pen .pensvg { width: 10px; height: 10px; }
+
+.print-grid td.afilled { background: #9a9a9a; color: #000; font-weight: 700; border-top: 0.8pt solid #000; border-bottom: 0.8pt solid #000; }
+.print-legend .lganes { display: inline-block; width: 14px; height: 8px; background: #9a9a9a; border: 0.5pt solid #000; vertical-align: -1px; margin-right: 1.6mm; }

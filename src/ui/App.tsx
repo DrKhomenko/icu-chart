@@ -14,6 +14,8 @@ import { BackupBanner } from './BackupBanner';
 import { SyncSection } from './SyncSection';
 import { startAutoSync } from '../sync/run';
 import { BrandAbout } from './brand';
+import { AnesReturnSheet } from './AnesthesiaSheets';
+import { parseReturn, type ReturnImport } from '../core/anesLink';
 
 function applyTheme(t: string) { document.documentElement.classList.toggle('dark', t === 'dark'); }
 
@@ -26,6 +28,9 @@ export function App() {
   const [win, setWin] = useState(() => String(getDefaultWindow() ?? ''));
   useEffect(() => { applyTheme(theme); localStorage.setItem('icu.theme', theme); }, [theme]);
   useEffect(() => { if (dayId) sessionStorage.setItem('icu.open', dayId); else sessionStorage.removeItem('icu.open'); }, [dayId]);
+  const [ret, setRet] = useState<ReturnImport | null>(() => parseReturn(location.hash));
+  useEffect(() => { const f = () => { const r = parseReturn(location.hash); if (r) setRet(r); }; addEventListener('hashchange', f); return () => removeEventListener('hashchange', f); }, []);
+  const closeRet = () => { setRet(null); history.replaceState(null, '', location.pathname + location.search); };
   useEffect(() => startAutoSync(), []);
   useEffect(() => { void seedApprovedReference().then(r => { if (r === 'offered') setSheet(s => s || 'approved'); }); }, []);
 
@@ -41,6 +46,7 @@ export function App() {
           : home === 'handover'
             ? <HandoverScreen onOpen={setDayId} onBoard={() => setHome('board')} topRight={<>{meChip}{gear}</>} />
             : <PatientList onOpen={setDayId} onBoard={() => setHome('board')} topRight={<>{meChip}{gear}</>} />}
+      {ret && <AnesReturnSheet r={ret} onClose={closeRet} />}
       {sheet === 'me' && <Sheet title="Кто отмечает" onClose={() => setSheet('')}><InitialsPicker /></Sheet>}
       {sheet === 'ref' && <ReferenceSheet onClose={() => setSheet('')} />}
       {sheet === 'approved' && <ApprovedOffer onClose={() => setSheet('')} />}

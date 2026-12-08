@@ -12,6 +12,7 @@ import { MON_ROWS, MON_ROW_BY_ID } from './rows';
 import { resultDetails, scaleById } from './scales';
 import { severityLabel, severityOf } from './severity';
 import { labeledDrugName } from './formulary';
+import { anesForDay, anesSpanText } from './anesthesia';
 import { liveOrders, orderCellText, orderState, orderTypeOf, ORDER_TYPES, type OrderView } from './orders';
 import type { CellState } from './state';
 
@@ -50,7 +51,7 @@ export function footerLine(generatedAt: string, version: string, page: number, t
 }
 
 /** ord-*: разовые назначения. Всё ещё не выполненное (ord-open, в т.ч. «пора» и «просрочено») печатается пунктиром; просроченное — пунктир с «!». */
-export type PrintCellKind = 'empty' | 'value' | 'done' | 'skipped' | 'planned' | 'overdue' | 'ord-open' | 'ord-overdue' | 'ord-done' | 'ord-skipped';
+export type PrintCellKind = 'empty' | 'value' | 'done' | 'skipped' | 'planned' | 'overdue' | 'ord-open' | 'ord-overdue' | 'ord-done' | 'ord-skipped' | 'anes';
 
 export interface PrintCell {
   text: string;
@@ -69,7 +70,7 @@ export interface PrintCell {
 
 export interface PrintGridRow {
   id: string;
-  kind: 'section' | 'mon' | 'lab' | 'rx' | 'order';
+  kind: 'section' | 'mon' | 'lab' | 'rx' | 'order' | 'anes';
   label: string;
   sub?: string;
   cells: PrintCell[];
@@ -217,6 +218,7 @@ export function compactCellText(full: string, rowId = ''): string {
 export function rowHasEntry(row: PrintGridRow): boolean {
   if (row.kind === 'section' || row.kind === 'rx') return true;
   if (row.kind === 'order') return row.cells.some(c => c.kind !== 'empty');
+  if (row.kind === 'anes') return row.cells.some(c => c.kind === 'anes');
   return row.cells.some(c => c.kind === 'value' || c.kind === 'done' || c.kind === 'skipped' || c.kind === 'overdue' || !!c.text);
 }
 
@@ -284,6 +286,28 @@ export function orderPrintCell(os: OrderView[], slot: number, now: Date, win: nu
   return { ...base, text: t.main, sub: (t.sub ?? '') + more, kind: 'ord-open' };
 }
 
+/** Анестезия в печати: строка с заливкой по часам от начала до конца; в крайних клетках — время начала и конца («идёт» — не закончена на момент печати). Метка «карта открыта» без начала не печатается. */
+export function anesPrintRows(dayKey: string, anesEvents: MarkEvent[], now: Date): PrintGridRow[] {
+  const ids = new Set(anesEvents.map(e => e.patientDayId));
+  const segs = anesForDay(anesEvents, ids, dayKey, now).filter(s => !s.planned && !s.invalid);
+  return segs.map(sg => {
+    const from = ((): number => { const [y, m, d] = dayKey.split('-').map(Number); return new Date(y, m - 1, d, 12, 0, 0, 0).getTime(); })();
+    const first = Math.min(SLOTS - 1, Math.floor((sg.fromMs - from) / 3600000));
+    const last = Math.min(SLOTS - 1, Math.max(first, Math.ceil((sg.toMs - from) / 3600000) - 1));
+    const hm = (ms: number) => { const d = new Date(ms); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+    const startText = sg.cutL ? '◂' : hm(sg.fromMs);
+    const endText = sg.cutR ? '▸' : sg.open ? 'идёт' : hm(sg.toMs);
+    const cells = emptyCells().map((c, i) => {
+      if (i < first || i > last) return c;
+      if (first === last) return { ...c, kind: 'anes' as const, text: startText, sub: endText };
+      if (i === first) return { ...c, kind: 'anes' as const, text: startText };
+      if (i === last) return { ...c, kind: 'anes' as const, text: endText };
+      return { ...c, kind: 'anes' as const, text: '' };
+    });
+    return { id: `anes-${sg.view.id}`, kind: 'anes' as const, label: 'Анестезия', sub: sg.view.procedure || anesSpanText(sg.view), cells };
+  });
+}
+
 export function buildPrintSheet(input: {
   day: PatientDay;
   patient: Patient | undefined;
@@ -296,6 +320,8 @@ export function buildPrintSheet(input: {
   defaultWindow: number | null;
   moduleVersion?: string;
   drugs?: { name: string }[];
+  /** События анестезии всех суток этого пациента (анестезия через 12:00 видна на обоих листах). Без них — как раньше, только события этих суток. */
+  anesEvents?: MarkEvent[];
 }): PrintSheetModel {
   const { day, patient, rxs, events, infEvents, outcome, now, generatedAt, defaultWindow } = input;
   const drugs = input.drugs ?? [];
@@ -309,6 +335,7 @@ export function buildPrintSheet(input: {
     : 'вес не указан';
 
   const gridRows: PrintGridRow[] = [];
+  gridRows.push(...anesPrintRows(day.date, input.anesEvents ?? events, now));
   gridRows.push({ id: 'sec-mon', kind: 'section', label: 'Мониторинг', cells: emptyCells() });
   for (const r of MON_ROWS) {
     const planned = monSlots(day, r.id);
@@ -508,6 +535,7 @@ function rowHeight(row: PrintGridRow): number {
   const long = row.cells.some(cellLong) || (row.sub?.length ?? 0) > 40;
   if (row.kind === 'rx') return long ? 10 : RX_ROW_H;
   if (row.kind === 'order') return row.cells.some(c => c.note) ? 15 : RX_ROW_H;
+  if (row.kind === 'anes') return row.cells.some(c => c.sub) || (row.sub?.length ?? 0) > 40 ? 10.5 : MON_ROW_H;
   return long ? 10.5 : MON_ROW_H;
 }
 

@@ -15,6 +15,7 @@ export function buildPages(input: {
   generatedAt: Date;
   defaultWindow: number | null;
   drugs?: { name: string }[];
+  anesEvents?: MarkEvent[];
 }): { model: PrintSheetModel; pages: PrintPage[] } {
   const model = buildPrintSheet(input);
   return { model, pages: paginatePrintSheet(model) };
@@ -24,7 +25,7 @@ function softWrap(s: string): string { return s.replace(/([,;])\s*/g, '$1\u200B'
 
 function cellClass(c: PrintCell): string {
   const long = (c.text?.length ?? 0) > 8 || (c.sub?.length ?? 0) > 8;
-  return [c.night ? 'night' : '', c.third ? 'third' : '', c.oor ? 'oor' : '', c.kind === 'ord-done' ? 'ofilled' : '', long ? 'wrap' : 'nowrap'].filter(Boolean).join(' ');
+  return [c.night ? 'night' : '', c.third ? 'third' : '', c.oor ? 'oor' : '', c.kind === 'ord-done' ? 'ofilled' : c.kind === 'anes' ? 'afilled' : '', long ? 'wrap' : 'nowrap'].filter(Boolean).join(' ');
 }
 
 function CellView({ c }: { c: PrintCell }) {
@@ -40,6 +41,7 @@ function CellView({ c }: { c: PrintCell }) {
     return <><span className="a">{c.text}</span>{c.note && (m ? <span className="b it">{m[1]}<br />{m[2]}</span> : <span className="b it">{c.note}</span>)}</>;
   }
   if (c.kind === 'ord-skipped') return <><span className="a"><s>{c.text}</s></span>{c.pencil ? <span className="b pen"><svg className="pensvg" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-4L16 5l3 3L8 19z" fill="none" stroke="#000" strokeWidth="2" strokeLinejoin="round"/><path d="M14 7l3 3" stroke="#000" strokeWidth="2"/></svg></span> : c.sub ? <span className="b">{c.sub}</span> : null}</>;
+  if (c.kind === 'anes') return <>{c.text ? <span className="a">{c.text}</span> : null}{c.sub ? <span className="b">{c.sub}</span> : null}</>;
   if (c.kind === 'value') {
     return <>{c.carried ? '← ' : ''}{bang}{bang ? ' ' : ''}{softWrap(c.text)}{c.sub ? <span className="b">{softWrap(c.sub)}</span> : null}</>;
   }
@@ -125,7 +127,7 @@ function PageView({ page }: { page: PrintPage }) {
       {page.showPassport && (
         <>
           {passportLine(m) ? <div className="print-pass">{passportLine(m)}</div> : null}
-          <div className="print-legend">! просрочено или пропущено · ○ запланировано · пунктир — разовое назначение ещё не выполнено (с «!» — просрочено) · <span className="lgfill" aria-hidden="true"></span>заливка — выполнено · <svg className="pensvg" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-4L16 5l3 3L8 19z" fill="none" stroke="#000" strokeWidth="2" strokeLinejoin="round"/><path d="M14 7l3 3" stroke="#000" strokeWidth="2"/></svg> — не выполнено, есть заметка · ← перенесено с прошлого часа · жирный и ↑↓ — вне нормы (только если нормы уже записаны при вводе) · * МАД вручную</div>
+          <div className="print-legend">! просрочено или пропущено · ○ запланировано · пунктир — разовое назначение ещё не выполнено (с «!» — просрочено) · <span className="lgfill" aria-hidden="true"></span>заливка — выполнено · <span className="lganes" aria-hidden="true"></span>тёмная полоса — анестезия (время начала и конца в крайних клетках) · <svg className="pensvg" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-4L16 5l3 3L8 19z" fill="none" stroke="#000" strokeWidth="2" strokeLinejoin="round"/><path d="M14 7l3 3" stroke="#000" strokeWidth="2"/></svg> — не выполнено, есть заметка · ← перенесено с прошлого часа · жирный и ↑↓ — вне нормы (только если нормы уже записаны при вводе) · * МАД вручную</div>
         </>
       )}
       {page.rows.length > 0 && (

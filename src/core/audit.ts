@@ -12,7 +12,7 @@ export function emptyCounts(): DayCounts { return { events: 0, rxs: 0, infusions
 export function countDay(day: PatientDay, events: readonly MarkEvent[], rxs: readonly Prescription[], infs: readonly InfEvent[]): DayCounts {
   const dayEv = events.filter(e => e.patientDayId === day.id);
   // Разовые назначения считаем по одному (не по числу шагов цепочки); отменённые не считаются.
-  const ev = dayEv.filter(e => e.kind !== 'order' && e.status !== 'void').length + liveOrders(dayEv).length;
+  const ev = dayEv.filter(e => e.kind !== 'order' && e.kind !== 'anesthesia' && e.status !== 'void').length + liveOrders(dayEv).length;
   const rx = rxs.filter(r => r.patientDayId === day.id).length;
   const from = dayStart(day.date).getTime(), to = from + 24 * 3600000;
   const infusions = buildInfusions(infs.filter(e => e.patientId === day.patientId)).filter(v => overlapsDay(v, from, to)).length;
