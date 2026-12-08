@@ -426,10 +426,11 @@ export function buildPrintSheet(input: {
   }
   for (const row of gridRows) {
     if (row.kind !== 'order') continue;
+    const type = row.id.slice(4);
     row.cells.forEach((c, i) => {
-      if (c.kind !== 'ord-skipped' || !c.sub) return;
-      const short = compactCellText(c.sub);
-      if (short !== c.sub) { overflowNotes.push({ time: `${hourLabel(i)}:00`, text: `${row.label}, не выполнено: ${c.sub}` }); c.sub = short; }
+      if (c.kind !== 'ord-skipped') return;
+      const full = liveOrders(events).filter(o => o.type === type && o.slot === i && o.status === 'skipped').map(o => (o.reason ?? '').trim()).filter(Boolean);
+      for (const r of full) if (r !== c.sub) overflowNotes.push({ time: `${hourLabel(i)}:00`, text: `${row.label}, не выполнено: ${r}` });
     });
   }
   gridRows.splice(0, gridRows.length, ...filterEmptyPrintRows(gridRows));

@@ -118,9 +118,9 @@ export function orderCellText(o: OrderView, st: CellState): OrderCellText {
   const t = orderTypeOf(o.type);
   if (st === 'done') {
     const off = isOffTime(o);
-    return off ? { main: `${hm(o.doneAt!)} · ${o.doneBy ?? ''}`.trim(), note: `назначено ${hm(o.plannedAt)}` } : { main: o.doneBy ?? '' };
+    return off ? { main: `${hm(o.doneAt!)} ${o.doneBy ?? ''}`.trim(), note: `назн. ${hm(o.plannedAt)}` } : { main: o.doneBy ?? '' };
   }
-  if (st === 'skipped') return { main: t.short, sub: o.reason ?? '' };
+  if (st === 'skipped') return { main: t.short, sub: firstWord(o.reason) };
   return { main: t.short, sub: o.orderedBy };
 }
 
@@ -144,4 +144,11 @@ export function timeNear(base: Date, hhmm: string): Date {
   if (diff > 12 * 3600000) d.setDate(d.getDate() - 1);
   if (diff < -12 * 3600000) d.setDate(d.getDate() + 1);
   return d;
+}
+
+/** Одно слово для узкой клетки: первое слово причины («нет доступа к вене» → «нет»). Полная причина — в окне и в «Заметках» PDF. */
+export function firstWord(reason: string | undefined): string {
+  const w = (reason ?? '').trim().split(/\s+/).filter(Boolean);
+  for (let i = w.length - 1; i >= 0; i--) { const c = w[i].replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ''); if (c) return c; }
+  return '';
 }

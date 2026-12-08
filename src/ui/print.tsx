@@ -24,7 +24,7 @@ function softWrap(s: string): string { return s.replace(/([,;])\s*/g, '$1\u200B'
 
 function cellClass(c: PrintCell): string {
   const long = (c.text?.length ?? 0) > 8 || (c.sub?.length ?? 0) > 8;
-  return [c.night ? 'night' : '', c.third ? 'third' : '', c.oor ? 'oor' : '', long ? 'wrap' : 'nowrap'].filter(Boolean).join(' ');
+  return [c.night ? 'night' : '', c.third ? 'third' : '', c.oor ? 'oor' : '', c.kind === 'ord-done' ? 'ofilled' : '', long ? 'wrap' : 'nowrap'].filter(Boolean).join(' ');
 }
 
 function CellView({ c }: { c: PrintCell }) {
@@ -33,7 +33,8 @@ function CellView({ c }: { c: PrintCell }) {
   if (c.kind === 'skipped') return <>{bang}{bang ? ' ' : ''}<span className="a">{c.text}</span><span className="b">{c.sub || 'проп.'}</span></>;
   if (c.kind === 'overdue') return <span className="bang">!</span>;
   if (c.kind === 'planned') return <span>○</span>;
-  if (c.kind === 'ord-open' || c.kind === 'ord-overdue') return <span className="odash">{c.bang ? <span className="bang">! </span> : null}<span className="a">{c.text}</span>{c.sub && <span className="b">{c.sub}</span>}</span>;
+  if (c.kind === 'ord-open') return <span className="odash"><span className="a">{c.text}</span>{c.sub && <span className="b">{c.sub}</span>}</span>;
+  if (c.kind === 'ord-overdue') return <span className="obold">{c.bang ? <span className="bang">!</span> : null}<span className="a">{c.text}</span>{c.sub && <span className="b">{c.sub}</span>}</span>;
   if (c.kind === 'ord-done') return <><span className="a">{c.text}</span>{c.note && <span className="b it">{c.note}</span>}</>;
   if (c.kind === 'ord-skipped') return <><span className="a"><s>{c.text}</s></span><span className="b">{c.sub}</span></>;
   if (c.kind === 'value') {

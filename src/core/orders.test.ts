@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
 import { cancelOrder, completeOrder, placeOrder, reopenOrder, skipOrder } from '../db/orders';
 import { createPatientDay, db, type MarkEvent, type PatientDay } from '../db/db';
-import { buildOrders, isOffTime, liveOrders, orderCellText, orderState, orderTypeOf, ORDER_LATE_MIN, ORDER_TYPES, overdueOrders, validateOrderOp } from './orders';
+import { buildOrders, firstWord, isOffTime, liveOrders, orderCellText, orderState, orderTypeOf, ORDER_LATE_MIN, ORDER_TYPES, overdueOrders, validateOrderOp } from './orders';
 import { overdueCount, overdueSplit, overdueText } from './compute';
 import { buildBoardPatient, skippedOnDay } from './board';
 import { countDay } from './audit';
@@ -74,13 +74,22 @@ describe('разовые назначения: клетка', () => {
     expect(orderCellText(mk(15), 'done')).toEqual({ main: 'ИП' });
     expect(orderCellText(mk(0), 'done')).toEqual({ main: 'ИП' });
   });
-  it('больше 15 минут: «14:40 · АК» и «назначено 14:00»', () => {
+  it('больше 15 минут: две строки «14:40 АК» и «назн. 14:00»', () => {
     const v = buildOrders([place(), ev('o1', 'done', { time: at(14, 40).toISOString(), authorInitials: 'АК' })])[0];
-    expect(orderCellText(v, 'done')).toEqual({ main: '14:40 · АК', note: 'назначено 14:00' });
+    expect(orderCellText(v, 'done')).toEqual({ main: '14:40 АК', note: 'назн. 14:00' });
   });
   it('раньше назначенного больше чем на 15 минут — тоже показывается', () => {
     const v = buildOrders([place(), ev('o1', 'done', { time: at(13, 40).toISOString(), authorInitials: 'АК' })])[0];
-    expect(orderCellText(v, 'done').note).toBe('назначено 14:00');
+    expect(orderCellText(v, 'done').note).toBe('назн. 14:00');
+  });
+  it('не выполнено: в клетке одно слово причины — последнее', () => {
+    expect(firstWord('нет доступа к вене')).toBe('вене');
+    expect(firstWord('пациент на КТ')).toBe('КТ');
+    const sk = buildOrders([place(), ev('o1', 'notdone', { status: 'skipped', reason: 'нет доступа к вене' })])[0];
+    expect(orderCellText(sk, 'skipped')).toEqual({ main: 'Переоц.', sub: 'вене' });
+    expect(firstWord('нет вены.')).toBe('вены');
+    expect(firstWord('')).toBe('');
+    expect(firstWord(undefined)).toBe('');
   });
   it('назначено/пора/просрочено: короткое слово и инициалы врача; не выполнено: слово и причина', () => {
     const v = buildOrders([place('o1', 'labs')])[0];
@@ -244,13 +253,13 @@ describe('разовые назначения: PDF', () => {
     expect(ok.cells[2]).toMatchObject({ kind: 'ord-done', text: 'ИП' });
     expect(ok.cells[2].note).toBeUndefined();
     const off = row(sheet([place(), ev('o1', 'done', { time: at(14, 40).toISOString(), authorInitials: 'АК' })], at(20)), 'reassess')!;
-    expect(off.cells[2]).toMatchObject({ kind: 'ord-done', text: '14:40 · АК', note: 'назначено 14:00' });
+    expect(off.cells[2]).toMatchObject({ kind: 'ord-done', text: '14:40 АК', note: 'назн. 14:00' });
   });
   it('не выполнено — с причиной; длинная причина целиком уходит в заметки листа', () => {
     const m = sheet([place(), ev('o1', 'notdone', { status: 'skipped', reason: 'пациент на дополнительном обследовании' })], at(20));
     const c = row(m, 'reassess')!.cells[2];
     expect(c.kind).toBe('ord-skipped');
-    expect(c.sub!.length).toBeLessThan(15);
+    expect(c.sub).toBe('обследовании');
     expect(m.notes.some(n => n.text.includes('пациент на дополнительном обследовании'))).toBe(true);
   });
   it('отменённое в печать не попадает', () => {

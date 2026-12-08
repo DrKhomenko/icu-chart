@@ -1,8 +1,8 @@
 *{box-sizing:border-box;margin:0;padding:0}
 :root{--bg:#f5f5f7;--card:#fff;--field:#f2f2f7;--line:#e5e5ea;--line2:#d1d1d6;--mut:#6e6e73;--txt:#1d1d1f;--night:#F1F2F5;--gline:#C9CDD6;--g3:#8E94A3;--sub:#3a3a3c;--nighthd:#D5D9E1;
---oor:#e8730c;--green:#1f9d55;--blue:#0a6cff;--amber:#c98a00;--red:#d92d20;--purple:#6e44c9;--lw:168px;--cw:48px;--rh:54px}
+--oor:#e8730c;--green:#1f9d55;--blue:#0a6cff;--amber:#c98a00;--red:#d92d20;--purple:#6e44c9;--ocfill:#e3e3e8;--lw:168px;--cw:48px;--rh:54px}
 :root.dark{--bg:#000;--card:#111113;--field:#1c1c1e;--line:#26262a;--line2:#3a3a3c;--mut:#8e8e93;--txt:#f2f2f7;--night:#17171b;--gline:#303036;--g3:#62626b;--sub:#d1d1d6;--nighthd:#2c2c33;
---oor:#ff9a3d;--green:#30d158;--blue:#0a84ff;--amber:#ffb340;--red:#ff453a;--purple:#bf8cff}
+--oor:#ff9a3d;--green:#30d158;--blue:#0a84ff;--amber:#ffb340;--red:#ff453a;--purple:#bf8cff;--ocfill:#2c2c2e}
 html,body,#root{min-height:100%;background:var(--bg);color:var(--txt);font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text','Inter','Segoe UI',system-ui,sans-serif;font-feature-settings:'tnum' 1;-webkit-font-smoothing:antialiased;-webkit-tap-highlight-color:transparent}
 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
 input,textarea,select{font:inherit;color:inherit;background:none;border:0;outline:0;width:100%}
@@ -364,10 +364,10 @@ input,textarea,select{font:inherit;color:inherit;background:none;border:0;outlin
 .oc .s{font-size:9.5px;font-weight:600;color:var(--sub);margin-top:2px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .oc.planned{border:2px dashed var(--mut)}
 .oc.due{border:3px solid var(--txt)}
-.oc.overdue{border:3px solid var(--red)}
-.oc .bang{font-size:15px;line-height:1;color:var(--red);font-weight:800}
-.oc.done{font-size:13px;border:0;letter-spacing:0}
-.oc.done.off{font-size:10px;letter-spacing:-.2px}
+.oc.overdue{border:3px solid var(--txt);padding-top:2px}
+.oc .bang{font-size:13px;line-height:1;color:var(--txt);font-weight:800;margin:0 0 1px}
+.oc.done{font-size:13px;border:0;letter-spacing:0;background:var(--ocfill)}
+.oc.done.off{font-size:11px;letter-spacing:-.2px}
 .oc.done.off .w{white-space:normal}
 .oc .n{font-size:9px;font-weight:500;font-style:italic;color:var(--mut);margin-top:2px;line-height:1.05}
 .oc.skipped{border:1.5px solid var(--line2)}
@@ -377,4 +377,6 @@ input,textarea,select{font:inherit;color:inherit;background:none;border:0;outlin
 .ohist div{padding:3px 0}
 .lg-oc{display:inline-block;width:18px;height:12px;border-radius:4px;vertical-align:-1px;margin-right:6px;box-sizing:border-box}
 .lg-oc.planned{border:2px dashed var(--mut)}.lg-oc.due{border:3px solid var(--txt)}
-.lg-bang{color:var(--red);font-weight:800}
+.lg-bang{color:var(--txt);font-weight:800}
+.lg-oc.done{background:var(--ocfill)}
+.legend .lgrow{display:flex;flex-wrap:wrap;gap:14px;align-items:center}

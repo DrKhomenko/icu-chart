@@ -4,13 +4,14 @@ import { hourLabel, slotStart } from '../core/day';
 import type { CellState } from '../core/state';
 import type { MarkEvent, PatientDay } from '../db/db';
 import { cancelOrder, completeOrder, placeOrder, reopenOrder, skipOrder } from '../db/orders';
-import { buildOrders, hm, isOffTime, liveOrders, orderCellText, orderState, orderTypeOf, ORDER_TYPES, type OrderOp, type OrderView } from '../core/orders';
+import { buildOrders, hm, liveOrders, orderCellText, orderState, orderTypeOf, ORDER_TYPES, type OrderOp, type OrderView } from '../core/orders';
 import { Field, Sheet, useInitials } from './common';
 import { MeLine, NeedInitials } from './sheets';
 
 export const ORDER_STATE_LABEL: Record<CellState, string> = {
   none: '', planned: 'назначено', due: 'пора', overdue: 'просрочено', done: 'выполнено', skipped: 'не выполнено',
 };
+const upper = (s: string) => s ? s[0].toUpperCase() + s.slice(1) : s;
 const OP_LABEL: Record<OrderOp, string> = { place: 'назначено', done: 'выполнено', notdone: 'не выполнено', cancel: 'назначение отменено', reopen: 'отметка снята' };
 const URGENCY: Record<CellState, number> = { overdue: 0, due: 1, planned: 2, skipped: 3, done: 4, none: 5 };
 
@@ -119,11 +120,11 @@ export function OrderSheet({ day, orderId, events, now, win, onOpen, onClose }: 
       {siblings.length > 0 && <div className="seg" style={{ marginBottom: 10 }}>
         {[o, ...siblings].map(x => <button key={x.id} className={x.id === o.id ? 'on' : ''} onClick={() => onOpen(x.id)}>{hm(x.plannedAt)}</button>)}
       </div>}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}><OrderCell o={o} st={st} /><b style={{ fontSize: 17 }}>{ORDER_STATE_LABEL[st] || 'отменено'}</b></div>
+      <div style={{ marginBottom: 12 }}><b style={{ fontSize: 20 }}>{ORDER_STATE_LABEL[st] ? upper(ORDER_STATE_LABEL[st]) : 'Отменено'}</b></div>
       <div className="info">
         <div>Назначено на <b>{hm(o.plannedAt)}</b>{o.note ? <> · {o.note}</> : null}</div>
         <div className="muted small">Назначил: <b style={{ color: 'var(--txt)' }}>{o.orderedBy}</b> · {stamp(o.orderedAt, o.plannedAt)}</div>
-        {o.status === 'done' && <div style={{ marginTop: 6 }}>Выполнил: <b>{o.doneBy}</b> в <b>{stamp(o.doneAt!, o.plannedAt)}</b>{isOffTime(o) ? <span className="muted small"> · назначено на {hm(o.plannedAt)}</span> : null}</div>}
+        {o.status === 'done' && <div style={{ marginTop: 6 }}>Выполнил: <b>{o.doneBy}</b> в <b>{stamp(o.doneAt!, o.plannedAt)}</b></div>}
         {o.status === 'skipped' && <div style={{ marginTop: 6 }}>Не выполнено · <b>{o.closedBy}</b> · причина: <b>{o.reason}</b></div>}
         {o.status === 'cancelled' && <div style={{ marginTop: 6 }}>Назначение отменено · <b>{o.closedBy}</b>{o.reason ? <> · {o.reason}</> : null}</div>}
       </div>
