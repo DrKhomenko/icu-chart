@@ -22,10 +22,13 @@ import { buildPages, DayPrintView } from './print';
 import { useNow, useRefList } from './common';
 import { isOffFormularyName, OFF_FORMULARY_LABEL } from '../core/formulary';
 import { PhotoSheet } from './PhotoSheet';
+import { HourMenu, OrderCell, OrderPlaceSheet, OrderSheet, pickForCell } from './OrderSheets';
+import { liveOrders, orderTypeOf, ORDER_TYPES } from '../core/orders';
 import { FreqSheet, HeaderSheet, LabSheet, MarkSheet, QuickEntry, RxSheet, BlockSheet, WeightSheet } from './sheets';
 
 export type Open =
   | { t: 'header' } | { t: 'weight' } | { t: 'freq'; rowId: string } | { t: 'rx'; rx?: Prescription }
+  | { t: 'hour'; slot: number } | { t: 'orderNew'; slot: number; type?: string } | { t: 'order'; id: string }
   | { t: 'quick'; slot: number } | { t: 'mark'; task: Task } | { t: 'lab'; slot: number } | { t: 'inf'; infusionId: string | null } | { t: 'outcome' } | { t: 'diet' } | { t: 'days' }
   | { t: 'photo'; scope: 'patient' | 'row'; slot?: number; caption?: string }
   | { t: 'scalepick' } | { t: 'scale'; scaleId?: string; event?: MarkEvent }
@@ -144,6 +147,7 @@ export function DayScreen({ dayId, onBack, onOpen, topRight }: { dayId: string; 
         <div className="legend">
           <span><Dot st="planned" small />запланировано</span><span><Dot st="due" small />пора</span><span><Dot st="overdue" />назначение просрочено</span><span><Dot st="overdue" mon />замер просрочен</span>
           <span><Dot st="done" small />сделано</span><span><Dot st="skipped" small />пропущено с причиной</span>
+          <span><span className="lg-oc planned" />разовое: пунктир — назначено</span><span><span className="lg-oc due" />жирная рамка — пора</span><span><b className="lg-bang">!</b> просрочено</span><span><s>зачёркнуто</s> — не выполнено</span>
           <span>серым — перенесено с прошлого часа · * — МАД вручную · касание часа — ввод</span>
         </div>
 
@@ -183,6 +187,12 @@ function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen, infViews, 
     }
     return m;
   }, [events]);
+  const orders = useMemo(() => liveOrders(events), [events]);
+  const orderTypes = useMemo(() => {
+    const known = ORDER_TYPES.filter(t => orders.some(o => o.type === t.id));
+    const extra = [...new Set(orders.map(o => o.type))].filter(id => !ORDER_TYPES.some(t => t.id === id)).map(id => orderTypeOf(id));
+    return [...known, ...extra];
+  }, [orders]);
   const wrap = useRef<HTMLDivElement>(null);
   const scrolled = useRef(false);
   useEffect(() => {
@@ -202,7 +212,7 @@ function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen, infViews, 
       <div className="grid">
         {mins != null && <div className="now" style={{ left: `calc(var(--lw) + var(--cw) * ${mins / 60})` }} />}
         <div className="gr hr"><div className="gl" />
-          {slots.map(i => <button key={i} className={nc(i, nowSlot === i ? 'cur' : '')} onClick={() => setOpen({ t: 'quick', slot: i })}>{hourLabel(i)}</button>)}</div>
+          {slots.map(i => <button key={i} className={nc(i, nowSlot === i ? 'cur' : '')} onClick={() => setOpen({ t: 'hour', slot: i })} aria-label={`Час ${hourLabel(i)}`}>{hourLabel(i)}</button>)}</div>
         <div className="gr sec"><div className="gl">Мониторинг</div>{slots.map(i => <div key={i} className={nc(i)} style={{ minHeight: 34 }} />)}</div>
         {MON_ROWS.map(r => (
           <div className="gr" key={r.id}>
@@ -257,6 +267,18 @@ function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen, infViews, 
         {infViews.map(v => <InfLane key={v.infusionId} v={v} day={day} now={now} weightKg={weightKg} nc={nc} slots={slots} setOpen={setOpen} />)}
         <div className="gr"><div className="gl"><span className="n">Анализы</span><span className="s">касание часа — запись</span></div>
           {slots.map(i => { const e = monLatest.get(`lab|labs|${i}`); return <button key={i} className={nc(i, 'txt')} onClick={() => setOpen({ t: 'lab', slot: i })} title={e && e.status !== 'void' ? String(e.value ?? '') : undefined}>{e && e.status !== 'void' ? (e.labs?.length ? `${e.labs.reduce((n, x) => n + x.items.length, 0)} пок.` : String(e.value ?? '')) : ''}</button>; })}</div>
+        {orderTypes.length > 0 && <div className="gr sec"><div className="gl">Разовые назначения</div>{slots.map(i => <div key={i} className={nc(i)} style={{ minHeight: 34 }} />)}</div>}
+        {orderTypes.map(t => (
+          <div className="gr" key={t.id}>
+            <div className="gl"><span className="n">{t.rowLabel}</span><span className="s">касание — отметить</span></div>
+            {slots.map(i => {
+              const pk = pickForCell(orders.filter(o => o.type === t.id && o.slot === i), now, win);
+              return <button key={i} className={nc(i, 'ordc')} onClick={() => setOpen(pk ? { t: 'order', id: pk.o.id } : { t: 'orderNew', slot: i, type: t.id })} aria-label={`${t.label} ${hourLabel(i)}`}>
+                {pk && <OrderCell o={pk.o} st={pk.st} more={pk.more} />}
+              </button>;
+            })}
+          </div>
+        ))}
         <div className="gr sec"><div className="gl" style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>Фото<button className="add" style={{ fontSize: 22, lineHeight: 1, padding: '0 6px' }} aria-label="Добавить фото" onClick={() => setOpen({ t: 'photo', scope: 'row' })}>+</button></div>{slots.map(i => <div key={i} className={nc(i)} style={{ minHeight: 34 }} />)}</div>
         {captions.map(c => (
           <div className="gr" key={c}>
@@ -282,6 +304,9 @@ function Sheets(p: { outcome: Outcome | null; locked: boolean; onOpen: (id: stri
     case 'weight': return <WeightSheet day={p.day} onClose={close} />;
     case 'freq': return <FreqSheet day={p.day} rowId={open.rowId} onClose={close} />;
     case 'rx': return <RxSheet day={p.day} rx={open.rx} species={p.patient?.species} weightKg={p.weightKg} onClose={close} />;
+    case 'hour': return <HourMenu key={open.slot} slot={open.slot} events={p.events} now={p.now} win={p.win} onClose={close} onQuick={() => setOpen({ t: 'quick', slot: open.slot })} onOrder={() => setOpen({ t: 'orderNew', slot: open.slot })} onOpenOrder={id => setOpen({ t: 'order', id })} />;
+    case 'orderNew': return <OrderPlaceSheet key={`${open.slot}${open.type ?? ''}`} day={p.day} slot={open.slot} type={open.type} onClose={close} />;
+    case 'order': return <OrderSheet key={open.id} day={p.day} orderId={open.id} events={p.events} now={p.now} win={p.win} onOpen={id => setOpen({ t: 'order', id })} onClose={close} />;
     case 'quick': return <QuickEntry key={open.slot} species={p.patient?.species} day={p.day} slot={open.slot} events={p.events} onClose={close} onSlot={s => setOpen({ t: 'quick', slot: s })} />;
     case 'mark': return <MarkSheet day={p.day} task={open.task} rxs={p.rxs} events={p.events} weightKg={p.weightKg} now={p.now} win={p.win} onClose={close} onNext={t => setOpen({ t: 'mark', task: t })} />;
     case 'lab': return <LabSheet day={p.day} slot={open.slot} events={p.events} onClose={close} />;
