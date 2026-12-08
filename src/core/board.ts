@@ -2,6 +2,7 @@
 // окно «скоро» — 2 часа; просрочки и пропуски — по текущему листу суток (12:00–11:00).
 import type { MarkEvent, Patient, PatientDay, Prescription } from '../db/db';
 import { monSlots, overdueSplit, rxSlots, stateOf } from './compute';
+import { hm, liveOrders, orderTypeOf, overdueOrders } from './orders';
 import { courseCounterText, startDateOf } from './course';
 import { hhmm, slotStart } from './day';
 import { rxParts } from './lists';
@@ -81,7 +82,7 @@ export function lastPain(events: readonly MarkEvent[]): PainMark | null {
 export function skippedOnDay(rxs: readonly Prescription[], events: readonly MarkEvent[]): ShiftItem[] {
   const byId = new Map(rxs.map(r => [r.id, r]));
   const mon = Object.fromEntries(MON_ROWS.map(r => [r.id, r.label]));
-  return events
+  const base = events
     .filter(e => e.status === 'skipped' && (e.kind === 'rx' || e.kind === 'mon'))
     .slice()
     .sort((a, b) => a.time.localeCompare(b.time) || a.createdAt.localeCompare(b.createdAt))
@@ -90,6 +91,9 @@ export function skippedOnDay(rxs: readonly Prescription[], events: readonly Mark
       time: hhmm(e.time),
       author: e.authorInitials,
     }));
+  // Разовые назначения, отмеченные «не выполнено» (причина — в окне назначения).
+  const ord = liveOrders(events).filter(o => o.status === 'skipped').map(o => ({ label: orderTypeOf(o.type).label, time: hm(o.plannedAt), author: o.closedBy ?? '' }));
+  return [...base, ...ord];
 }
 
 export function overdueListOf(
@@ -113,6 +117,7 @@ export function overdueListOf(
       if (st === 'overdue') out.push({ label: row.label, time: hhmm(slotStart(day.date, slot)) });
     }
   }
+  for (const o of overdueOrders(events, now, defaultWindow)) out.push({ label: orderTypeOf(o.type).label, time: hm(o.plannedAt) });
   return out;
 }
 
@@ -138,7 +143,7 @@ export function buildBoardPatient(input: {
     problems: day.problems || '',
     dayDate: day.date,
     isToday: day.date === today,
-    overdue: od.rx + od.mon,
+    overdue: od.rx + od.mon + (od.ord ?? 0),
     overdueRx: od.rx,
     overdueMon: od.mon,
     soon: soonRx(day, rxs, events, now, defaultWindow),

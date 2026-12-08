@@ -38,8 +38,8 @@ export function PatientList({ onOpen, onBoard, topRight }: { onOpen: (id: string
   // Закрытые исходом уходят из активного списка, но остаются доступными для просмотра.
   const closed = rows.filter(r => r.outcome).sort((a, b) => b.outcome!.time.localeCompare(a.outcome!.time));
   const active = rows.filter(r => !r.outcome).sort((a, b) => comparePatients(
-      { severity: severityOf(a.last), overdue: a.od.rx + a.od.mon, name: a.p.name },
-      { severity: severityOf(b.last), overdue: b.od.rx + b.od.mon, name: b.p.name }));
+      { severity: severityOf(a.last), overdue: a.od.rx + a.od.mon + (a.od.ord ?? 0), name: a.p.name },
+      { severity: severityOf(b.last), overdue: b.od.rx + b.od.mon + (b.od.ord ?? 0), name: b.p.name }));
 
   return (
     <>
@@ -57,7 +57,7 @@ export function PatientList({ onOpen, onBoard, topRight }: { onOpen: (id: string
           {active.map(({ p, days, last, od, hasW }) => (
             <div key={p.id} className={`card pcard sev-${severityOf(last) || 'none'}`}>
               <button style={{ textAlign: 'left' }} onClick={() => onOpen(last!.id)}>
-                <div className="row1"><b>{p.name || 'Без клички'}</b><span className="muted">{p.species}</span>{od.rx + od.mon > 0 && <span className="ovd" style={{ marginLeft: 'auto' }}><b>⏱ {od.rx + od.mon} просрочено</b><small>{overdueText(od)}</small></span>}</div>
+                <div className="row1"><b>{p.name || 'Без клички'}</b><span className="muted">{p.species}</span>{od.rx + od.mon + (od.ord ?? 0) > 0 && <span className="ovd" style={{ marginLeft: 'auto' }}><b>⏱ {od.rx + od.mon + (od.ord ?? 0)} просрочено</b><small>{overdueText(od)}</small></span>}</div>
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 6 }}>
                   {last!.status && <span className="tag st">{last!.status}</span>}
                   {p.code && <span className="tag">{p.code}</span>}

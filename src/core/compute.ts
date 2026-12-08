@@ -3,6 +3,7 @@ import type { MarkEvent, PatientDay, Prescription } from '../db/db';
 import { slotStart, slotsEvery, SLOTS } from './day';
 import { cellState, type CellState } from './state';
 import { MON_ROWS } from './rows';
+import { overdueOrders } from './orders';
 
 export function rxSlots(rx: Prescription, dayKey: string): number[] {
   if (!rx.cancelledAt) return rx.slots;
@@ -38,12 +39,15 @@ export function allTasks(day: PatientDay, rxs: Prescription[]): Task[] {
   return out;
 }
 export function overdueCount(day: PatientDay, rxs: Prescription[], events: MarkEvent[], now: Date, defaultWindow: number | null): number {
-  return allTasks(day, rxs).filter(t => stateOf(t, day, rxs, events, now, defaultWindow) === 'overdue').length;
+  return allTasks(day, rxs).filter(t => stateOf(t, day, rxs, events, now, defaultWindow) === 'overdue').length + overdueOrders(events, now, defaultWindow).length;
 }
 /** Просрочки по видам: назначения и замеры. */
-export function overdueSplit(day: PatientDay, rxs: Prescription[], events: MarkEvent[], now: Date, defaultWindow: number | null): { rx: number; mon: number } {
-  const out = { rx: 0, mon: 0 };
+export function overdueSplit(day: PatientDay, rxs: Prescription[], events: MarkEvent[], now: Date, defaultWindow: number | null): { rx: number; mon: number; ord?: number } {
+  const out: { rx: number; mon: number; ord?: number } = { rx: 0, mon: 0 };
   for (const t of allTasks(day, rxs)) if (stateOf(t, day, rxs, events, now, defaultWindow) === 'overdue') out[t.kind]++;
+  // Разовые назначения (переоценка, анализы): ключ появляется только если они есть и просрочены.
+  const ord = overdueOrders(events, now, defaultWindow).length;
+  if (ord) out.ord = ord;
   return out;
 }
 /** Следующее незакрытое назначение этого пациента в том же часе (проход по часу). */
@@ -63,6 +67,7 @@ export function plural(n: number, one: string, few: string, many: string): strin
   return m10 === 1 && m100 !== 11 ? one : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? few : many;
 }
 /** «2 назначения · 5 замеров» (нулевые части не показываются). */
-export function overdueText(s: { rx: number; mon: number }): string {
-  return [s.rx && `${s.rx} ${plural(s.rx, 'назначение', 'назначения', 'назначений')}`, s.mon && `${s.mon} ${plural(s.mon, 'замер', 'замера', 'замеров')}`].filter(Boolean).join(' · ');
+export function overdueText(s: { rx: number; mon: number; ord?: number }): string {
+  const o = s.ord ?? 0;
+  return [s.rx && `${s.rx} ${plural(s.rx, 'назначение', 'назначения', 'назначений')}`, s.mon && `${s.mon} ${plural(s.mon, 'замер', 'замера', 'замеров')}`, o && `${o} ${plural(o, 'разовое', 'разовых', 'разовых')}`].filter(Boolean).join(' · ');
 }

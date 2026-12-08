@@ -3,13 +3,16 @@ import type { InfEvent, MarkEvent, Patient, PatientDay, Photo, Prescription } fr
 import { buildInfusions, overlapsDay } from './infusion';
 import { dayStart, SLOTS } from './day';
 import { plural } from './compute';
+import { liveOrders } from './orders';
 
 export interface DayCounts { events: number; rxs: number; infusions: number; total: number }
 export function emptyCounts(): DayCounts { return { events: 0, rxs: 0, infusions: 0, total: 0 }; }
 
 /** Отметки этого листа: не отменённые. Инфузии — те, что пересекают эти сутки (у инфузии свой отсчёт по времени). */
 export function countDay(day: PatientDay, events: readonly MarkEvent[], rxs: readonly Prescription[], infs: readonly InfEvent[]): DayCounts {
-  const ev = events.filter(e => e.patientDayId === day.id && e.status !== 'void').length;
+  const dayEv = events.filter(e => e.patientDayId === day.id);
+  // Разовые назначения считаем по одному (не по числу шагов цепочки); отменённые не считаются.
+  const ev = dayEv.filter(e => e.kind !== 'order' && e.status !== 'void').length + liveOrders(dayEv).length;
   const rx = rxs.filter(r => r.patientDayId === day.id).length;
   const from = dayStart(day.date).getTime(), to = from + 24 * 3600000;
   const infusions = buildInfusions(infs.filter(e => e.patientId === day.patientId)).filter(v => overlapsDay(v, from, to)).length;
