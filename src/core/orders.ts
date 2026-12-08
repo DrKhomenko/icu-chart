@@ -130,7 +130,7 @@ export function orderCellText(o: OrderView, st: CellState): OrderCellText {
 export function validateOrderOp(a: { op: OrderOp; authorInitials: string; reason?: string; type?: string; time?: string }): string {
   if (!a.authorInitials.trim()) return 'Выберите инициалы';
   if (a.op === 'place' && !a.type) return 'Выберите, что назначить';
-  if (a.op === 'notdone' && !(a.reason ?? '').trim()) return 'Укажите причину';
+  if (a.op === 'notdone' && !(a.reason ?? '').trim()) return 'Напишите заметку — почему не выполнено';
   if ((a.op === 'done' || a.op === 'place') && a.time != null && !/^([01]?\d|2[0-3]):[0-5]\d$/.test(a.time)) return 'Время в формате ЧЧ:ММ';
   return '';
 }

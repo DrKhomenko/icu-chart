@@ -142,6 +142,7 @@
 }
 .print-foot .sign { white-space: nowrap; font-weight: 500; }
 .print-grid td .b.pen { font-size: 8pt; line-height: 1; }
-.print-legend .lgfill { display: inline-block; width: 14px; height: 8px; background: #e4e4e4; border: 0.5pt solid #000; vertical-align: -1px; }
+.print-legend .lgfill { display: inline-block; width: 14px; height: 8px; background: #e4e4e4; border: 0.5pt solid #000; vertical-align: -1px; margin-right: 1.6mm; }
+.print-legend .pensvg { margin-right: 1mm; }
 .pensvg { width: 9px; height: 9px; vertical-align: -1px; }
 .print-grid td .b.pen .pensvg { width: 10px; height: 10px; }

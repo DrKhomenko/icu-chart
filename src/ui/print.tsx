@@ -125,7 +125,7 @@ function PageView({ page }: { page: PrintPage }) {
       {page.showPassport && (
         <>
           {passportLine(m) ? <div className="print-pass">{passportLine(m)}</div> : null}
-          <div className="print-legend">! просрочено или пропущено · ○ запланировано · пунктир — разовое назначение ещё не выполнено (с «!» — просрочено) · <span className="lgfill">заливка</span> — выполнено · <svg className="pensvg" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-4L16 5l3 3L8 19z" fill="none" stroke="#000" strokeWidth="2" strokeLinejoin="round"/><path d="M14 7l3 3" stroke="#000" strokeWidth="2"/></svg> — не выполнено, есть заметка · ← перенесено с прошлого часа · жирный и ↑↓ — вне нормы (только если нормы уже записаны при вводе) · * МАД вручную</div>
+          <div className="print-legend">! просрочено или пропущено · ○ запланировано · пунктир — разовое назначение ещё не выполнено (с «!» — просрочено) · <span className="lgfill" aria-hidden="true"></span>заливка — выполнено · <svg className="pensvg" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-4L16 5l3 3L8 19z" fill="none" stroke="#000" strokeWidth="2" strokeLinejoin="round"/><path d="M14 7l3 3" stroke="#000" strokeWidth="2"/></svg> — не выполнено, есть заметка · ← перенесено с прошлого часа · жирный и ↑↓ — вне нормы (только если нормы уже записаны при вводе) · * МАД вручную</div>
         </>
       )}
       {page.rows.length > 0 && (

@@ -54,7 +54,7 @@ export async function reopenOrder(day: PatientDay, o: OrderView, i: { by: string
   if (o.status !== 'done' && o.status !== 'skipped') throw new Error('Отметки нет');
   const err = validateOrderOp({ op: 'reopen', authorInitials: i.by });
   if (err) throw new Error(err);
-  const was = o.status === 'done' ? `выполнено ${hhmmOf(o.doneAt!)} · ${o.doneBy}` : `не выполнено: ${o.reason ?? ''}`;
+  const was = o.status === 'done' ? `выполнено ${hhmmOf(o.doneAt!)} · ${o.doneBy}` : `не выполнено, заметка: ${o.reason ?? ''}`;
   const ev = await push(day, o.id, o.slot, 'reopen', { by: i.by, time: new Date(), status: 'done' });
   await db.edits.add(log(day, o.id, 'отметка', was, 'снята', i.by));
   return ev;

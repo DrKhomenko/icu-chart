@@ -101,8 +101,8 @@ describe('разовые назначения: клетка', () => {
 
 describe('разовые назначения: проверка ввода', () => {
   it('«не выполнено» только с причиной', () => {
-    expect(validateOrderOp({ op: 'notdone', authorInitials: 'АК', reason: '' })).toBe('Укажите причину');
-    expect(validateOrderOp({ op: 'notdone', authorInitials: 'АК', reason: '   ' })).toBe('Укажите причину');
+    expect(validateOrderOp({ op: 'notdone', authorInitials: 'АК', reason: '' })).toBe('Напишите заметку — почему не выполнено');
+    expect(validateOrderOp({ op: 'notdone', authorInitials: 'АК', reason: '   ' })).toBe('Напишите заметку — почему не выполнено');
     expect(validateOrderOp({ op: 'notdone', authorInitials: 'АК', reason: 'спит' })).toBe('');
   });
   it('нужны инициалы, тип и время ЧЧ:ММ', () => {
@@ -141,7 +141,7 @@ describe('разовые назначения: запись в базу', () => 
     const d = await fresh();
     await placeOrder(d, { slot: 3, type: 'reassess', by: 'АК' });
     const o = await view(d);
-    await expect(skipOrder(d, o, { reason: ' ', by: 'ИП' })).rejects.toThrow('причину');
+    await expect(skipOrder(d, o, { reason: ' ', by: 'ИП' })).rejects.toThrow('заметку');
     expect(await list(d)).toHaveLength(1);
     await skipOrder(d, o, { reason: 'пациент на КТ', by: 'ИП' });
     expect(await view(d)).toMatchObject({ status: 'skipped', reason: 'пациент на КТ', closedBy: 'ИП' });

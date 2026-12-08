@@ -93,7 +93,7 @@ export function OrderPlaceSheet({ day, slot, type, onClose }: { day: PatientDay;
   );
 }
 
-/** Окно назначения: статус, аудит (кто и когда), отметка выполнения, «не выполнено» с причиной, отмена. */
+/** Окно назначения: статус, аудит (кто и когда), отметка выполнения, «не выполнено» с заметкой, отмена. */
 export function OrderSheet({ day, orderId, events, now, win, onOpen, onClose }: {
   day: PatientDay; orderId: string; events: MarkEvent[]; now: Date; win: number | null; onOpen: (id: string) => void; onClose: () => void;
 }) {
@@ -161,7 +161,7 @@ export function OrderSheet({ day, orderId, events, now, win, onOpen, onClose }: 
       </>}
 
       <div className="ohist"><div className="muted small" style={{ margin: '14px 0 4px' }}>История</div>
-        {o.steps.map((s, i) => <div key={i} className="small"><b>{stamp(s.at, o.plannedAt)} {s.by}</b> · {OP_LABEL[s.op]}{s.op === 'done' ? ` в ${hm(s.time)}` : ''}{s.reason ? ` · ${s.reason}` : ''}</div>)}
+        {o.steps.map((s, i) => <div key={i} className="small"><b>{stamp(s.at, o.plannedAt)} {s.by}</b> · {OP_LABEL[s.op]}{s.op === 'done' ? ` в ${hm(s.time)}` : ''}{s.reason ? (s.op === 'notdone' ? ` · заметка: ${s.reason}` : ` · ${s.reason}`) : ''}</div>)}
       </div>
     </Sheet>
   );
