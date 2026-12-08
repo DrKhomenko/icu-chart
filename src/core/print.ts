@@ -50,7 +50,7 @@ export function footerLine(generatedAt: string, version: string, page: number, t
 }
 
 /** ord-*: разовые назначения. ord-open и ord-overdue (ещё не выполнено) печатаются пунктиром. */
-export type PrintCellKind = 'empty' | 'value' | 'done' | 'skipped' | 'planned' | 'overdue' | 'ord-open' | 'ord-overdue' | 'ord-done' | 'ord-skipped';
+export type PrintCellKind = 'empty' | 'value' | 'done' | 'skipped' | 'planned' | 'overdue' | 'ord-open' | 'ord-due' | 'ord-overdue' | 'ord-done' | 'ord-skipped';
 
 export interface PrintCell {
   text: string;
@@ -279,6 +279,7 @@ export function orderPrintCell(os: OrderView[], slot: number, now: Date, win: nu
   if (st === 'done') return { ...base, text: t.main + more, note: t.note, kind: 'ord-done' };
   if (st === 'skipped') return { ...base, text: t.main, sub: (t.sub ?? '') + more, kind: 'ord-skipped' };
   if (st === 'overdue') return { ...base, bang: true, text: t.main, sub: (t.sub ?? '') + more, kind: 'ord-overdue' };
+  if (st === 'due') return { ...base, text: t.main, sub: (t.sub ?? '') + more, kind: 'ord-due' };
   return { ...base, text: t.main, sub: (t.sub ?? '') + more, kind: 'ord-open' };
 }
 
@@ -505,7 +506,7 @@ function rowHeight(row: PrintGridRow): number {
   if (row.kind === 'section') return SECTION_H;
   const long = row.cells.some(cellLong) || (row.sub?.length ?? 0) > 40;
   if (row.kind === 'rx') return long ? 10 : RX_ROW_H;
-  if (row.kind === 'order') return row.cells.some(c => c.note) ? 13.5 : RX_ROW_H;
+  if (row.kind === 'order') return row.cells.some(c => c.note) ? 15 : RX_ROW_H;
   return long ? 10.5 : MON_ROW_H;
 }
 

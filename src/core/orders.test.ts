@@ -240,11 +240,11 @@ describe('разовые назначения: PDF', () => {
     const m = sheet([], at(20));
     expect(m.gridRows.some(r => r.kind === 'order' || r.id === 'sec-ord')).toBe(false);
   });
-  it('ещё не выполненное печатается пунктиром (ord-open), просроченное — пунктиром с «!»', () => {
+  it('назначено печатается пунктиром (ord-open), «пора» — жирной рамкой, просроченное — жирной рамкой с «!»', () => {
     const open = row(sheet([place()], at(13)), 'reassess')!;
     expect(open.cells[2]).toMatchObject({ kind: 'ord-open', text: 'Переоц.', sub: 'АК', bang: false });
     const due = row(sheet([place()], at(14, 30)), 'reassess')!;
-    expect(due.cells[2].kind).toBe('ord-open');
+    expect(due.cells[2].kind).toBe('ord-due');
     const late = row(sheet([place()], at(16)), 'reassess')!;
     expect(late.cells[2]).toMatchObject({ kind: 'ord-overdue', bang: true });
   });

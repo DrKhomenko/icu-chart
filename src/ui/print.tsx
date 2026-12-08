@@ -34,8 +34,11 @@ function CellView({ c }: { c: PrintCell }) {
   if (c.kind === 'overdue') return <span className="bang">!</span>;
   if (c.kind === 'planned') return <span>○</span>;
   if (c.kind === 'ord-open') return <span className="odash"><span className="a">{c.text}</span>{c.sub && <span className="b">{c.sub}</span>}</span>;
-  if (c.kind === 'ord-overdue') return <span className="obold">{c.bang ? <span className="bang">!</span> : null}<span className="a">{c.text}</span>{c.sub && <span className="b">{c.sub}</span>}</span>;
-  if (c.kind === 'ord-done') return <><span className="a">{c.text}</span>{c.note && <span className="b it">{c.note}</span>}</>;
+  if (c.kind === 'ord-due' || c.kind === 'ord-overdue') return <span className="obold">{c.bang ? <span className="bang">!</span> : null}<span className="a">{c.text}</span>{c.sub && <span className="b">{c.sub}</span>}</span>;
+  if (c.kind === 'ord-done') {
+    const m = c.note ? /^(.*?)\s*(\d{1,2}:\d{2})$/.exec(c.note) : null;
+    return <><span className="a">{c.text}</span>{c.note && (m ? <span className="b it">{m[1]}<br />{m[2]}</span> : <span className="b it">{c.note}</span>)}</>;
+  }
   if (c.kind === 'ord-skipped') return <><span className="a"><s>{c.text}</s></span><span className="b">{c.sub}</span></>;
   if (c.kind === 'value') {
     return <>{c.carried ? '← ' : ''}{bang}{bang ? ' ' : ''}{softWrap(c.text)}{c.sub ? <span className="b">{softWrap(c.sub)}</span> : null}</>;
