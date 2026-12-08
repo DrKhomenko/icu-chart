@@ -356,22 +356,23 @@ input,textarea,select{font:inherit;color:inherit;background:none;border:0;outlin
 /* Разовые назначения. Состояния различимы без цвета: пунктир → жирная рамка → «!» → обычная с инициалами → зачёркнуто. */
 .hourmenu{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .hourmenu .btn{min-height:64px;font-size:19px}
+.hourmenu .btn.sec{border:1.5px solid var(--line2)}
 .hmlist{margin-top:16px}
 .orow{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;min-height:48px;padding:8px 12px;margin-bottom:6px;border-radius:12px;background:var(--field);font-size:16px;text-align:left}
 .gc.ordc{padding:0}
-.oc{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;box-sizing:border-box;width:calc(var(--cw) - 6px);min-height:calc(var(--rh) - 10px);padding:2px 1px;border-radius:8px;font-size:10px;font-weight:700;line-height:1.1;text-align:center;overflow:hidden;color:var(--txt)}
-.oc .s{font-size:10px;font-weight:600;color:var(--sub);margin-top:2px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.oc{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;box-sizing:border-box;width:calc(var(--cw) - 4px);min-height:calc(var(--rh) - 8px);padding:2px 0;border-radius:8px;font-size:9px;letter-spacing:-.2px;font-weight:700;line-height:1.1;text-align:center;overflow:hidden;color:var(--txt)}
+.oc .s{font-size:9.5px;font-weight:600;color:var(--sub);margin-top:2px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .oc.planned{border:2px dashed var(--mut)}
-.oc.due{border:3.5px solid var(--txt)}
-.oc.overdue{border:3.5px solid var(--red)}
+.oc.due{border:3px solid var(--txt)}
+.oc.overdue{border:3px solid var(--red)}
 .oc .bang{font-size:15px;line-height:1;color:var(--red);font-weight:800}
-.oc.done{font-size:13px;border:0}
-.oc.done.off{font-size:10px}
+.oc.done{font-size:13px;border:0;letter-spacing:0}
+.oc.done.off{font-size:10px;letter-spacing:-.2px}
 .oc.done.off .w{white-space:normal}
-.oc .n{font-size:8.5px;font-weight:500;font-style:italic;color:var(--mut);margin-top:2px;line-height:1.05}
+.oc .n{font-size:9px;font-weight:500;font-style:italic;color:var(--mut);margin-top:2px;line-height:1.05}
 .oc.skipped{border:1.5px solid var(--line2)}
-.oc.skipped .w{text-decoration:line-through;color:var(--mut)}
-.oc.skipped .s{font-weight:500;font-size:9px;white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.oc.skipped .w{text-decoration:line-through;text-decoration-thickness:1.5px}
+.oc.skipped .s{font-weight:500;font-size:9px;color:var(--txt);white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 .oc .more{position:absolute;top:0;right:1px;font-size:9px;color:var(--mut)}
 .ohist div{padding:3px 0}
 .lg-oc{display:inline-block;width:18px;height:12px;border-radius:4px;vertical-align:-1px;margin-right:6px;box-sizing:border-box}

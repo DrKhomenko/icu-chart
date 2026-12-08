@@ -18,7 +18,7 @@ export interface OrderType {
 /** Список типов: чтобы добавить новый тип — добавьте строку сюда (больше нигде править не нужно). */
 export const ORDER_TYPES: readonly OrderType[] = [
   { id: 'reassess', label: 'Переоценка', short: 'Переоц.', rowLabel: 'Переоценка' },
-  { id: 'labs', label: 'Анализы', short: 'Анализ', rowLabel: 'Анализы · назначено' },
+  { id: 'labs', label: 'Анализы', short: 'Анализ', rowLabel: 'Взять анализы' },
 ];
 export function orderTypeOf(id: string): OrderType {
   return ORDER_TYPES.find(t => t.id === id) ?? { id, label: id, short: id.slice(0, 7), rowLabel: id };
