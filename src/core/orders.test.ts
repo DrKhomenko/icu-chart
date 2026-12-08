@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
 import { cancelOrder, completeOrder, placeOrder, reopenOrder, skipOrder } from '../db/orders';
 import { createPatientDay, db, type MarkEvent, type PatientDay } from '../db/db';
-import { buildOrders, firstWord, isOffTime, liveOrders, orderCellText, orderState, orderTypeOf, ORDER_LATE_MIN, ORDER_TYPES, overdueOrders, validateOrderOp } from './orders';
+import { buildOrders, isOffTime, liveOrders, orderCellText, orderState, orderTypeOf, ORDER_LATE_MIN, ORDER_TYPES, overdueOrders, validateOrderOp } from './orders';
 import { overdueCount, overdueSplit, overdueText } from './compute';
 import { buildBoardPatient, skippedOnDay } from './board';
 import { countDay } from './audit';
@@ -82,21 +82,16 @@ describe('разовые назначения: клетка', () => {
     const v = buildOrders([place(), ev('o1', 'done', { time: at(13, 40).toISOString(), authorInitials: 'АК' })])[0];
     expect(orderCellText(v, 'done').note).toBe('назн. 14:00');
   });
-  it('не выполнено: в клетке одно слово причины — последнее', () => {
-    expect(firstWord('нет доступа к вене')).toBe('вене');
-    expect(firstWord('пациент на КТ')).toBe('КТ');
+  it('не выполнено: в клетке зачёркнутый тип и значок заметки ✎, без слова причины', () => {
     const sk = buildOrders([place(), ev('o1', 'notdone', { status: 'skipped', reason: 'нет доступа к вене' })])[0];
-    expect(orderCellText(sk, 'skipped')).toEqual({ main: 'Переоц.', sub: 'вене' });
-    expect(firstWord('нет вены.')).toBe('вены');
-    expect(firstWord('')).toBe('');
-    expect(firstWord(undefined)).toBe('');
+    expect(orderCellText(sk, 'skipped')).toEqual({ main: 'Переоц.', pencil: true });
   });
   it('назначено/пора/просрочено: короткое слово и инициалы врача; не выполнено: слово и причина', () => {
     const v = buildOrders([place('o1', 'labs')])[0];
     expect(orderCellText(v, 'planned')).toEqual({ main: 'Анализ', sub: 'АК' });
     expect(orderCellText(v, 'overdue')).toEqual({ main: 'Анализ', sub: 'АК' });
     const s = buildOrders([place(), ev('o1', 'notdone', { status: 'skipped', reason: 'спит' })])[0];
-    expect(orderCellText(s, 'skipped')).toEqual({ main: 'Переоц.', sub: 'спит' });
+    expect(orderCellText(s, 'skipped')).toEqual({ main: 'Переоц.', pencil: true });
   });
   it('список типов: переоценка и анализы; неизвестный тип не ломает вывод', () => {
     expect(ORDER_TYPES.map(t => t.id)).toEqual(['reassess', 'labs']);
@@ -244,7 +239,7 @@ describe('разовые назначения: PDF', () => {
     const open = row(sheet([place()], at(13)), 'reassess')!;
     expect(open.cells[2]).toMatchObject({ kind: 'ord-open', text: 'Переоц.', sub: 'АК', bang: false });
     const due = row(sheet([place()], at(14, 30)), 'reassess')!;
-    expect(due.cells[2].kind).toBe('ord-due');
+    expect(due.cells[2].kind).toBe('ord-open');
     const late = row(sheet([place()], at(16)), 'reassess')!;
     expect(late.cells[2]).toMatchObject({ kind: 'ord-overdue', bang: true });
   });
@@ -259,7 +254,8 @@ describe('разовые назначения: PDF', () => {
     const m = sheet([place(), ev('o1', 'notdone', { status: 'skipped', reason: 'пациент на дополнительном обследовании' })], at(20));
     const c = row(m, 'reassess')!.cells[2];
     expect(c.kind).toBe('ord-skipped');
-    expect(c.sub).toBe('обследовании');
+    expect(c.pencil).toBe(true);
+    expect(c.sub).toBeFalsy();
     expect(m.notes.some(n => n.text.includes('пациент на дополнительном обследовании'))).toBe(true);
   });
   it('отменённое в печать не попадает', () => {

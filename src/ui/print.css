@@ -107,15 +107,14 @@
 .print-grid td .b { display: block; font-size: 8pt; }
 .print-grid td .bang { font-weight: 700; }
 .print-grid td .odash { display: block; border: 0.6pt dashed #000; padding: 0.3mm 0; }
-.print-grid td .obold { display: block; border: 1.4pt solid #000; padding: 0.3mm 0; }
-.print-grid td .obold .bang { display: block; line-height: 1; font-size: 8pt; }
+.print-grid td .odash .bang { display: block; line-height: 1; font-size: 8pt; }
 .print-grid td.ofilled { background: #e4e4e4; }
 .print-grid tr.ord td { padding: 0.4mm 0.1mm; }
 .print-grid tr.ord td .a { font-size: 6.2pt; letter-spacing: -0.1pt; }
 .print-grid tr.ord td .b { font-size: 6pt; }
 .print-grid tr.ord td .b.it { font-style: italic; font-size: 5.4pt; line-height: 1.05; display: block; white-space: nowrap; overflow: visible; overflow-wrap: normal; word-break: normal; letter-spacing: -0.1pt; font-size: 5.8pt; }
 .print-grid tr.ord td { overflow: visible; }
-.print-grid tr.ord td .odash, .print-grid tr.ord td .obold { margin: 0 -0.2mm; }
+.print-grid tr.ord td .odash { margin: 0 -0.2mm; }
 .print-grid td .odash .bang { display: block; line-height: 1; }
 
 .print-blocks { margin-top: 2mm; font-size: 8pt; line-height: 1.3; color: #000; }
@@ -142,3 +141,5 @@
   align-items: baseline;
 }
 .print-foot .sign { white-space: nowrap; font-weight: 500; }
+.print-grid td .b.pen { font-size: 8pt; line-height: 1; }
+.print-legend .lgfill { display: inline-block; width: 14px; height: 8px; background: #e4e4e4; border: 0.5pt solid #000; vertical-align: -1px; }

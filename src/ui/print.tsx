@@ -34,12 +34,12 @@ function CellView({ c }: { c: PrintCell }) {
   if (c.kind === 'overdue') return <span className="bang">!</span>;
   if (c.kind === 'planned') return <span>○</span>;
   if (c.kind === 'ord-open') return <span className="odash"><span className="a">{c.text}</span>{c.sub && <span className="b">{c.sub}</span>}</span>;
-  if (c.kind === 'ord-due' || c.kind === 'ord-overdue') return <span className="obold">{c.bang ? <span className="bang">!</span> : null}<span className="a">{c.text}</span>{c.sub && <span className="b">{c.sub}</span>}</span>;
+  if (c.kind === 'ord-overdue') return <span className="odash">{c.bang ? <span className="bang">!</span> : null}<span className="a">{c.text}</span>{c.sub && <span className="b">{c.sub}</span>}</span>;
   if (c.kind === 'ord-done') {
     const m = c.note ? /^(.*?)\s*(\d{1,2}:\d{2})$/.exec(c.note) : null;
     return <><span className="a">{c.text}</span>{c.note && (m ? <span className="b it">{m[1]}<br />{m[2]}</span> : <span className="b it">{c.note}</span>)}</>;
   }
-  if (c.kind === 'ord-skipped') return <><span className="a"><s>{c.text}</s></span><span className="b">{c.sub}</span></>;
+  if (c.kind === 'ord-skipped') return <><span className="a"><s>{c.text}</s></span>{c.pencil ? <span className="b pen">✎</span> : c.sub ? <span className="b">{c.sub}</span> : null}</>;
   if (c.kind === 'value') {
     return <>{c.carried ? '← ' : ''}{bang}{bang ? ' ' : ''}{softWrap(c.text)}{c.sub ? <span className="b">{softWrap(c.sub)}</span> : null}</>;
   }
@@ -125,7 +125,7 @@ function PageView({ page }: { page: PrintPage }) {
       {page.showPassport && (
         <>
           {passportLine(m) ? <div className="print-pass">{passportLine(m)}</div> : null}
-          <div className="print-legend">! просрочено или пропущено · ○ запланировано · пунктир — разовое назначение ещё не выполнено · ← перенесено с прошлого часа · жирный и ↑↓ — вне нормы (только если нормы уже записаны при вводе) · * МАД вручную</div>
+          <div className="print-legend">! просрочено или пропущено · ○ запланировано · пунктир — разовое назначение ещё не выполнено (с «!» — просрочено) · <span className="lgfill">заливка</span> — выполнено · ✎ — не выполнено, есть заметка · ← перенесено с прошлого часа · жирный и ↑↓ — вне нормы (только если нормы уже записаны при вводе) · * МАД вручную</div>
         </>
       )}
       {page.rows.length > 0 && (

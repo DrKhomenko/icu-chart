@@ -49,8 +49,8 @@ export function footerLine(generatedAt: string, version: string, page: number, t
   return `Сформировано ${generatedAt} · версия модуля ${version} · стр. ${page} из ${total}`;
 }
 
-/** ord-*: разовые назначения. ord-open и ord-overdue (ещё не выполнено) печатаются пунктиром. */
-export type PrintCellKind = 'empty' | 'value' | 'done' | 'skipped' | 'planned' | 'overdue' | 'ord-open' | 'ord-due' | 'ord-overdue' | 'ord-done' | 'ord-skipped';
+/** ord-*: разовые назначения. Всё ещё не выполненное (ord-open, в т.ч. «пора» и «просрочено») печатается пунктиром; просроченное — пунктир с «!». */
+export type PrintCellKind = 'empty' | 'value' | 'done' | 'skipped' | 'planned' | 'overdue' | 'ord-open' | 'ord-overdue' | 'ord-done' | 'ord-skipped';
 
 export interface PrintCell {
   text: string;
@@ -63,6 +63,8 @@ export interface PrintCell {
   carried: boolean;
   /** Мелкая строка курсивом (разовые: «назначено 14:00»). */
   note?: string;
+  /** Разовое «не выполнено»: значок заметки ✎. */
+  pencil?: boolean;
 }
 
 export interface PrintGridRow {
@@ -277,9 +279,8 @@ export function orderPrintCell(os: OrderView[], slot: number, now: Date, win: nu
   const t = orderCellText(o, st);
   const more = rated.length > 1 ? ` +${rated.length - 1}` : '';
   if (st === 'done') return { ...base, text: t.main + more, note: t.note, kind: 'ord-done' };
-  if (st === 'skipped') return { ...base, text: t.main, sub: (t.sub ?? '') + more, kind: 'ord-skipped' };
+  if (st === 'skipped') return { ...base, text: t.main, sub: (t.sub ?? '') + more, pencil: t.pencil, kind: 'ord-skipped' };
   if (st === 'overdue') return { ...base, bang: true, text: t.main, sub: (t.sub ?? '') + more, kind: 'ord-overdue' };
-  if (st === 'due') return { ...base, text: t.main, sub: (t.sub ?? '') + more, kind: 'ord-due' };
   return { ...base, text: t.main, sub: (t.sub ?? '') + more, kind: 'ord-open' };
 }
 
@@ -431,7 +432,7 @@ export function buildPrintSheet(input: {
     row.cells.forEach((c, i) => {
       if (c.kind !== 'ord-skipped') return;
       const full = liveOrders(events).filter(o => o.type === type && o.slot === i && o.status === 'skipped').map(o => (o.reason ?? '').trim()).filter(Boolean);
-      for (const r of full) if (r !== c.sub) overflowNotes.push({ time: `${hourLabel(i)}:00`, text: `${row.label}, не выполнено: ${r}` });
+      for (const r of full) overflowNotes.push({ time: `${hourLabel(i)}:00`, text: `${row.label}, не выполнено, заметка: ${r}` });
     });
   }
   gridRows.splice(0, gridRows.length, ...filterEmptyPrintRows(gridRows));

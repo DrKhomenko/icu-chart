@@ -28,6 +28,7 @@ export function OrderCell({ o, st, more }: { o: OrderView; st: CellState; more?:
       {st === 'overdue' && <b className="bang">!</b>}
       <span className="w">{t.main}</span>
       {t.sub ? <span className="s">{t.sub}</span> : null}
+      {t.pencil ? <span className="pen" aria-label="заметка">✎</span> : null}
       {t.note ? <i className="n">{t.note}</i> : null}
       {more ? <b className="more">+{more}</b> : null}
     </span>
@@ -125,7 +126,7 @@ export function OrderSheet({ day, orderId, events, now, win, onOpen, onClose }: 
         <div>Назначено на <b>{hm(o.plannedAt)}</b>{o.note ? <> · {o.note}</> : null}</div>
         <div className="muted small">Назначил: <b style={{ color: 'var(--txt)' }}>{o.orderedBy}</b> · {stamp(o.orderedAt, o.plannedAt)}</div>
         {o.status === 'done' && <div style={{ marginTop: 6 }}>Выполнил: <b>{o.doneBy}</b> в <b>{stamp(o.doneAt!, o.plannedAt)}</b></div>}
-        {o.status === 'skipped' && <div style={{ marginTop: 6 }}>Не выполнено · <b>{o.closedBy}</b> · причина: <b>{o.reason}</b></div>}
+        {o.status === 'skipped' && <div style={{ marginTop: 6 }}>Не выполнено · <b>{o.closedBy}</b> · заметка: <b>{o.reason}</b></div>}
         {o.status === 'cancelled' && <div style={{ marginTop: 6 }}>Назначение отменено · <b>{o.closedBy}</b>{o.reason ? <> · {o.reason}</> : null}</div>}
       </div>
 
@@ -137,7 +138,7 @@ export function OrderSheet({ day, orderId, events, now, win, onOpen, onClose }: 
         <div className="fields" style={{ marginTop: 12 }}>
           {mode === 'done'
             ? <Field label="Фактическое время, ЧЧ:ММ" value={time} inputMode="numeric" onChange={x => { setTime(normTime(x)); setErr(''); }} />
-            : <Field label="Причина (обязательно)" value={reason} onChange={x => { setReason(x); setErr(''); }} wide autoFocus />}
+            : <label className="note-field w"><span className="fl">Заметка — почему не выполнено (обязательно)</span><textarea rows={3} value={reason} autoFocus onChange={e => { setReason(e.target.value); setErr(''); }} /></label>}
         </div>
         <NeedInitials />
         {err && <div className="err">{err}</div>}

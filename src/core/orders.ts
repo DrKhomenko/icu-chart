@@ -110,8 +110,10 @@ export interface OrderCellText {
   main: string;
   /** Мелкая вторая строка. */
   sub?: string;
-  /** Строка курсивом («назначено 14:00») — только если выполнено не вовремя. */
+  /** Строка курсивом («назн. 14:00») — только если выполнено не вовремя. */
   note?: string;
+  /** «Не выполнено»: вместо слова причины — маленький значок заметки ✎ (текст заметки — в окне и в «Заметках» PDF). */
+  pencil?: boolean;
 }
 /** Что писать в клетке сетки/печати: единый источник для экрана и PDF. */
 export function orderCellText(o: OrderView, st: CellState): OrderCellText {
@@ -120,7 +122,7 @@ export function orderCellText(o: OrderView, st: CellState): OrderCellText {
     const off = isOffTime(o);
     return off ? { main: `${hm(o.doneAt!)} ${o.doneBy ?? ''}`.trim(), note: `назн. ${hm(o.plannedAt)}` } : { main: o.doneBy ?? '' };
   }
-  if (st === 'skipped') return { main: t.short, sub: firstWord(o.reason) };
+  if (st === 'skipped') return { main: t.short, pencil: true };
   return { main: t.short, sub: o.orderedBy };
 }
 
@@ -146,9 +148,3 @@ export function timeNear(base: Date, hhmm: string): Date {
   return d;
 }
 
-/** Одно слово для узкой клетки: первое слово причины («нет доступа к вене» → «нет»). Полная причина — в окне и в «Заметках» PDF. */
-export function firstWord(reason: string | undefined): string {
-  const w = (reason ?? '').trim().split(/\s+/).filter(Boolean);
-  for (let i = w.length - 1; i >= 0; i--) { const c = w[i].replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ''); if (c) return c; }
-  return '';
-}
