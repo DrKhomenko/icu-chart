@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { applyReference, currentReference } from '../db/db';
+import { applyReference, currentReference, refList } from '../db/db';
 import { BOLUS_UNITS, CRI_UNITS, parseReference, REF_FORMAT, type Drug } from '../core/reference';
 import { FREQ_KIND_LABEL, type Freq, type FreqKind } from '../core/freq';
 import type { Mucosa, Staff } from '../core/lists';
 import { Field, InitialsPicker, Sheet, useInitials } from './common';
+import { INITIALS_REQUIRED, addedByCaption, drugKey, initialsOk, stampNewDrugs } from '../core/drugAdded';
 
 type Key = 'drugs' | 'routes' | 'frequencies' | 'staff' | 'mucosa' | 'stool' | 'vomit' | 'mental';
 const TABS: { k: Key; l: string; hint: string }[] = [
@@ -37,14 +38,37 @@ function Editor({ k, saved, onDone }: { k: Key; saved: unknown[]; onDone: (msg: 
   const [me] = useInitials();
   const [items, setItems] = useState<unknown[]>(() => JSON.parse(JSON.stringify(k === 'drugs' ? (saved as Drug[]).map(showDrug) : saved)));
   const [errs, setErrs] = useState<string[]>([]);
-  const upd = (i: number, patch: object) => setItems(items.map((x, j) => (j === i ? (typeof x === 'string' ? (patch as { v: string }).v : { ...(x as object), ...patch }) : x)));
+  // Строки препаратов, добавленные кнопкой «+ Добавить» в этом редакторе → инициалы «кто добавил» (по умолчанию — выбранные на устройстве).
+  const newBy = useRef(new WeakMap<object, string>());
+  const upd = (i: number, patch: object) => setItems(items.map((x, j) => {
+    if (j !== i) return x;
+    if (typeof x === 'string') return (patch as { v: string }).v;
+    const next = { ...(x as object), ...patch };
+    const nb = newBy.current.get(x as object); if (nb !== undefined) { newBy.current.delete(x as object); newBy.current.set(next, nb); }
+    return next;
+  }));
   const rm = (i: number) => setItems(items.filter((_, j) => j !== i));
+  const isNewRow = (x: unknown) => typeof x === 'object' && x !== null && newBy.current.has(x as object);
+  const addRow = () => {
+    const b = blank();
+    if (k === 'drugs') newBy.current.set(b as object, me);
+    setItems([...items, b]);
+  };
+  const setRowBy = (x: object, v: string) => { newBy.current.set(x, v); setItems([...items]); };
   const blank = (): unknown => k === 'drugs' ? { ...emptyDrug } : k === 'staff' ? { fullName: '', initials: '', role: '' } : k === 'mucosa' ? { name: '', color: '#CCCCCC' } : k === 'frequencies' ? { label: '', kind: 'timed', perDay: null, intervalH: null, fixedHours: [] } : '';
   const save = async () => {
     const cleaned = items.filter(x => typeof x === 'string' ? x.trim() : k === 'frequencies' ? !!(x as Freq).label.trim() : Object.values(x as object).some(v => String(v).trim() && v !== '#CCCCCC' && v !== 'мг/мл' && v !== 'мг/кг' && v !== 'timed'));
     const r = parseReference(JSON.stringify({ format: REF_FORMAT, formatVersion: 1, [k]: cleaned }));
     if (!r.ok || !r.data) { setErrs(r.errors); return; }
+    if (k === 'drugs' && r.data.drugs) {
+      const byName = new Map<string, string>();
+      for (const x of cleaned) if (isNewRow(x)) byName.set(drugKey((x as Drug).name), newBy.current.get(x as object) ?? '');
+      const st = stampNewDrugs(r.data.drugs, saved as Drug[], byName, new Date().toISOString());
+      if (st.missing.length) { setErrs(st.missing.map(n => `Препарат «${n}»: ${INITIALS_REQUIRED.toLowerCase()}`)); return; }
+      r.data.drugs = st.drugs;
+    }
     const res = await applyReference(r.data, me);
+    if (k === 'drugs') { newBy.current = new WeakMap(); setItems(JSON.parse(JSON.stringify(await refList('drugs'))).map(showDrug)); }
     onDone(res.changes ? `Сохранено: ${res.changes} изм. (записано в журнал правок)` : 'Изменений нет');
   };
   return (
@@ -74,6 +98,10 @@ function Editor({ k, saved, onDone }: { k: Key; saved: unknown[]; onDone: (msg: 
             <Field label="CRI, кошка, до" value={d.criCatMax ?? ''} inputMode="decimal" onChange={v => upd(i, { criCatMax: v })} />
             <Field label="Источник CRI" value={d.criSource ?? ''} onChange={v => upd(i, { criSource: v })} wide />
             <Field label="Заметка" value={d.note ?? ''} onChange={v => upd(i, { note: v })} wide />
+            {isNewRow(x) && <div className="field w"><label>Инициалы (кто добавляет) *</label>
+              <input value={newBy.current.get(x as object) ?? ''} placeholder="напр. АК" autoCapitalize="characters" onChange={e => setRowBy(x as object, e.target.value)} />
+            </div>}
+            {!isNewRow(x) && addedByCaption(d) && <div className="muted w" style={{ fontSize: 12 }}>{addedByCaption(d)}</div>}
           </div>; })()}
           {k === 'staff' && (() => { const d = x as Staff; return <div className="fields">
             <Field label="ФИО" value={d.fullName} onChange={v => upd(i, { fullName: v })} wide />
@@ -102,7 +130,7 @@ function Editor({ k, saved, onDone }: { k: Key; saved: unknown[]; onDone: (msg: 
       {items.length === 0 && <div className="muted small" style={{ margin: '6px 2px' }}>Список пуст.</div>}
       {errs.length > 0 && <div className="info" style={{ borderLeft: '4px solid var(--oor)', marginTop: 10 }}>{errs.map((e, i) => <div key={i}>{e}</div>)}</div>}
       {!me && <div style={{ marginTop: 12 }}><div className="err" style={{ marginBottom: 8 }}>Выберите, кто вносит</div><InitialsPicker compact /></div>}
-      <div className="actions"><button className="btn sec" onClick={() => setItems([...items, blank()])}>+ Добавить</button><button className="btn pri" disabled={!me} onClick={save}>Сохранить</button></div>
+      <div className="actions"><button className="btn sec" onClick={addRow}>+ Добавить</button><button className="btn pri" disabled={!me} onClick={save}>Сохранить</button></div>
     </div>
   );
 }
