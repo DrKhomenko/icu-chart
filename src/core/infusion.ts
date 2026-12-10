@@ -77,12 +77,19 @@ export const fmtMl = (n: number): string => String(n).replace('.', ',');
 export function rateText(s: { rate: string; rateUnit: string }): string { return [s.rate.trim(), s.rateUnit].filter(Boolean).join(' '); }
 export interface StepInput { kind: InfKind; time: string; solution: string; additives?: string; rate: string; rateUnit: string; authorInitials: string }
 /** Проверка шага: start/change — раствор, скорость числом и единица; change — что-то изменилось; время не раньше последней записи и не в будущем. */
-export function validateStep(i: StepInput, prev: { current: Segment | null; lastEventMs: number } | null, nowMs = Date.now()): string | null {
+export interface DayWindow { fromMs: number; toMs: number; label: string }
+/** Была бы запись видна на листе суток [fromMs, toMs): старт и изменение — раньше конца суток; остановка — позже начала суток. */
+export function stepVisibleOnDay(kind: InfKind, tMs: number, w: { fromMs: number; toMs: number }): boolean {
+  return kind === 'stop' ? tMs > w.fromMs : tMs < w.toMs;
+}
+export const outsideDayText = (w: DayWindow): string => `Время вне суток этого листа (${w.label}) — запись не будет видна здесь. Откройте лист за нужные сутки («Новые сутки»).`;
+export function validateStep(i: StepInput, prev: { current: Segment | null; lastEventMs: number } | null, nowMs = Date.now(), win?: DayWindow): string | null {
   const t = new Date(i.time).getTime();
   if (!i.time || !isFinite(t)) return 'Укажите время';
   if (t > nowMs + 5 * 60000) return 'Время не может быть в будущем';
   if (!i.authorInitials.trim()) return 'Выберите инициалы';
   if (i.kind !== 'start' && prev && t < prev.lastEventMs) return 'Время раньше предыдущей записи этой инфузии';
+  if (win && !stepVisibleOnDay(i.kind, t, win)) return outsideDayText(win);
   if (i.kind === 'stop') return null;
   if (!i.solution.trim()) return 'Укажите раствор';
   if (parseRate(i.rate) == null) return 'Скорость — число больше нуля';

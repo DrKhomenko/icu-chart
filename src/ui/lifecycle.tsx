@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { addInfEvent, db, recordOutcome, uuid, voidInfEvent, voidOutcome, type InfEvent, type Outcome, type Patient, type PatientDay } from '../db/db';
 import { OUTCOMES, CONSENT_TEXT, outcomeLabel, validateOutcome, type OutcomeKind } from '../core/outcome';
-import { buildInfusions, fmtMl, INF_UNITS, infusionTotal, rateText, validateStep, type InfKind, type InfusionView } from '../core/infusion';
-import { dayStart, hhmm, ruDate } from '../core/day';
+import { buildInfusions, fmtMl, INF_UNITS, infusionTotal, outsideDayText, rateText, type DayWindow, stepVisibleOnDay, validateStep, type InfKind, type InfusionView } from '../core/infusion';
+import { dayStart, hhmm, nextDayKey, ruDate } from '../core/day';
 import { fromLocalInput, toLocalInput } from '../core/timeinput';
 import { infusionMlPerHour } from '../core/lists';
 import { drugDoseHint } from '../core/reference';
@@ -71,6 +71,8 @@ export function InfusionSheet({ day, infusionId, weightKg, locked, onClose }: { 
   const mine = events.filter(e => e.infusionId === infusionId);
   const view: InfusionView | null = infusionId ? buildInfusions(mine)[0] ?? null : null;
   const cur = view?.current ?? null;
+  const from = dayStart(day.date).getTime(), to = from + 24 * 3600000;
+  const win: DayWindow = { fromMs: from, toMs: to, label: `${ruDate(day.date)} 12:00 – ${ruDate(nextDayKey(day.date))} 12:00` };
   const drugs = useRefList('drugs');
   const patient = useLiveQuery(() => db.patients.get(day.patientId), [day.patientId]);
   const rxs = useLiveQuery(() => db.prescriptions.where('patientDayId').equals(day.id).toArray(), [day.id]) ?? [];
@@ -82,11 +84,13 @@ export function InfusionSheet({ day, infusionId, weightKg, locked, onClose }: { 
   const [time, setTime] = useState(() => toLocalInput(new Date()));
   const [err, setErr] = useState('');
   const kind: InfKind = !view ? 'start' : mode === 'stop' ? 'stop' : 'change';
+  const tInput = fromLocalInput(time);
+  const outside = !!tInput && !stepVisibleOnDay(kind, tInput.getTime(), win);
   const set = (k: keyof typeof f) => (v: string) => { setF({ ...f, [k]: v }); setErr(''); };
   const save = async () => {
     const t = fromLocalInput(time)?.toISOString() ?? '';
     const step = { kind, time: t, ...f, authorInitials: me };
-    const e = validateStep(step, view);
+    const e = validateStep(step, view, Date.now(), win);
     if (e) { setErr(e); return; }
     try {
       await addInfEvent({ patientId: day.patientId, patientDayId: day.id, infusionId: infusionId ?? uuid(), kind, time: t, authorInitials: me,
@@ -97,7 +101,6 @@ export function InfusionSheet({ day, infusionId, weightKg, locked, onClose }: { 
   const live = mine.filter(e => !e.voidedAt).sort((a, b) => new Date(a.time).getTime() - new Date(b.time).getTime() || a.createdAt.localeCompare(b.createdAt));
   const last: InfEvent | undefined = live[live.length - 1];
   const undoLast = async () => { if (!last) return; try { await voidInfEvent(last, me); setErr(''); } catch (x) { setErr((x as Error).message); } };
-  const from = dayStart(day.date).getTime(), to = from + 24 * 3600000;
   const total = view ? infusionTotal(view, from, to, Date.now(), weightKg) : null;
   const ml = kind !== 'stop' ? infusionMlPerHour(f.rate, f.rateUnit, weightKg) : null;
   const criHints = [...new Set(rxs.filter(r => !r.cancelledAt && (r.freqKind === 'cri' || r.frequency.toLowerCase() === 'cri')).map(r => {
@@ -130,8 +133,9 @@ export function InfusionSheet({ day, infusionId, weightKg, locked, onClose }: { 
             <Field label="Добавки" value={f.additives} onChange={set('additives')} wide />
           </>}
           <Field label={kind === 'start' ? 'Время старта' : kind === 'stop' ? 'Время остановки' : 'Время изменения'} type="datetime-local" value={time} onChange={x => { setTime(x); setErr(''); }} wide />
+          {outside && <div className="err w" role="alert">{outsideDayText(win)}</div>}
         </div>
-        {err && <div className="err">{err}</div>}
+        {err && err !== outsideDayText(win) && <div className="err">{err}</div>}
         <MeLine />
         <div className="actions"><button className={`btn ${kind === 'stop' ? 'skip' : 'pri'}`} disabled={!me} onClick={save}>{kind === 'start' ? 'Начать инфузию' : kind === 'stop' ? 'Остановить' : 'Записать изменение'}</button></div>
       </>}
