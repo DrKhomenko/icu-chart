@@ -14,7 +14,7 @@ export function anesthesiaBase(baseUri: string): string { return new URL(ANES_AP
 /** Ссылка «начать анестезию у этого пациента»: параметры в #-части (на сервер не уходят). */
 export function startUrl(base: string, a: { linkId: string; patientId: string; dayId: string; dayDate: string; patient: AnesPatient }): string {
   const p = a.patient;
-  return `${base}#/icu?${q({ v: '1', link: a.linkId, pid: a.patientId, day: a.dayId, date: a.dayDate, name: p.name, sp: p.species, w: p.weightKg, age: p.age, code: p.code, al: p.allergies })}`;
+  return `${base}#/icu?${q({ v: '1', link: a.linkId, pid: a.patientId, day: a.dayId, date: a.dayDate, name: p.name, sp: p.species, w: p.weightKg, age: p.age, code: p.code, al: p.allergies, own: p.owner })}`;
 }
 export const openCaseUrl = (base: string, caseId: string): string => `${base}#/case/${encodeURIComponent(caseId)}/header`;
 export const caseUrlPdf = (base: string, caseId: string): string => `${base}#/case/${encodeURIComponent(caseId)}/print`;

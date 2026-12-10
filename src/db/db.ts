@@ -20,6 +20,8 @@ export interface Patient extends Stamp {
   id: string; code: string; name: string; species: string; createdAt: string; deviceId: string;
   /** Дата рождения ГГГГ-ММ-ДД. Если неизвестна — приблизительный возраст на дату ввода (ageAsOf). */
   birthDate?: string; ageYears?: string; ageMonths?: string; ageAsOf?: string;
+  /** Владелец (необязательно, свободный текст). У старых записей поля нет. */
+  ownerName?: string;
 }
 export interface Catheter { type: string; size: string; placedOn: string }
 export interface RowFreq { everyH: number | null; fromHour: number | null }
@@ -170,9 +172,9 @@ export const emptyDay = (patientId: string, date: string): PatientDay => ({
   createdAt: nowIso(), deviceId: deviceId(),
 });
 
-export async function createPatientDay(p: { code: string; name: string; species: string } & Pick<Patient, 'birthDate' | 'ageYears' | 'ageMonths' | 'ageAsOf'>, date: string, header: Partial<PatientDay>): Promise<PatientDay> {
+export async function createPatientDay(p: { code: string; name: string; species: string } & Pick<Patient, 'birthDate' | 'ageYears' | 'ageMonths' | 'ageAsOf' | 'ownerName'>, date: string, header: Partial<PatientDay>): Promise<PatientDay> {
   const patient: Patient = { id: uuid(), code: p.code, name: p.name, species: p.species, createdAt: nowIso(), deviceId: deviceId() };
-  for (const k of ['birthDate', 'ageYears', 'ageMonths', 'ageAsOf'] as const) if (p[k]) patient[k] = p[k];
+  for (const k of ['birthDate', 'ageYears', 'ageMonths', 'ageAsOf', 'ownerName'] as const) if (p[k]) patient[k] = p[k];
   const day = { ...emptyDay(patient.id, date), ...header };
   await db.transaction('rw', db.patients, db.days, async () => { await db.patients.add(patient); await db.days.add(day); });
   return day;

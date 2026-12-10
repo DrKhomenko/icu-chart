@@ -126,6 +126,7 @@ export function DayScreen({ dayId, onBack, onOpen, topRight }: { dayId: string; 
               {!w && <button className="pill amber" onClick={() => setOpen({ t: 'weight' })}>Нет веса на эти сутки</button>}</div>
             <div className="kv"><span>Группа норм</span><b>{groupLabel(groupOf(day, patient?.species))}</b></div>
             <div className="kv"><span>Код</span><b>{patient?.code || '—'}</b></div>
+            {patient?.ownerName?.trim() && <div className="kv"><span>Владелец</span><b>{patient.ownerName}</b></div>}
             <div className="kv"><span>Ответственный врач</span><b>{day.doctor || '—'}</b></div>
             <button className="kv" style={{ textAlign: 'left' }} onClick={() => setOpen({ t: 'weight' })}>
               <span>Вес дня, кг</span><b className="bigw">{w ? String(w.value).replace('.', ',') : '—'}</b>

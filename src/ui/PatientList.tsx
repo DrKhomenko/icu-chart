@@ -107,7 +107,7 @@ function NewPatient({ onClose, onCreated, now }: { onClose: () => void; onCreate
   const ask = needsAdmitChoice(now);
   const opts = admitOptions(now);
   const [choice, setChoice] = useState<AdmitChoice | ''>('');
-  const [f, setF] = useState({ birthDate: '', ageYears: '', ageMonths: '', code: '', name: '', species: 'собака', date: dayKeyFor(now), hospitalDay: '1', doctor: '', status: '', problems: '' });
+  const [f, setF] = useState({ ownerName: '', birthDate: '', ageYears: '', ageMonths: '', code: '', name: '', species: 'собака', date: dayKeyFor(now), hospitalDay: '1', doctor: '', status: '', problems: '' });
   const s = (k: keyof typeof f) => (v: string) => setF({ ...f, [k]: v });
   const pick = (id: AdmitChoice) => { setChoice(id); setF(cur => ({ ...cur, date: opts.find(o => o.id === id)!.key })); };
   const be = validateBirth(f.birthDate, f.date);
@@ -117,6 +117,7 @@ function NewPatient({ onClose, onCreated, now }: { onClose: () => void; onCreate
       <div className="fields">
         <Field label="Кличка" value={f.name} onChange={s('name')} autoFocus />
         <Field label="Код пациента" value={f.code} onChange={s('code')} />
+        <Field label="Владелец" value={f.ownerName} onChange={s('ownerName')} wide />
         <div className="w"><div className="muted small" style={{ margin: '4px 2px 6px' }}>Вид</div>
           <div className="seg">{SPECIES.map(x => <button key={x} className={f.species === x ? 'on' : ''} onClick={() => s('species')(x)}>{x}</button>)}</div></div>
         {ask ? <div className="w">
@@ -140,9 +141,8 @@ function NewPatient({ onClose, onCreated, now }: { onClose: () => void; onCreate
         <Field label="Проблемы" value={f.problems} onChange={s('problems')} wide />
       </div>
       {be && <div className="err">{be}</div>}
-      <div className="muted small" style={{ marginTop: 10 }}>Данные владельца не вносятся.</div>
       <div className="actions sticky-actions"><button className="btn pri" disabled={!ok} onClick={async () => {
-        const d = await createPatientDay({ code: f.code.trim(), name: f.name.trim(), species: f.species, birthDate: f.birthDate || undefined, ageYears: f.birthDate ? undefined : f.ageYears || undefined, ageMonths: f.birthDate ? undefined : f.ageMonths || undefined, ageAsOf: !f.birthDate && (f.ageYears || f.ageMonths) ? f.date : undefined }, f.date, { hospitalDay: f.hospitalDay, doctor: f.doctor, status: f.status, problems: f.problems });
+        const d = await createPatientDay({ code: f.code.trim(), name: f.name.trim(), species: f.species, birthDate: f.birthDate || undefined, ageYears: f.birthDate ? undefined : f.ageYears || undefined, ageMonths: f.birthDate ? undefined : f.ageMonths || undefined, ageAsOf: !f.birthDate && (f.ageYears || f.ageMonths) ? f.date : undefined, ownerName: f.ownerName.trim() || undefined }, f.date, { hospitalDay: f.hospitalDay, doctor: f.doctor, status: f.status, problems: f.problems });
         onCreated(d.id);
       }}>Создать лист</button></div>
     </Sheet>

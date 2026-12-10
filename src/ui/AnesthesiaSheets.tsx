@@ -38,7 +38,7 @@ export function AnesStartSheet({ day, patient, events, onClose }: { day: Patient
   };
   return (
     <Sheet title="Начать анестезию" onClose={onClose}>
-      <div className="muted small" style={{ marginBottom: 8 }}>В наркозную карту передаётся то, что уже есть в листе. Чего нет — в карте останется пустым. Данных владельца здесь нет.</div>
+      <div className="muted small" style={{ marginBottom: 8 }}>В наркозную карту передаётся то, что уже есть в листе. Чего нет — в карте останется пустым.</div>
       <div className="head">
         <Row k="Кличка" v={snap.name || '—'} warn={!snap.name} />
         <Row k="Вид" v={snap.species || '—'} warn={!snap.species} />
@@ -46,6 +46,7 @@ export function AnesStartSheet({ day, patient, events, onClose }: { day: Patient
         <Row k="Возраст" v={snap.age || '—'} warn={!snap.age} />
         <Row k="Код листа" v={snap.code || '—'} warn={!snap.code} />
         {snap.allergies && <div className="kv wide att"><span>Аллергии</span><b>{snap.allergies}</b></div>}
+        {snap.owner && <Row k="Владелец" v={snap.owner} />}
       </div>
       {!snap.weightKg && <div className="banner">Вес в листе не записан — в наркозной карте его нужно внести.</div>}
       <div className="muted small" style={{ marginTop: 8 }}>Вес в наркозной карте всё равно подтверждается врачом.</div>

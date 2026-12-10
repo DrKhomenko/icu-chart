@@ -112,6 +112,8 @@ export interface PrintSheetModel {
   code: string;
   status: string;
   age: string;
+  /** Владелец пациента (необязательно). Пусто — в PDF не печатается. */
+  ownerName: string;
   catheter: string;
   chronic: string;
   allergies: string;
@@ -510,6 +512,7 @@ export function buildPrintSheet(input: {
     code: patient?.code || '',
     status: day.status || '',
     age: ageText(patient, day.date),
+    ownerName: patient?.ownerName?.trim() || '',
     catheter: cath,
     chronic: day.chronic || '',
     allergies: day.allergies || '',
@@ -629,11 +632,11 @@ export function paginatePrintSheet(model: PrintSheetModel): PrintPage[] {
   }));
 }
 
-/** Для тестов и защиты 152-ФЗ: в модели печатного листа нет полей владельца. */
+/** Для тестов: в модели печатного листа нет телефона, адреса и прочих контактов владельца. Поле «Владелец» (ownerName) печатается по решению Александра 10.12.2026. */
 export function modelOwnerKeys(model: PrintSheetModel): string[] {
   const blob = JSON.stringify(model).toLowerCase();
   const hits: string[] = [];
-  for (const k of ['owner', 'владел', 'телефон', 'phone', 'address', 'адрес', 'email', 'паспорт', 'consent', 'согласие владельца']) {
+  for (const k of ['телефон', 'телефон', 'phone', 'address', 'адрес', 'email', 'паспорт', 'consent', 'согласие владельца']) {
     if (blob.includes(k)) hits.push(k);
   }
   return hits;

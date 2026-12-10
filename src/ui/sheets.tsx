@@ -44,7 +44,7 @@ export function HeaderSheet({ day, patient, onClose }: { day: PatientDay; patien
   const [me] = useInitials();
   const [f, setF] = useState({ date: day.date, hospitalDay: day.hospitalDay, doctor: day.doctor, problems: day.problems, status: day.status, attention: day.attention,
     normGroup: day.normGroup ?? '', cType: day.catheter.type, cSize: day.catheter.size, cPlaced: day.catheter.placedOn, code: patient?.code ?? '', name: patient?.name ?? '', species: patient?.species ?? '',
-    birthDate: patient?.birthDate ?? '', ageYears: patient?.ageYears ?? '', ageMonths: patient?.ageMonths ?? '', diet: day.diet.diet, chronic: day.chronic ?? '', allergies: day.allergies ?? '' });
+    birthDate: patient?.birthDate ?? '', ageYears: patient?.ageYears ?? '', ageMonths: patient?.ageMonths ?? '', ownerName: patient?.ownerName ?? '', diet: day.diet.diet, chronic: day.chronic ?? '', allergies: day.allergies ?? '' });
   const [err, setErr] = useState('');
   const s = (k: keyof typeof f) => (v: string) => { setF({ ...f, [k]: v }); setErr(''); };
   const otherDates = useLiveQuery(async () => (await db.days.where('patientId').equals(day.patientId).toArray()).filter(d => d.id !== day.id).map(d => d.date), [day.patientId, day.id]) ?? [];
@@ -57,7 +57,7 @@ export function HeaderSheet({ day, patient, onClose }: { day: PatientDay; patien
       // Дата рождения важнее приблизительного возраста; приблизительный хранится с датой ввода, чтобы возраст шёл дальше.
       const approx = f.birthDate ? { ageYears: '', ageMonths: '', ageAsOf: '' }
         : { ageYears: f.ageYears.trim(), ageMonths: f.ageMonths.trim(), ageAsOf: (f.ageYears.trim() || f.ageMonths.trim()) ? (f.ageYears.trim() === (patient.ageYears ?? '') && f.ageMonths.trim() === (patient.ageMonths ?? '') ? (patient.ageAsOf ?? f.date) : f.date) : '' };
-      await updateWithLog(db.patients, 'пациент', day.id, patient, { code: f.code, name: f.name, species: f.species, birthDate: f.birthDate, ...approx }, me);
+      await updateWithLog(db.patients, 'пациент', day.id, patient, { code: f.code, name: f.name, species: f.species, birthDate: f.birthDate, ownerName: f.ownerName.trim(), ...approx }, me);
     }
     onClose();
   };
@@ -67,6 +67,7 @@ export function HeaderSheet({ day, patient, onClose }: { day: PatientDay; patien
       <div className="fields">
         <Field label="Кличка" value={f.name} onChange={s('name')} />
         <Field label="Код" value={f.code} onChange={s('code')} />
+        <Field label="Владелец" value={f.ownerName} onChange={s('ownerName')} wide />
         <div className="w"><div className="seg">{SPECIES.map(x => <button key={x} className={f.species === x ? 'on' : ''} onClick={() => s('species')(x)}>{x}</button>)}</div></div>
         <Field label="Дата суток" type="date" value={f.date} onChange={s('date')} />
         <Field label="День стационара" value={f.hospitalDay} inputMode="numeric" onChange={s('hospitalDay')} />

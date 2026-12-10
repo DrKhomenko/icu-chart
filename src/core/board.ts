@@ -179,5 +179,5 @@ export function sortBoard(rows: BoardPatient[]): BoardPatient[] {
 
 export function ownerKeysInBoard(row: BoardPatient): string[] {
   const blob = JSON.stringify(row).toLowerCase();
-  return ['owner', 'владел', 'телефон', 'phone', 'address', 'адрес', 'email', 'согласие владельца'].filter(k => blob.includes(k));
+  return ['телефон', 'phone', 'address', 'адрес', 'email', 'согласие владельца'].filter(k => blob.includes(k));
 }

@@ -101,6 +101,7 @@ function passportLine(m: PrintSheetModel): string {
     m.doctor && `врач ${m.doctor}`,
     m.code,
     m.age,
+    m.ownerName && `владелец: ${m.ownerName}`,
     m.catheter && `катетер ${m.catheter}`,
     m.chronic && `хронические: ${m.chronic}`,
     m.allergies && `аллергии: ${m.allergies}`,

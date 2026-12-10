@@ -1,6 +1,6 @@
 // Анестезия в листе ОРИТ: связь с наркозной картой. Всё — события kind:'anesthesia' в `events` (только добавление, схема сервера не меняется).
 // Цепочка события = linkId (rowId). Операции:
-//   plan     — врач ОРИТ нажал «Анестезия» (снимок пациента: кличка, вид, вес, возраст, код листа — без данных владельца);
+//   plan     — врач ОРИТ нажал «Анестезия» (снимок пациента: кличка, вид, вес, возраст, код листа, владелец);
 //   sync     — наркозная карта сообщила время начала/конца и название процедуры (поле отсутствует = не менялось; null = очищено);
 //   fix      — правка времени в ОРИТ (с причиной, ещё и в журнале правок);
 //   cancel / restore — убрать полосу из листа / вернуть. Ничего не стирается.
@@ -10,7 +10,7 @@ import type { MarkEvent } from '../db/db';
 export const ANES_VERSION = 1;
 export type AnesOp = 'plan' | 'sync' | 'fix' | 'cancel' | 'restore';
 /** Снимок пациента, который уходит в наркозную карту. Только то, что есть в листе ОРИТ; пустое поле не передаётся. */
-export interface AnesPatient { name?: string; species?: string; weightKg?: string; age?: string; code?: string; allergies?: string }
+export interface AnesPatient { name?: string; species?: string; weightKg?: string; age?: string; code?: string; allergies?: string; /** Владелец — уходит в поле «Владелец» наркозной карты. */ owner?: string }
 export interface AnesMeta {
   v: number; op: AnesOp;
   patient?: AnesPatient;

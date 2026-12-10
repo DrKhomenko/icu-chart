@@ -9,13 +9,13 @@ import type { ReturnImport } from '../core/anesLink';
 const ENTITY = 'анестезия';
 const clean = (o: AnesPatient): AnesPatient => Object.fromEntries(Object.entries(o).filter(([, v]) => typeof v === 'string' && v.trim() !== '').map(([k, v]) => [k, (v as string).trim()])) as AnesPatient;
 
-/** Снимок пациента для наркозной карты: только то, что уже есть в листе. Данных владельца в листе ОРИТ нет и сюда они не попадают. */
+/** Снимок пациента для наркозной карты: только то, что уже есть в листе. Владелец передаётся, если записан в листе ОРИТ. */
 export function patientSnapshot(patient: Patient | undefined, day: PatientDay, events: readonly MarkEvent[]): AnesPatient {
   const w = events.filter(e => e.kind === 'weight' && e.status !== 'void' && e.value != null && String(e.value).trim() !== '').sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
   return clean({
     name: patient?.name, species: patient?.species, code: patient?.code,
     weightKg: w ? String(w.value).replace(',', '.') : undefined,
-    age: ageText(patient, day.date), allergies: day.allergies,
+    age: ageText(patient, day.date), allergies: day.allergies, owner: patient?.ownerName,
   });
 }
 
