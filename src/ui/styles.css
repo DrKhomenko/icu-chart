@@ -129,7 +129,8 @@ input,textarea,select{font:inherit;color:inherit;background:none;border:0;outlin
 .sevpick .sev-red{background:color-mix(in srgb,var(--sev-red) 22%,var(--card))}.sevpick .sev-yellow{background:color-mix(in srgb,var(--sev-yellow) 28%,var(--card))}.sevpick .sev-green{background:color-mix(in srgb,var(--sev-green) 22%,var(--card))}
 .sevpick button.on{border-color:var(--txt)}.sevpick button:disabled{opacity:.4}
 .gc.oor{font-weight:800}.gc.oor .sub{font-weight:700;color:var(--txt)}
-.gc.oor{text-decoration:underline;text-decoration-color:var(--oor);text-decoration-thickness:3px;text-underline-offset:3px}
+.gc.oor:not(:has(.late-note)){text-decoration:underline;text-decoration-color:var(--oor);text-decoration-thickness:3px;text-underline-offset:3px}
+.gc.oor:has(.late-note) .oorv{text-decoration:underline;text-decoration-color:var(--oor);text-decoration-thickness:3px;text-underline-offset:3px}
 .ovd{background:#1e3a8a;color:#fff;border-radius:12px;padding:5px 10px;display:inline-flex;flex-direction:column;align-items:flex-end;gap:1px}.ovd b{font-size:15px}.ovd small{font-size:12px;opacity:.9}
 /* PRN / CRI: строка не выглядит пустой или отменённой */
 .bandlab{position:sticky;left:var(--lw);width:0;min-width:0;z-index:2;overflow:visible;pointer-events:none}
@@ -466,3 +467,20 @@ input,textarea,select{font:inherit;color:inherit;background:none;border:0;outlin
 .flrem{display:flex;flex-direction:column;gap:6px;margin-top:10px}
 .flrem button{background:#1e3a8a;color:#fff;border-radius:12px;padding:8px 12px;text-align:left;font-weight:600}
 @media (max-width:480px){.flforms{grid-template-columns:1fr}}
+/* Баннер черновика — одна серая строка: нажатие открывает черновик, «×» сбрасывает */
+.draftbar{flex-wrap:nowrap;padding:2px 4px 2px 6px;gap:4px}
+.draftbar-open{flex:1;min-width:0;min-height:40px;text-align:left;background:none;border:0;color:var(--mut);font-size:15px;font-weight:500;padding:0 8px}
+.draftbar-x{flex:0 0 auto;min-width:40px;min-height:40px;background:none;border:0;color:var(--mut);font-size:22px;line-height:1;padding:0}
+
+.draftbar{flex-wrap:nowrap;padding:2px 4px 2px 6px;gap:4px}
+.draftbar-open{flex:1;min-width:0;min-height:40px;text-align:left;background:none;border:0;color:var(--mut);font-size:15px;font-weight:500;padding:0 8px}
+.draftbar-x{flex:0 0 auto;min-width:40px;min-height:40px;background:none;border:0;color:var(--mut);font-size:22px;line-height:1;padding:0}
+/* пометка восстановленного из черновика значения */
+[data-from-draft]{position:relative}
+.field[data-from-draft]::after{content:'из черновика';position:absolute;right:10px;top:50%;transform:translateY(-50%);color:var(--mut);font-size:11px;font-weight:500;pointer-events:none}
+label[data-from-draft]:not(.field)::after,.chipbar[data-from-draft]::after,.seg[data-from-draft]::after,.chips[data-from-draft]::after{content:'из черновика';display:block;color:var(--mut);font-size:11px;font-weight:500;margin-top:2px}
+.late-note{display:block;color:var(--mut,#8e8e93);font-size:8px;font-weight:500;line-height:1.15;white-space:normal;overflow-wrap:normal;word-break:normal;letter-spacing:-.1px}
+.gc .sub.late-note{white-space:normal;font-size:8px;font-weight:500;color:var(--mut);margin-top:1px}
+.late-note>span{display:block}
+.gc .late-note,.gc .late-note>span{text-decoration:none}
+.gc.oor .late-note,.gc.oor .late-note *{text-decoration:none!important}.late-note>span{white-space:normal}

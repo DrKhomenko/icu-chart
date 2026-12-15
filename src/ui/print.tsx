@@ -31,7 +31,12 @@ function cellClass(c: PrintCell): string {
   return [c.night ? 'night' : '', c.third ? 'third' : '', c.oor ? 'oor' : '', c.kind === 'ord-done' ? 'ofilled' : c.kind === 'anes' ? 'afilled' : '', long ? 'wrap' : 'nowrap'].filter(Boolean).join(' ');
 }
 
-function CellView({ c }: { c: PrintCell }) {
+function CellView(p: { c: PrintCell }) {
+  const inner = CellBody(p);
+  return p.c.late ? <>{inner}<span className="b plate">{p.c.late}</span></> : inner;
+}
+function CellBody({ c }: { c: PrintCell }) {
+  const late = c.late ? <span className="b plate">{c.late}</span> : null;
   const bang = c.bang ? <span className="bang">!</span> : null;
   if (c.kind === 'done') return <><span className="a">{c.text}</span>{c.sub && <span className="b">{c.sub}</span>}</>;
   if (c.kind === 'skipped') return <>{bang}{bang ? ' ' : ''}<span className="a">{c.text}</span><span className="b">{c.sub || 'проп.'}</span></>;

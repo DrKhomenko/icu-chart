@@ -97,6 +97,8 @@ export interface MarkEvent extends Stamp {
   catheter?: import('../core/catheter').CatheterOp;
   /** Разовое назначение (kind === 'order'): шаг цепочки. Старые клиенты поле и этот kind игнорируют. */
   order?: import('../core/orders').OrderMeta;
+  /** Запись сохранена больше чем через 1 ч после времени измерения: время сохранения и инициалы. Старые клиенты поле игнорируют. */
+  lateEntry?: { savedAt: string; by: string } | null;
   /** Анестезия (kind === 'anesthesia'): шаг цепочки связи с наркозной картой. Старые клиенты поле и этот kind игнорируют. */
   anesthesia?: import('../core/anesthesia').AnesMeta;
   /** Жидкостная терапия (kind === 'fluid'): шаг мастера; rowId — id плана. Старые клиенты поле и этот kind игнорируют. */
@@ -219,9 +221,32 @@ export async function createNextDay(prev: PatientDay, date: string): Promise<Pat
 }
 
 export const CLOSED_ERR = 'Карта закрыта исходом — новые отметки не добавляются';
+const HOUR = 3600_000;
+/**
+ * «внесено позже»: мониторинг и анализы пишутся временем сохранения, поэтому время измерения — начало клетки часа;
+ * остальные отметки — по указанному времени события (введение, оценка).
+ */
+async function lateEntryFor(ev: MarkEvent): Promise<MarkEvent['lateEntry']> {
+  const saved = new Date(ev.createdAt).getTime();
+  let measured = new Date(ev.time).getTime();
+  if ((ev.kind === 'mon' || ev.kind === 'lab') && ev.slot >= 0) {
+    const day = await db.days.get(ev.patientDayId);
+    if (day) { const { slotStart } = await import('../core/day'); measured = slotStart(day.date, ev.slot).getTime(); }
+  }
+  if (!Number.isFinite(measured) || saved - measured <= HOUR) return undefined;
+  return { savedAt: ev.createdAt, by: ev.authorInitials || '' };
+}
+export function lateEntryText(e: { lateEntry?: { savedAt: string; by: string } | null } | null | undefined): string {
+  if (!e?.lateEntry) return '';
+  const hm = new Date(e.lateEntry.savedAt).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+  return 'внесено позже · ' + hm + (e.lateEntry.by ? ' · ' + e.lateEntry.by : '');
+}
+
 export async function addEvent(e: Omit<MarkEvent, 'id' | 'createdAt' | 'deviceId'>): Promise<MarkEvent> {
   if ((await db.days.get(e.patientDayId))?.closedAt) throw new Error(CLOSED_ERR);
   const ev: MarkEvent = { ...e, id: uuid(), createdAt: nowIso(), deviceId: deviceId() };
+  const late = await lateEntryFor(ev);
+  if (late) ev.lateEntry = late;
   await db.events.add(ev);
   return ev;
 }

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { labCellText } from '../core/print';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { db, getDefaultWindow, livePhotos, type MarkEvent, type Outcome, type Patient, type PatientDay, type Photo, type Prescription } from '../db/db';
+import { db, getDefaultWindow, livePhotos, lateEntryText, type MarkEvent, type Outcome, type Patient, type PatientDay, type Photo, type Prescription } from '../db/db';
 import { ensureCoursesOnDay, rxsOnDay } from '../db/courseApply';
 import { courseCounterText, isLastCourseDay, isMultiDayCourse, weightChanged } from '../core/course';
 import { catheterDay, catheterPlaceLabel, dayStart, hhmm, hourLabel, isNightSlot, isThirdHour, minutesIntoDay, ruDate, SLOTS, slotIndexOf } from '../core/day';
@@ -286,7 +286,7 @@ function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen, infViews, 
               const st = planned && !val ? stateOf({ kind: 'mon', rowId: r.id, slot: i }, day, rxs, events, now, win) : 'none';
               return (
                 <button key={i} className={nc(i, `${e?.carried ? 'carried' : ''} ${r.kind === 'text' ? 'txt' : ''} ${r.kind === 'bp' ? 'bp' : ''} ${val?.oor ? 'oor' : ''}`)} onClick={() => setOpen({ t: 'quick', slot: i })} aria-label={`${r.label} ${hourLabel(i)}`}>
-                  {val ? (r.id === 'mucosa' ? <MucosaCell v={e!.value} list={mucosa} /> : <>{r.kind === 'pm' ? showPm(val.main) : val.main}{val.sub && <span className="sub">{val.sub}</span>}</>) : <Dot st={st} small={st === 'planned'} mon />}
+                  {val ? (r.id === 'mucosa' ? <MucosaCell v={e!.value} list={mucosa} /> : <><span className="oorv">{r.kind === 'pm' ? showPm(val.main) : val.main}</span>{val.sub && <span className="sub">{val.sub}</span>}{e?.lateEntry && <span className="sub late-note">{lateEntryText(e).split(' · ').map((x, k) => <span key={k}>{x}</span>)}</span>}</>) : <Dot st={st} small={st === 'planned'} mon />}
                 </button>
               );
             })}
@@ -319,6 +319,7 @@ function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen, infViews, 
                   <Dot st={st} />
                   {m && <span className="sub">{m.authorInitials}</span>}
                   {m && st === 'done' && <span className="sub">{hhmm(m.time)}</span>}
+                  {m && m.lateEntry && <span className="sub late-note">{lateEntryText(m).split(' · ').map((x, k) => <span key={k}>{x}</span>)}</span>}
                 </button>
               );
             })}

@@ -111,6 +111,46 @@ export async function applyDom(root: HTMLElement, d: DomDraft): Promise<void> {
 
 const tick = () => new Promise<void>(r => setTimeout(r, 0));
 
+/**
+ * Пометка «из черновика»: контейнер восстановленного значения получает data-from-draft,
+ * пометка снимается при первой правке этого значения пользователем.
+ */
+const markHost = (el: HTMLElement): HTMLElement => (el.closest<HTMLElement>('.field, label, .chipbar, .seg, .chips') ?? el.parentElement ?? el);
+
+function markFromDraft(host: HTMLElement, targets: HTMLElement[]) {
+  host.setAttribute('data-from-draft', '1');
+  const clear = () => {
+    host.removeAttribute('data-from-draft');
+    for (const t of targets) { t.removeEventListener('input', clear); t.removeEventListener('change', clear); t.removeEventListener('click', clear); }
+  };
+  for (const t of targets) { t.addEventListener('input', clear); t.addEventListener('change', clear); t.addEventListener('click', clear); }
+}
+
+export function markRestoredDom(root: HTMLElement, base: DomDraft | null, d: DomDraft): void {
+  const list = fieldsOf(root);
+  list.forEach((el, i) => {
+    const k = fieldKey(list, i);
+    if (el instanceof HTMLInputElement && (el.type === 'checkbox' || el.type === 'radio')) {
+      if (k in d.checks && (!base || !!base.checks[k] !== el.checked) && d.checks[k] !== (base?.checks[k] ?? false)) markFromDraft(markHost(el), [el]);
+    } else if (k in d.fields && el.value === d.fields[k] && el.value !== (base?.fields[k] ?? '')) {
+      markFromDraft(markHost(el), [el]);
+    }
+  });
+  const baseChips = new Set(base?.chips ?? []);
+  const btns = buttonsOf(root);
+  btns.forEach((b, i) => {
+    const sig = chipSig(btns, i);
+    if (isChipOn(b) && d.chips.includes(sig) && !baseChips.has(sig)) {
+      const host = markHost(b);
+      markFromDraft(host, [...host.querySelectorAll<HTMLElement>('button')]);
+    }
+  });
+}
+
+export function clearDraftMarks(root: HTMLElement): void {
+  root.querySelectorAll('[data-from-draft]').forEach(el => el.removeAttribute('data-from-draft'));
+}
+
 export function readDraft(key: string): DomDraft | null {
   try {
     const raw = localStorage.getItem(DRAFT_PREFIX + key);

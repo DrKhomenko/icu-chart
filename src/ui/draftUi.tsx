@@ -1,20 +1,18 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
-import { applyDom, draftScope, hhmm, isSaveButton, readDraft, removeDraft, sameDom, snapshotDom, writeDraft, type DomDraft } from './domDraft';
+import { applyDom, markRestoredDom, clearDraftMarks, draftScope, hhmm, isSaveButton, readDraft, removeDraft, sameDom, snapshotDom, writeDraft, type DomDraft } from './domDraft';
 import { pushBackGuard } from './backGuard';
 
-export function DraftBar({ t, onContinue, onDelete, pending }: { t: number; onContinue: () => void; onDelete: () => void; pending: boolean }) {
+export function DraftBar({ t, onContinue, onDelete }: { t: number; onContinue: () => void; onDelete: () => void; pending?: boolean }) {
   return <div className="draftbar" role="status">
-    <span className="draftbar-t">Восстановлен черновик · {hhmm(t)}</span>
-    <span className="draftbar-b">
-      {pending && <button type="button" className="btn sm pri" onClick={onContinue}>Продолжить</button>}
-      <button type="button" className="btn sm sec" onClick={onDelete}>Удалить</button>
-    </span>
+    <button type="button" className="draftbar-open" onClick={onContinue}>Восстановлен черновик · {hhmm(t)}</button>
+    <button type="button" className="draftbar-x" aria-label="Сбросить черновик" onClick={onDelete}>×</button>
   </div>;
 }
 
 /** Черновик листа: пишет снимок формы на каждое изменение, при открытии предлагает восстановить. */
-export function useSheetDraft(ref: RefObject<HTMLDivElement | null>, title: string, enabled: boolean) {
+export function useSheetDraft(ref: RefObject<HTMLElement | null>, title: string, enabled: boolean) {
   const keyRef = useRef<string>('');
+  const baseRef = useRef<() => DomDraft | null>(() => null);
   const [offer, setOffer] = useState<{ t: number; d: DomDraft } | null>(null);
   const offerRef = useRef(offer); offerRef.current = offer;
   const [restoredNote, setRestoredNote] = useState<number | null>(null);
@@ -25,6 +23,7 @@ export function useSheetDraft(ref: RefObject<HTMLDivElement | null>, title: stri
     const key = `${draftScope()}|${title}`;
     keyRef.current = key;
     let base: DomDraft | null = null;
+    baseRef.current = () => base;
     let applying = false;
     let saved = false;
     let alive = true;
@@ -74,10 +73,11 @@ export function useSheetDraft(ref: RefObject<HTMLDivElement | null>, title: stri
     if (!offer || !root) return;
     setOffer(null);
     await applyDom(root, offer.d);
+    markRestoredDom(root, baseRef.current(), offer.d);
     writeDraft(keyRef.current, { ...snapshotDom(root), t: offer.t });
     setRestoredNote(offer.t);
   };
-  const del = () => { removeDraft(keyRef.current); setOffer(null); setRestoredNote(null); };
+  const del = () => { removeDraft(keyRef.current); setOffer(null); setRestoredNote(null); if (ref.current) clearDraftMarks(ref.current); };
   return { offer, restoredNote, cont, del, dismissNote: () => setRestoredNote(null) };
 }
 

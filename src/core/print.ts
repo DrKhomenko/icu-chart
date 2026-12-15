@@ -1,5 +1,6 @@
 // Печатный лист суток ОРИТ: модель, клетки сетки и разбивка на страницы A4 альбом.
 // Номер «стр. N из M» ставится своей вёрсткой: в Safari / Chrome @page { @bottom-* } не даёт «из M».
+import { lateEntryText } from '../db/db';
 import type { EditLog, InfEvent, MarkEvent, Outcome, Patient, PatientDay, Prescription } from '../db/db';
 import { ageText } from './age';
 import { overdueCount, monSlots, rxSlots, stateOf } from './compute';
@@ -70,6 +71,8 @@ export interface PrintCell {
   third: boolean;
   oor: boolean;
   carried: boolean;
+  /** «внесено позже · ЧЧ:ММ · инициалы», если сохранено больше чем через 1 ч после измерения. */
+  late?: string;
   /** Мелкая строка курсивом (разовые: «назначено 14:00»). */
   note?: string;
   /** Разовое «не выполнено»: значок заметки ✎. */
@@ -271,7 +274,7 @@ function monCell(e: MarkEvent | undefined, rowId: string, slot: number, planned:
     const skipped = e.status === 'skipped';
     return {
       text: v.text, sub: v.sub, kind: skipped ? 'skipped' : 'value', bang: skipped,
-      night, third, oor: v.oor, carried: !!e.carried,
+      night, third, oor: v.oor, carried: !!e.carried, late: lateEntryText(e) || undefined,
     };
   }
   if (st === 'overdue') return { text: '', kind: 'overdue', bang: true, night, third, oor: false, carried: false };
@@ -285,7 +288,7 @@ function rxCell(e: MarkEvent | undefined, planned: boolean, st: string, slot: nu
     if (e.status === 'skipped') {
       return { text: e.authorInitials || 'проп.', sub: 'проп.', kind: 'skipped', bang: true, night, third, oor: false, carried: false };
     }
-    return { text: e.authorInitials || '✓', sub: hhmm(e.time), kind: 'done', bang: false, night, third, oor: false, carried: false };
+    return { text: e.authorInitials || '✓', sub: hhmm(e.time), kind: 'done', bang: false, night, third, oor: false, carried: false, late: lateEntryText(e) || undefined };
   }
   if (st === 'overdue') return { text: '', kind: 'overdue', bang: true, night, third, oor: false, carried: false };
   if (planned) return { text: '', kind: 'planned', bang: false, night, third, oor: false, carried: false };
