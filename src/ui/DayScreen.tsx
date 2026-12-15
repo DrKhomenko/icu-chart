@@ -21,6 +21,7 @@ import { countsByDay, type DayCounts } from '../core/audit';
 import { buildPages, DayPrintView } from './print';
 import { useNow, useRefList } from './common';
 import { isOffFormularyName, OFF_FORMULARY_LABEL } from '../core/formulary';
+import { rxVolume } from '../core/volume';
 import { PhotoSheet } from './PhotoSheet';
 import { HourMenu, OrderCell, OrderPlaceSheet, OrderSheet, pickForCell } from './OrderSheets';
 import { liveOrders, orderTypeOf, ORDER_TYPES } from '../core/orders';
@@ -185,7 +186,7 @@ export function DayScreen({ dayId, onBack, onOpen, topRight }: { dayId: string; 
   );
 }
 
-function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen, infViews, anes, locked, weightKg, drugs }: { infViews: InfusionView[]; anes: AnesSeg[]; locked: boolean; weightKg: number | null; day: PatientDay; rxs: Prescription[]; events: MarkEvent[]; photos: Photo[]; now: Date; win: number | null; nowSlot: number | null; setOpen: (o: Open) => void; drugs: { name: string }[] }) {
+function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen, infViews, anes, locked, weightKg, drugs }: { infViews: InfusionView[]; anes: AnesSeg[]; locked: boolean; weightKg: number | null; day: PatientDay; rxs: Prescription[]; events: MarkEvent[]; photos: Photo[]; now: Date; win: number | null; nowSlot: number | null; setOpen: (o: Open) => void; drugs: { name: string; bolusUnit?: string; criUnit?: string }[] }) {
   const slots = useMemo(() => Array.from({ length: SLOTS }, (_, i) => i), []);
   const mins = minutesIntoDay(day.date, now);
   const monLatest = useMemo(() => {
@@ -253,7 +254,7 @@ function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen, infViews, 
               <span className="n">{rx.drug}</span>
               {isOffFormularyName(rx.drug, drugs) ? <span className="pill neutral">{OFF_FORMULARY_LABEL}</span> : null}
               {cnt ? <span className="tag course-tag">{cnt}{last ? ' · последние сутки' : ''}</span> : null}
-              <span className="s rxl"><RxLine rx={rx} /></span>
+              <span className="s rxl"><RxLine rx={rx} volume={(() => { const v = rxVolume(rx, weightKg, drugs.find(d => d.name.toLowerCase() === rx.drug.trim().toLowerCase())); return v?.ok ? v.text : null; })()} /></span>
               {wchg ? <span className="pill amber course-wt">вес изменился — проверьте дозу</span> : null}
             </button>
             {(rx.freqKind === 'prn' || rx.freqKind === 'cri') && <div className="bandlab"><span className={rx.freqKind === 'cri' ? 'cri' : ''}>{rx.freqKind === 'cri' ? 'CRI — см. инфузию' : 'по требованию'}</span></div>}
@@ -333,8 +334,8 @@ function Sheets(p: { anesEvents: MarkEvent[]; outcome: Outcome | null; locked: b
   }
 }
 
-export function RxLine({ rx }: { rx: RxLike }) {
-  return <>{rxParts(rx).map((p, i) => <span key={i}>{i > 0 ? ' · ' : null}{p.kind === 'nodose' ? <span className="pill amber">нет дозы</span> : p.text}</span>)}</>;
+export function RxLine({ rx, volume }: { rx: RxLike; volume?: string | null }) {
+  return <>{rxParts(rx).map((p, i) => <span key={i}>{i > 0 ? ' · ' : null}{p.kind === 'nodose' ? <span className="pill amber">нет дозы</span> : p.text}</span>)}{volume ? <b className="vol"> · {volume}</b> : null}</>;
 }
 
 function MucosaCell({ v, list }: { v: MonValue | null; list: readonly Mucosa[] }) {

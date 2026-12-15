@@ -251,6 +251,8 @@ input,textarea,select{font:inherit;color:inherit;background:none;border:0;outlin
 /* Счётчик курса и предупреждение о весе — отдельные строки в узкой колонке, не обрезаются. */
 .tag.course-tag{display:inline-flex;align-self:flex-start;margin:4px 0 2px;white-space:normal;text-align:left;line-height:1.2;max-width:100%}
 .gl .pill.course-wt{margin:4px 0 0;align-self:flex-start;white-space:normal;text-align:left;line-height:1.25;max-width:100%;font-size:11px;min-height:22px;padding:3px 8px}
+.dose-vol b{font-size:22px;font-weight:700}
+.rxl .vol{font-size:13px;font-weight:700;color:var(--txt)}
 
 /* Клинические шкалы: тексты из справочника, без рисунков. */
 .scalecard .scaleitem{display:block;width:100%;text-align:left;padding:8px 0;border-top:1px solid var(--line);background:none}

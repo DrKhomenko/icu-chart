@@ -18,6 +18,7 @@ import { validateBirth } from '../core/age';
 import { drugDoseHint } from '../core/reference';
 import { isOffFormularyName, OFF_FORMULARY_LABEL } from '../core/formulary';
 import { CONC_UNITS, formatTabQty, isTabletUnit, parseTabQty, TAB_FRACTIONS, tabMg, tabMismatch } from '../core/tablets';
+import { doseVolume, formatMl, givenVolume, rxVolume, type Volume } from '../core/volume';
 import { Field, InitialsPicker, Sheet, StaffPick, Toast, useInitials, useRefList } from './common';
 import { Dot, RxLine } from './DayScreen';
 import { LabPhotoSheet } from './LabPhotoSheet';
@@ -204,7 +205,14 @@ export function RxSheet({ day, rx, species, weightKg, onClose }: { day: PatientD
         <div className="field w"><label>Препарат{drugs.length ? ' (можно выбрать из справочника)' : ''}</label>
           <input list="drug-ref" value={f.drug} autoFocus={!rx} onChange={e => {
             const v = e.target.value, d = drugs.find(x => x.name.toLowerCase() === v.trim().toLowerCase());
-            setF(d ? { ...f, drug: d.name, concentration: f.concentration || d.concentration, concUnit: d.concUnit || f.concUnit, route: !routeTouched.current ? (initialRoute(routes, getLastRoute(), d.defaultRoute) || f.route) : f.route } : { ...f, drug: v });
+            if (!d) { setF({ ...f, drug: v }); return; }
+            const changed = d.name !== f.drug;
+            setF({
+              ...f, drug: d.name,
+              concentration: changed ? d.concentration : f.concentration,
+              concUnit: changed && d.concUnit ? d.concUnit : f.concUnit,
+              route: !routeTouched.current ? (initialRoute(routes, getLastRoute(), d.defaultRoute) || f.route) : f.route,
+            });
           }} />
           <datalist id="drug-ref">{drugs.map(d => <option key={d.name} value={d.name} />)}</datalist>
           {isOffFormularyName(f.drug, drugs) ? <div className="info w" style={{ marginTop: 6 }}>Запись сохранится с меткой «{OFF_FORMULARY_LABEL}». В справочник препарат не попадёт.</div> : null}</div>
@@ -226,8 +234,10 @@ export function RxSheet({ day, rx, species, weightKg, onClose }: { day: PatientD
               {hint ? <div className="info w" style={{ alignSelf: 'center' }}>{hint}</div> : null}
             </>;
           }
+          const vol = doseVolume({ dose: f.doseMgKg, doseUnit: unit, weightKg, concentration: f.concentration, concUnit: f.concUnit });
           return <>
             <Field label={unit ? `Доза, ${unit}` : 'Доза'} value={f.doseMgKg} inputMode="decimal" onChange={s('doseMgKg')} />
+            <VolumeLine vol={vol} emptyUnit={kind === 'cri' && !unit && !!f.doseMgKg.trim()} />
             {hint ? <div className="info w" style={{ alignSelf: 'center' }}>{hint}</div> : null}
           </>;
         })()}
@@ -266,7 +276,6 @@ export function RxSheet({ day, rx, species, weightKg, onClose }: { day: PatientD
           : 'На новые сутки (с 12:00) назначение переносится само с той же дозой, путём и кратностью. Дозу по новому весу не пересчитываем.'
       }</div>
       {rx && isMultiDayCourse(rx) && courseCounterText(rx, day.date, day.date) ? <div className="info" style={{ marginTop: 8 }}>{courseCounterText(rx, day.date, day.date)}</div> : null}
-      <div className="muted small" style={{ marginTop: 8 }}>Пересчёт мг/кг → мл по весу дня появится на этапе 3.</div>
       <MeLine />
       <div className="actions sticky-actions">
         {rx && !rx.cancelledAt && (confirmCancel
@@ -378,8 +387,16 @@ export function QuickEntry({ day, slot, events, species, onClose, onSlot }: { sp
   );
 }
 
+function VolumeLine({ vol, emptyUnit }: { vol: Volume | null; emptyUnit?: boolean }) {
+  if (emptyUnit) return <div className="muted small w">Единица CRI в справочнике не указана — объём не считаю.</div>;
+  if (!vol) return null;
+  if (!vol.ok) return <div className="muted small w">{vol.reason}</div>;
+  return <div className="info w dose-vol">Объём: <b>{vol.text}</b></div>;
+}
+
 export function MarkSheet({ day, task, rxs, events, weightKg, now, win, onClose, onNext }: { day: PatientDay; task: Task; rxs: Prescription[]; events: MarkEvent[]; weightKg: number | null; now: Date; win: number | null; onClose: () => void; onNext: (t: Task) => void }) {
   const [me] = useInitials();
+  const drugs = useRefList('drugs');
   const rx = rxs.find(r => r.id === task.rowId)!;
   const st = stateOf(task, day, rxs, events, now, win);
   const last = events.filter(e => e.kind === 'rx' && e.rowId === task.rowId && e.slot === task.slot).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
@@ -387,6 +404,9 @@ export function MarkSheet({ day, task, rxs, events, weightKg, now, win, onClose,
   const [time, setTime] = useState(hhmm(now)); const [dose, setDose] = useState(''); const [unit, setUnit] = useState(isTabletUnit(rx.concUnit) ? 'таб' : 'мл'); const [reason, setReason] = useState('');
   const [err, setErr] = useState(''); const [toast, setToast] = useState('');
   const closed = st === 'done' || st === 'skipped';
+  const drug = drugs.find(x => x.name.toLowerCase() === rx.drug.trim().toLowerCase());
+  const prescribed = rxVolume(rx, weightKg, drug);
+  const fact = mode === 'done' && unit !== 'мл' && unit !== 'таб' ? givenVolume(dose, unit, rx.concentration, rx.concUnit) : null;
   const confirm = async () => {
     const e = validateMark({ status: mode, reason, authorInitials: me, dose: doseWithUnit(dose, unit) }); if (e) { setErr(e); return; }
     if (mode === 'done' && !/^([01]?\d|2[0-3]):[0-5]\d$/.test(time)) { setErr('Время в формате ЧЧ:ММ'); return; }
@@ -400,8 +420,10 @@ export function MarkSheet({ day, task, rxs, events, weightKg, now, win, onClose,
   return (
     <Sheet key={task.rowId + task.slot} title={`${rx.drug} · ${hourLabel(task.slot)}:00`} onClose={onClose}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}><Dot st={st} /><b style={{ fontSize: 17 }}>{STATE_LABEL[st] || 'не запланировано'}</b></div>
-      <div className="info"><RxLine rx={rx} />
-        <div className="muted small">Назначил: {rx.prescribedBy} · вес дня: {weightKg ? `${String(weightKg).replace('.', ',')} кг` : 'не внесён'}</div></div>
+      <div className="info"><RxLine rx={rx} volume={prescribed?.ok ? prescribed.text : null} />
+        <div className="muted small">Назначил: {rx.prescribedBy} · вес дня: {weightKg ? `${String(weightKg).replace('.', ',')} кг` : 'не внесён'}</div>
+        {prescribed?.ok && <div style={{ marginTop: 6 }}>К введению: <b>{prescribed.text}</b></div>}
+        {prescribed && !prescribed.ok && <div className="muted small" style={{ marginTop: 6 }}>{prescribed.reason}</div>}</div>
       {closed && last ? <>
         <div className="info" style={{ marginTop: 10 }}>
           {last.status === 'done' ? <>Сделано в <b>{hhmm(last.time)}</b> · <b>{last.authorInitials}</b>{last.value ? <> · {String(last.value)}</> : null}</>
@@ -418,7 +440,10 @@ export function MarkSheet({ day, task, rxs, events, weightKg, now, win, onClose,
         <div className="fields" style={{ marginTop: 12 }}>
           {mode === 'done' ? <>
             <Field label="Время, ЧЧ:ММ" value={time} inputMode="numeric" onChange={x => { setTime(normTime(x)); setErr(''); }} />
-            <div className="field dosef"><label>Факт. доза (обязательно)</label><div className="dose"><input value={dose} inputMode="decimal" onChange={e => { setDose(e.target.value); setErr(''); }} placeholder={unit} /><span className="unit">{unit}</span></div></div>
+            <div className="field dosef"><label>Факт. доза (обязательно)</label><div className="dose"><input value={dose} inputMode="decimal" onChange={e => { setDose(e.target.value); setErr(''); }} placeholder={prescribed?.ok && prescribed.per === 'dose' && unit === 'мл' ? formatMl(prescribed.ml) : unit} /><span className="unit">{unit}</span></div></div>
+            {prescribed?.ok && prescribed.per === 'dose' && <div className="w"><button type="button" className="link" onClick={() => { setUnit('мл'); setDose(formatMl(prescribed.ml)); setErr(''); }}>Вписать {prescribed.text}</button></div>}
+            {fact?.ok && <div className="info w">По введённой дозе: <b>{fact.text}</b></div>}
+            {fact && !fact.ok && <div className="muted small w">{fact.reason}</div>}
             <div className="w"><div className="seg">{['мл', 'мг', 'мкг', 'ЕД', 'таб'].map(u => <button key={u} className={unit === u ? 'on' : ''} onClick={() => setUnit(u)}>{u}</button>)}</div></div>
             {unit === 'таб' && <div className="w"><div className="seg">{TAB_FRACTIONS.map(t => <button key={t} className={dose.trim() === t ? 'on' : ''} onClick={() => { setDose(t); setErr(''); }}>{t}</button>)}</div></div>}
           </> : <Field label="Причина (обязательно)" value={reason} onChange={x => { setReason(x); setErr(''); }} wide autoFocus />}

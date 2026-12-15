@@ -12,6 +12,7 @@ import { MON_ROWS, MON_ROW_BY_ID } from './rows';
 import { resultDetails, scaleById } from './scales';
 import { severityLabel, severityOf } from './severity';
 import { labeledDrugName } from './formulary';
+import { rxVolume } from './volume';
 import { anesForDay, anesSpanText } from './anesthesia';
 import { liveOrders, orderCellText, orderState, orderTypeOf, ORDER_TYPES, type OrderView } from './orders';
 import type { CellState } from './state';
@@ -321,7 +322,7 @@ export function buildPrintSheet(input: {
   generatedAt: Date;
   defaultWindow: number | null;
   moduleVersion?: string;
-  drugs?: { name: string }[];
+  drugs?: { name: string; bolusUnit?: string; criUnit?: string }[];
   /** События анестезии всех суток этого пациента (анестезия через 12:00 видна на обоих листах). Без них — как раньше, только события этих суток. */
   anesEvents?: MarkEvent[];
 }): PrintSheetModel {
@@ -384,7 +385,9 @@ export function buildPrintSheet(input: {
     });
     const cnt = courseCounterText(rx, day.date, startDateOf(rx, day.date));
     const last = isMultiDayCourse(rx) && isLastCourseDay(rx, day.date, startDateOf(rx, day.date));
-    const parts = [rxLine(rx), cnt ? (last ? `${cnt} · последние сутки` : cnt) : '', rx.cancelledAt ? 'отменено' : '', weightChanged(rx, weightKg) ? 'вес изменился — проверьте дозу' : ''].filter(Boolean);
+    const drug = drugs.find(d => d.name.toLowerCase() === rx.drug.trim().toLowerCase());
+    const vol = rxVolume(rx, weightKg, drug);
+    const parts = [rxLine(rx), vol?.ok ? vol.text : '', cnt ? (last ? `${cnt} · последние сутки` : cnt) : '', rx.cancelledAt ? 'отменено' : '', weightChanged(rx, weightKg) ? 'вес изменился — проверьте дозу' : ''].filter(Boolean);
     gridRows.push({
       id: `rx-${rx.id}`,
       kind: 'rx',

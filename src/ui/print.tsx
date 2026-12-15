@@ -14,7 +14,7 @@ export function buildPages(input: {
   now: Date;
   generatedAt: Date;
   defaultWindow: number | null;
-  drugs?: { name: string }[];
+  drugs?: { name: string; bolusUnit?: string; criUnit?: string }[];
   anesEvents?: MarkEvent[];
 }): { model: PrintSheetModel; pages: PrintPage[] } {
   const model = buildPrintSheet(input);

@@ -12,5 +12,5 @@ export function validateMark(m: { status: 'done' | 'skipped'; reason?: string; a
   if (m.status === 'done' && !m.dose?.trim()) return 'Укажите фактическую дозу или объём';
   return null;
 }
-/** Доза считается только при весе дня > 0 (сам расчёт мг/кг → мл — этап 3). */
+/** Доза в мл считается только при весе дня > 0. */
 export function canCalcDose(weightKg: number | null | undefined): boolean { return weightKg != null && weightKg > 0; }
