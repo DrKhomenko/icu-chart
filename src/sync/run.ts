@@ -112,12 +112,12 @@ export function runSync(opts: { manual?: boolean } = {}): Promise<SyncResult | n
   return p;
 }
 
-/** Автосинхронизация: при запуске, раз в 2 минуты, при возвращении сети и на экран, и через 8 секунд после правки. Вернуть функцию остановки. */
+/** Автосинхронизация: при запуске, раз в 15 секунд, при возвращении сети и на экран, и через 8 секунд после правки. Вернуть функцию остановки. */
 export function startAutoSync(): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const kick = () => { void runSync(); };
   const later = () => { if (timer) clearTimeout(timer); timer = setTimeout(kick, 8000); };
-  const iv = setInterval(kick, 120_000);
+  const iv = setInterval(kick, 15_000);
   const vis = () => { if (document.visibilityState === 'visible') kick(); };
   window.addEventListener('online', kick);
   document.addEventListener('visibilitychange', vis);
