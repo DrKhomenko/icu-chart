@@ -13,6 +13,7 @@ import { hhmm } from '../core/day';
 import { diffNorms, emptyNorms, type Flag, type NormSet, type NormsData } from '../core/norms';
 import { SYNC_TABLES, stampMs } from '../sync/core';
 import { notifyLocalChange } from '../sync/bus';
+import { isWard, type WardId } from '../core/ward';
 
 /** Время последней правки записи (ставится автоматически, нужно синхронизации). У старых записей нет — берётся время создания. */
 export interface Stamp { updatedAt?: string }
@@ -22,8 +23,16 @@ export interface Patient extends Stamp {
   birthDate?: string; ageYears?: string; ageMonths?: string; ageAsOf?: string;
   /** Владелец (необязательно, свободный текст). У старых записей поля нет. */
   ownerName?: string;
+  /** Палата: кошачий, собачий или инфекция. Нет у старых записей — тогда палата берётся по виду. */
+  ward?: WardId | '';
 }
-export interface Catheter { type: string; size: string; placedOn: string }
+export interface Catheter {
+  type: string; size: string; placedOn: string;
+  /** Нет у старых записей. new — новая постановка, replace — замена. */
+  placement?: '' | 'new' | 'replace';
+  /** Кто поставил. Нет у старых записей. */
+  placedBy?: string;
+}
 export interface RowFreq { everyH: number | null; fromHour: number | null }
 export interface Infusion { solution: string; rate: string; rateUnit?: string; additives: string }
 export interface Diet { diet: string; dailyVolume: string; feedings: string; portion: string; percentRer: string; water: string }
@@ -172,9 +181,10 @@ export const emptyDay = (patientId: string, date: string): PatientDay => ({
   createdAt: nowIso(), deviceId: deviceId(),
 });
 
-export async function createPatientDay(p: { code: string; name: string; species: string } & Pick<Patient, 'birthDate' | 'ageYears' | 'ageMonths' | 'ageAsOf' | 'ownerName'>, date: string, header: Partial<PatientDay>): Promise<PatientDay> {
+export async function createPatientDay(p: { code: string; name: string; species: string } & Pick<Patient, 'birthDate' | 'ageYears' | 'ageMonths' | 'ageAsOf' | 'ownerName' | 'ward'>, date: string, header: Partial<PatientDay>): Promise<PatientDay> {
   const patient: Patient = { id: uuid(), code: p.code, name: p.name, species: p.species, createdAt: nowIso(), deviceId: deviceId() };
   for (const k of ['birthDate', 'ageYears', 'ageMonths', 'ageAsOf', 'ownerName'] as const) if (p[k]) patient[k] = p[k];
+  if (isWard(p.ward)) patient.ward = p.ward;
   const day = { ...emptyDay(patient.id, date), ...header };
   await db.transaction('rw', db.patients, db.days, async () => { await db.patients.add(patient); await db.days.add(day); });
   return day;

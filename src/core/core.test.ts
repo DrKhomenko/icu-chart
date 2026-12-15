@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { calcMap, makeBp } from './vitals';
 import { cellState, latestMark } from './state';
 import { applyCarryForward, previousValues } from './carry';
-import { admitOptions, canCreateAdmit, catheterDay, dayKeyFor, dayStart, HOURS, hourLabel, isNightSlot, minutesIntoDay, needsAdmitChoice, nextDayKey, ruDateLong, slotIndexOf, slotStart, slotsEvery } from './day';
+import { admitOptions, canCreateAdmit, catheterDay, catheterPlaceLabel, dayKeyFor, dayStart, HOURS, hourLabel, isNightSlot, minutesIntoDay, needsAdmitChoice, nextDayKey, ruDateLong, slotIndexOf, slotStart, slotsEvery } from './day';
 import { parseWeight, validateMark, canCalcDose } from './validate';
 import { nextRxInHour, overdueCount } from './compute';
 import { emptyDay, type MarkEvent, type Prescription } from '../db/db';
@@ -51,6 +51,9 @@ describe('сутки 12:00 → 11:00', () => {
     expect(catheterDay('2026-11-25', '2026-11-25')).toBe(1);
     expect(catheterDay('2026-11-25', '2026-11-27')).toBe(3);
     expect(catheterDay('', '2026-11-27')).toBeNull();
+    expect(catheterPlaceLabel(undefined)).toBe('');
+    expect(catheterPlaceLabel('new')).toBe('новая постановка');
+    expect(catheterPlaceLabel('replace')).toBe('замена');
   });
 });
 

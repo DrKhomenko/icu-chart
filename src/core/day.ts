@@ -43,6 +43,10 @@ export function ruDate(key: string): string { const [y, m, d] = key.split('-'); 
 /** Короткая дата без года: 27.11 — для узкого экрана. */
 export function ruDateShort(key: string): string { const [, m, d] = key.split('-'); return `${d}.${m}`; }
 
+/** Новая постановка или замена. Пусто у старых записей. */
+export function catheterPlaceLabel(p: string | undefined | null): string {
+  return p === 'new' ? 'новая постановка' : p === 'replace' ? 'замена' : '';
+}
 /** День катетера: дата постановки = день 1. */
 export function catheterDay(placedOn: string | undefined, key: string): number | null {
   if (!placedOn) return null;

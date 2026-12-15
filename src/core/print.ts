@@ -4,7 +4,7 @@ import type { InfEvent, MarkEvent, Outcome, Patient, PatientDay, Prescription } 
 import { ageText } from './age';
 import { overdueCount, monSlots, rxSlots, stateOf } from './compute';
 import { courseCounterText, isLastCourseDay, isMultiDayCourse, startDateOf, weightChanged } from './course';
-import { hhmm, hourLabel, HOURS, isNightSlot, isThirdHour, nextDayKey, ruDateShort, SLOTS } from './day';
+import { catheterPlaceLabel, hhmm, hourLabel, HOURS, isNightSlot, isThirdHour, nextDayKey, ruDateShort, SLOTS } from './day';
 import { buildInfusions, fmtMl, infusionTotal, rateText, sumTotals } from './infusion';
 import { rxLine, showPm } from './lists';
 import { outcomeLabel } from './outcome';
@@ -471,6 +471,7 @@ export function buildPrintSheet(input: {
 
   const notes: PrintNoteRow[] = [];
   if (day.attention.trim()) notes.push({ text: `Внимание: ${day.attention.trim()}` });
+  if ((day.handoverNote ?? '').trim()) notes.push({ text: `Комментарий смены: ${day.handoverNote!.trim()}` });
   const slotNotes = events
     .filter(e => e.note && e.note.trim() && e.status !== 'void')
     .sort((a, b) => a.time.localeCompare(b.time) || a.createdAt.localeCompare(b.createdAt));
@@ -497,7 +498,13 @@ export function buildPrintSheet(input: {
     if (bits.length) dietLines.push(bits.join(' · '));
   }
 
-  const cath = [day.catheter.type, day.catheter.size].filter(Boolean).join(' ');
+  const cath = [
+    day.catheter.type,
+    day.catheter.size,
+    catheterPlaceLabel(day.catheter.placement),
+    day.catheter.placedOn ? `с ${ruDateShort(day.catheter.placedOn)}` : '',
+    day.catheter.placedBy ? `поставил ${day.catheter.placedBy}` : '',
+  ].filter(Boolean).join(' ');
   const outcomeText = outcome
     ? [outcomeLabel(outcome.kind), hhmm(outcome.time), new Date(outcome.time).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric' }), outcome.doctor].filter(Boolean).join(' · ')
     : '';

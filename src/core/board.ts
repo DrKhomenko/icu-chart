@@ -9,6 +9,7 @@ import { rxParts } from './lists';
 import { MON_ROWS } from './rows';
 import { scaleById } from './scales';
 import { severityLabel, severityOf, severityRank, type Severity } from './severity';
+import { wardOf, type WardId } from './ward';
 
 /** Утверждённые шкалы боли (не BCS, не стул, не mGCS). */
 export const PAIN_SCALE_IDS = ['csu_canine_acute_pain', 'csu_feline_acute_pain', 'feline_grimace_scale'] as const;
@@ -38,6 +39,8 @@ export interface BoardPatient {
   skipped: ShiftItem[];
   overdueList: ShiftItem[];
   handoverNote: string;
+  /** Палата для доски. Пусто — вид не кошка и не собака, и палату не назначили. */
+  ward: WardId | '';
 }
 
 export function soonRx(
@@ -157,6 +160,7 @@ export function buildBoardPatient(input: {
     skipped: skippedOnDay(rxs, events),
     overdueList: overdueListOf(day, rxs, events, now, defaultWindow),
     handoverNote: day.handoverNote ?? '',
+    ward: wardOf(patient),
   };
 }
 

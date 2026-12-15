@@ -84,6 +84,17 @@ describe('печатный лист суток', () => {
     expect(model.weightText).toBe('вес не указан');
     expect(model.severity).toBe('Критический');
     expect(model.problems).toBe('гастроэнтерит');
+    expect(model.catheter).toContain('в/в');
+    expect(model.catheter).toContain('22G');
+    expect(model.catheter).not.toMatch(/поставил|замена|новая постановка/);
+    const withCath = buildPrintSheet({
+      day: day({ catheter: { type: 'в/в', size: '20G', placedOn: '2026-11-26', placement: 'replace', placedBy: 'Иванова' }, handoverNote: 'следить за диурезом' }),
+      patient: patient(), rxs: [], events: [], infEvents: [], outcome: null,
+      now: NOW, generatedAt: NOW, defaultWindow: null,
+    });
+    expect(withCath.catheter).toContain('замена');
+    expect(withCath.catheter).toContain('поставил Иванова');
+    expect(withCath.notes.some(n => n.text?.includes('Комментарий смены') && n.text.includes('диурезом'))).toBe(true);
   });
 
   it('вес в шапке, курс «день N из M», сделано / пропущено «!» / просрочено «!»', () => {

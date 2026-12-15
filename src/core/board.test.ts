@@ -95,6 +95,7 @@ describe('доска отделения и передача смены', () => {
     expect(row.rxs[0].course).toBe('день 2 из 5');
     expect(row.skipped.some(s => s.label === 'Амоксициллин' && s.author === 'ПВ')).toBe(true);
     expect(row.handoverNote).toBe('следить за рвотой');
+    expect(row.ward).toBe('dogs');
     expect(ownerKeysInBoard(row)).toEqual([]);
   });
 

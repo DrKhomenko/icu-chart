@@ -3,7 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { db, getDefaultWindow, livePhotos, type MarkEvent, type Outcome, type Patient, type PatientDay, type Photo, type Prescription } from '../db/db';
 import { ensureCoursesOnDay, rxsOnDay } from '../db/courseApply';
 import { courseCounterText, isLastCourseDay, isMultiDayCourse, weightChanged } from '../core/course';
-import { catheterDay, dayStart, hhmm, hourLabel, isNightSlot, isThirdHour, minutesIntoDay, ruDate, SLOTS, slotIndexOf } from '../core/day';
+import { catheterDay, catheterPlaceLabel, dayStart, hhmm, hourLabel, isNightSlot, isThirdHour, minutesIntoDay, ruDate, SLOTS, slotIndexOf } from '../core/day';
 import { crtShort, mucosaColor, parseMucosa, rxParts, showPm, type Mucosa, type RxLike } from '../core/lists';
 import { monSlots, rxSlots, stateOf, type Task } from '../core/compute';
 import { MON_ROWS } from '../core/rows';
@@ -27,7 +27,8 @@ import { HourMenu, OrderCell, OrderPlaceSheet, OrderSheet, pickForCell } from '.
 import { liveOrders, orderTypeOf, ORDER_TYPES } from '../core/orders';
 import { AnesSheet, AnesStartSheet, anesButtonLabel } from './AnesthesiaSheets';
 import { activeAnes, anesForDay, anesSpanText, liveAnes, type AnesSeg } from '../core/anesthesia';
-import { FreqSheet, HeaderSheet, LabSheet, MarkSheet, QuickEntry, RxSheet, BlockSheet, WeightSheet } from './sheets';
+import { FreqSheet, HeaderSheet, LabSheet, MarkSheet, QuickEntry, RxSheet, BlockSheet, ShiftCommentCard, WeightSheet } from './sheets';
+import { wardLabel, wardOf } from '../core/ward';
 
 export type Open =
   | { t: 'header' } | { t: 'weight' } | { t: 'freq'; rowId: string } | { t: 'rx'; rx?: Prescription }
@@ -134,7 +135,8 @@ export function DayScreen({ dayId, onBack, onOpen, topRight }: { dayId: string; 
               {w && <span>{`${new Date(w.time).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' })} ${hhmm(w.time)} · ${w.authorInitials}`}</span>}
             </button>
             <div className="kv"><span>Катетер</span><b>{[day.catheter.type, day.catheter.size].filter(Boolean).join(' ') || '—'}</b>
-              {day.catheter.placedOn && <span>с {ruDate(day.catheter.placedOn)} · день {cDay ?? '—'}</span>}</div>
+              <span>{[catheterPlaceLabel(day.catheter.placement), day.catheter.placedOn ? `с ${ruDate(day.catheter.placedOn)} · день ${cDay ?? '—'}` : '', day.catheter.placedBy || ''].filter(Boolean).join(' · ') || '—'}</span></div>
+            <div className="kv"><span>Палата</span><b>{wardLabel(wardOf(patient ?? {})) || 'не назначена'}</b></div>
             <div className="kv wide"><span>Проблемы</span><b>{day.problems || '—'}</b></div>
             <div className="kv wide trio">
               <div className="kv"><span>Хронические</span><b>{day.chronic || '—'}</b></div>
@@ -152,6 +154,7 @@ export function DayScreen({ dayId, onBack, onOpen, topRight }: { dayId: string; 
           <b>Карта закрыта: {outcomeLabel(outcome.kind)}</b> · {new Date(outcome.time).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} · {outcome.doctor}
           {outcome.kind === 'euthanized' && outcome.ownerConsent ? ' · согласие владельца получено' : ''}<span className="link" style={{ marginLeft: 10 }}>Подробнее</span></button>}
 
+        <ShiftCommentCard day={day} />
         <div className="h"><span>Сетка суток 12:00 → 11:00</span><span className="muted" style={{ textTransform: 'none', letterSpacing: 0 }}>Сейчас {hhmm(now)}</span></div>
         <Grid day={day} rxs={rxs} events={events} photos={photos} now={now} win={win} nowSlot={nowSlot} setOpen={setOpen} infViews={infViews} anes={anesSegs} locked={locked} weightKg={w ? Number(w.value) : null} drugs={drugs} />
         <div className="legend">

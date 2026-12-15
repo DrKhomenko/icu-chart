@@ -12,6 +12,8 @@ import { DaysSheet } from './DaysSheet';
 import { countsByDay, sortDaysNewest } from '../core/audit';
 import { BrandMark } from './brand';
 import { rxsOnDay } from '../db/courseApply';
+import { wardOf, type WardId } from '../core/ward';
+import { WardField } from './sheets';
 
 export function PatientList({ onOpen, onBoard, topRight }: { onOpen: (id: string) => void; onBoard?: () => void; topRight: ReactNode }) {
   const now = useNow();
@@ -107,8 +109,9 @@ function NewPatient({ onClose, onCreated, now }: { onClose: () => void; onCreate
   const ask = needsAdmitChoice(now);
   const opts = admitOptions(now);
   const [choice, setChoice] = useState<AdmitChoice | ''>('');
-  const [f, setF] = useState({ ownerName: '', birthDate: '', ageYears: '', ageMonths: '', code: '', name: '', species: 'собака', date: dayKeyFor(now), hospitalDay: '1', doctor: '', status: '', problems: '' });
+  const [f, setF] = useState({ ownerName: '', birthDate: '', ageYears: '', ageMonths: '', code: '', name: '', species: 'собака', ward: 'dogs' as WardId | '', date: dayKeyFor(now), hospitalDay: '1', doctor: '', status: '', problems: '' });
   const s = (k: keyof typeof f) => (v: string) => setF({ ...f, [k]: v });
+  const onSpecies = (x: string) => setF(cur => ({ ...cur, species: x, ward: cur.ward === 'infectious' ? 'infectious' : (wardOf({ species: x }) || '') }));
   const pick = (id: AdmitChoice) => { setChoice(id); setF(cur => ({ ...cur, date: opts.find(o => o.id === id)!.key })); };
   const be = validateBirth(f.birthDate, f.date);
   const ok = canCreateAdmit({ now, hasNameOrCode: !!(f.name.trim() || f.code.trim()), birthError: !!be, choice });
@@ -119,7 +122,8 @@ function NewPatient({ onClose, onCreated, now }: { onClose: () => void; onCreate
         <Field label="Код пациента" value={f.code} onChange={s('code')} />
         <Field label="Владелец" value={f.ownerName} onChange={s('ownerName')} wide />
         <div className="w"><div className="muted small" style={{ margin: '4px 2px 6px' }}>Вид</div>
-          <div className="seg">{SPECIES.map(x => <button key={x} className={f.species === x ? 'on' : ''} onClick={() => s('species')(x)}>{x}</button>)}</div></div>
+          <div className="seg">{SPECIES.map(x => <button key={x} className={f.species === x ? 'on' : ''} onClick={() => onSpecies(x)}>{x}</button>)}</div></div>
+        <WardField value={f.ward} onChange={v => setF(cur => ({ ...cur, ward: v }))} />
         {ask ? <div className="w">
           <div className="muted small" style={{ margin: '4px 2px 6px' }}>На какие сутки открыть лист</div>
           <div className="daychoice" role="radiogroup" aria-label="На какие сутки открыть лист">
@@ -142,7 +146,7 @@ function NewPatient({ onClose, onCreated, now }: { onClose: () => void; onCreate
       </div>
       {be && <div className="err">{be}</div>}
       <div className="actions sticky-actions"><button className="btn pri" disabled={!ok} onClick={async () => {
-        const d = await createPatientDay({ code: f.code.trim(), name: f.name.trim(), species: f.species, birthDate: f.birthDate || undefined, ageYears: f.birthDate ? undefined : f.ageYears || undefined, ageMonths: f.birthDate ? undefined : f.ageMonths || undefined, ageAsOf: !f.birthDate && (f.ageYears || f.ageMonths) ? f.date : undefined, ownerName: f.ownerName.trim() || undefined }, f.date, { hospitalDay: f.hospitalDay, doctor: f.doctor, status: f.status, problems: f.problems });
+        const d = await createPatientDay({ code: f.code.trim(), name: f.name.trim(), species: f.species, birthDate: f.birthDate || undefined, ageYears: f.birthDate ? undefined : f.ageYears || undefined, ageMonths: f.birthDate ? undefined : f.ageMonths || undefined, ageAsOf: !f.birthDate && (f.ageYears || f.ageMonths) ? f.date : undefined, ownerName: f.ownerName.trim() || undefined, ward: f.ward || undefined }, f.date, { hospitalDay: f.hospitalDay, doctor: f.doctor, status: f.status, problems: f.problems });
         onCreated(d.id);
       }}>Создать лист</button></div>
     </Sheet>

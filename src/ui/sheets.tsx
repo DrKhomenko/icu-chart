@@ -24,9 +24,85 @@ import { Dot, RxLine } from './DayScreen';
 import { LabPhotoSheet } from './LabPhotoSheet';
 import { analyzerLabel } from '../core/lab';
 import { VoiceSheet } from './VoiceSheet';
+import { speechAvailable, startSpeech, type SpeechHandle } from './speech';
+import { wardLabel, WARDS, type WardId } from '../core/ward';
+
+export function WardField({ value, onChange }: { value: WardId | ''; onChange: (v: WardId | '') => void }) {
+  return (
+    <div className="w">
+      <div className="muted small" style={{ margin: '4px 2px 6px' }}>Палата</div>
+      <div className="seg wardseg">
+        {WARDS.map(w => <button key={w.id} type="button" className={value === w.id ? 'on' : ''} onClick={() => onChange(value === w.id ? '' : w.id)}>{w.label}</button>)}
+      </div>
+      <div className="muted small" style={{ marginTop: 6 }}>{value ? wardLabel(value) : 'Если не выбрать — кошка попадёт в кошачий, собака в собачий.'}</div>
+    </div>
+  );
+}
 
 export function NeedInitials() { const [me] = useInitials(); return me ? null : <div style={{ margin: '12px 0' }}><div className="err" style={{ marginBottom: 8 }}>Сначала выберите, кто отмечает</div><InitialsPicker compact /></div>; }
 export function MeLine() { const [me] = useInitials(); return me ? <div className="muted small" style={{ marginTop: 10 }}>Запишется от: <b style={{ color: 'var(--txt)' }}>{me}</b></div> : null; }
+
+/** Комментарий смены на листе суток. Та же запись, что «на что обратить внимание» в передаче смены. На новые сутки не переносится. */
+export function ShiftCommentCard({ day }: { day: PatientDay }) {
+  const [me] = useInitials();
+  const [note, setNote] = useState(day.handoverNote ?? '');
+  const [listening, setListening] = useState(false);
+  const [interim, setInterim] = useState('');
+  const [err, setErr] = useState('');
+  const [saved, setSaved] = useState(false);
+  const handle = useRef<SpeechHandle | null>(null);
+  const noteRef = useRef(note);
+  noteRef.current = note;
+  const storedRef = useRef(day.handoverNote ?? '');
+  storedRef.current = day.handoverNote ?? '';
+  useEffect(() => { setNote(day.handoverNote ?? ''); }, [day.id, day.handoverNote]);
+  const persist = async (value: string) => {
+    if (!me) return;
+    const rec = await db.days.get(day.id);
+    if (!rec || (rec.handoverNote ?? '') === value) return;
+    await updateWithLog(db.days, 'сутки', rec.id, rec, { handoverNote: value }, me);
+    setSaved(true);
+  };
+  useEffect(() => {
+    if (!me || note === (day.handoverNote ?? '')) return;
+    setSaved(false);
+    const t = setTimeout(() => { void persist(note); }, 700);
+    return () => clearTimeout(t);
+  }, [note, me, day.handoverNote, day.id]);
+  useEffect(() => () => {
+    handle.current?.stop();
+    const v = noteRef.current;
+    if (me && v !== storedRef.current) void persist(v);
+  }, []);
+  const dictate = () => {
+    if (listening) { handle.current?.stop(); setListening(false); setInterim(''); return; }
+    if (!speechAvailable()) { setErr('Диктовка браузера недоступна. Наберите текст или диктуйте с клавиатуры iPad.'); return; }
+    setErr('');
+    const base = noteRef.current;
+    const h = startSpeech({
+      onText: (finalText, interimText) => {
+        setNote([base, finalText].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim());
+        setInterim(interimText);
+      },
+      onEnd: () => { setListening(false); setInterim(''); },
+      onError: m => { if (m) setErr(m); },
+    });
+    if (!h) { setErr('Не удалось запустить диктовку. Наберите текст или диктуйте с клавиатуры iPad.'); return; }
+    handle.current = h;
+    setListening(true);
+  };
+  return (
+    <div className="card shift-note">
+      <div className="h" style={{ margin: '0 0 8px' }}><span>Комментарий смены</span>{saved ? <small className="handover-saved">сохранено ✓</small> : null}</div>
+      <textarea rows={3} value={note} placeholder="Заметки врача за эту смену" aria-label="Комментарий смены" onChange={e => { setNote(e.target.value); setErr(''); }} />
+      {interim ? <div className="muted small" style={{ marginTop: 6 }}>{interim}</div> : null}
+      <div className="actions" style={{ marginTop: 8 }}><button type="button" className={`btn ${listening ? 'danger' : 'sec'}`} onClick={dictate}>{listening ? 'Остановить' : 'Надиктовать'}</button></div>
+      {err ? <div className="err">{err}</div> : null}
+      {!me ? <NeedInitials /> : null}
+      <div className="muted small" style={{ marginTop: 8 }}>Одна заметка на эти сутки, с 12:00 до 11:00. На следующие сутки не переносится.</div>
+    </div>
+  );
+}
 
 /** 1005 → 10:05 при вводе цифрами. */
 function normTime(x: string): string { const d = x.replace(/\D/g, '').slice(0, 4); return d.length > 2 ? `${d.slice(0, d.length - 2)}:${d.slice(-2)}` : d; }
@@ -44,7 +120,10 @@ export function timeNearSlot(dayKey: string, slot: number, hm: string): Date {
 export function HeaderSheet({ day, patient, onClose }: { day: PatientDay; patient?: Patient; onClose: () => void }) {
   const [me] = useInitials();
   const [f, setF] = useState({ date: day.date, hospitalDay: day.hospitalDay, doctor: day.doctor, problems: day.problems, status: day.status, attention: day.attention,
-    normGroup: day.normGroup ?? '', cType: day.catheter.type, cSize: day.catheter.size, cPlaced: day.catheter.placedOn, code: patient?.code ?? '', name: patient?.name ?? '', species: patient?.species ?? '',
+    normGroup: day.normGroup ?? '', cType: day.catheter.type, cSize: day.catheter.size, cPlaced: day.catheter.placedOn,
+    cPlace: day.catheter.placement === 'new' || day.catheter.placement === 'replace' ? day.catheter.placement : '',
+    cBy: day.catheter.placedBy ?? '', ward: (patient?.ward && (patient.ward === 'cats' || patient.ward === 'dogs' || patient.ward === 'infectious') ? patient.ward : '') as WardId | '',
+    code: patient?.code ?? '', name: patient?.name ?? '', species: patient?.species ?? '',
     birthDate: patient?.birthDate ?? '', ageYears: patient?.ageYears ?? '', ageMonths: patient?.ageMonths ?? '', ownerName: patient?.ownerName ?? '', diet: day.diet.diet, chronic: day.chronic ?? '', allergies: day.allergies ?? '' });
   const [err, setErr] = useState('');
   const s = (k: keyof typeof f) => (v: string) => { setF({ ...f, [k]: v }); setErr(''); };
@@ -52,13 +131,16 @@ export function HeaderSheet({ day, patient, onClose }: { day: PatientDay; patien
   const save = async () => {
     const be = validateBirth(f.birthDate, f.date); if (be) { setErr(be); return; }
     if (otherDates.includes(f.date)) { setErr('На эту дату уже есть другой лист этого пациента. Откройте его из списка суток — дату этого листа не меняю.'); return; }
+    const catheter: PatientDay['catheter'] = { type: f.cType, size: f.cSize, placedOn: f.cPlaced };
+    if (f.cPlace === 'new' || f.cPlace === 'replace') catheter.placement = f.cPlace;
+    if (f.cBy.trim()) catheter.placedBy = f.cBy.trim();
     await updateWithLog(db.days, 'сутки', day.id, day, { date: f.date, chronic: f.chronic.trim(), allergies: f.allergies.trim(), diet: { ...day.diet, diet: f.diet.trim() }, hospitalDay: f.hospitalDay, doctor: f.doctor, problems: f.problems, status: f.status, attention: f.attention, normGroup: f.normGroup as NormGroup | '',
-      catheter: { type: f.cType, size: f.cSize, placedOn: f.cPlaced } }, me);
+      catheter }, me);
     if (patient) {
       // Дата рождения важнее приблизительного возраста; приблизительный хранится с датой ввода, чтобы возраст шёл дальше.
       const approx = f.birthDate ? { ageYears: '', ageMonths: '', ageAsOf: '' }
         : { ageYears: f.ageYears.trim(), ageMonths: f.ageMonths.trim(), ageAsOf: (f.ageYears.trim() || f.ageMonths.trim()) ? (f.ageYears.trim() === (patient.ageYears ?? '') && f.ageMonths.trim() === (patient.ageMonths ?? '') ? (patient.ageAsOf ?? f.date) : f.date) : '' };
-      await updateWithLog(db.patients, 'пациент', day.id, patient, { code: f.code, name: f.name, species: f.species, birthDate: f.birthDate, ownerName: f.ownerName.trim(), ...approx }, me);
+      await updateWithLog(db.patients, 'пациент', day.id, patient, { code: f.code, name: f.name, species: f.species, birthDate: f.birthDate, ownerName: f.ownerName.trim(), ward: f.ward, ...approx }, me);
     }
     onClose();
   };
@@ -70,6 +152,7 @@ export function HeaderSheet({ day, patient, onClose }: { day: PatientDay; patien
         <Field label="Код" value={f.code} onChange={s('code')} />
         <Field label="Владелец" value={f.ownerName} onChange={s('ownerName')} wide />
         <div className="w"><div className="seg">{SPECIES.map(x => <button key={x} className={f.species === x ? 'on' : ''} onClick={() => s('species')(x)}>{x}</button>)}</div></div>
+        <WardField value={f.ward} onChange={v => s('ward')(v)} />
         <Field label="Дата суток" type="date" value={f.date} onChange={s('date')} />
         <Field label="День стационара" value={f.hospitalDay} inputMode="numeric" onChange={s('hospitalDay')} />
         <Field label="Ответственный врач" value={f.doctor} onChange={s('doctor')} wide />
@@ -88,7 +171,15 @@ export function HeaderSheet({ day, patient, onClose }: { day: PatientDay; patien
         <Field label="Внимание" value={f.attention} onChange={s('attention')} wide />
         <Field label="Катетер: тип" value={f.cType} onChange={s('cType')} />
         <Field label="Катетер: размер" value={f.cSize} onChange={s('cSize')} />
+        <div className="w"><div className="muted small" style={{ margin: '4px 2px 6px' }}>Катетер: постановка</div>
+          <div className="seg">
+            <button type="button" className={f.cPlace === 'new' ? 'on' : ''} onClick={() => s('cPlace')(f.cPlace === 'new' ? '' : 'new')}>Новая постановка</button>
+            <button type="button" className={f.cPlace === 'replace' ? 'on' : ''} onClick={() => s('cPlace')(f.cPlace === 'replace' ? '' : 'replace')}>Замена</button>
+          </div>
+        </div>
         <Field label="Дата постановки катетера" type="date" value={f.cPlaced} onChange={s('cPlaced')} wide />
+        <Field label="Кто поставил катетер" value={f.cBy} onChange={s('cBy')} wide />
+        <StaffPick value={f.cBy} onPick={s('cBy')} />
       </div>
       {err && <div className="err">{err}</div>}
       <MeLine />
