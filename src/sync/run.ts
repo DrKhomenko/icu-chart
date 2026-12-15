@@ -125,3 +125,17 @@ export function startAutoSync(): () => void {
   void migrateSyncSettings().then(kick, kick);
   return () => { clearInterval(iv); if (timer) clearTimeout(timer); window.removeEventListener('online', kick); document.removeEventListener('visibilitychange', vis); off(); };
 }
+
+/** Для уведомлений: адрес сервера и свежий токен входа (null — синхронизация не настроена или вход не удался). */
+export async function syncAuthForPush(): Promise<{ url: string; token: string } | { url: string; token: null; reason: string }> {
+  const st = await migrateSyncSettings();
+  const url = st.url?.trim() || DEFAULT_ICU_URL;
+  if (!st.enabled || !st.refreshToken?.trim()) return { url, token: null, reason: 'Сначала войдите на сервер клиники: Настройки → Синхронизация' };
+  try {
+    if (!session || session.expiresAt - Date.now() < 60_000) {
+      session = await transport.refresh(url, st.refreshToken);
+      await updateSyncSettings({ refreshToken: session.refreshToken });
+    }
+    return { url, token: session.accessToken };
+  } catch { return { url, token: null, reason: 'Не удалось войти на сервер клиники — проверьте сеть и вход в синхронизации' }; }
+}

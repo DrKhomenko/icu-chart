@@ -16,6 +16,8 @@ import { startAutoSync } from '../sync/run';
 import { BrandAbout } from './brand';
 import { AnesReturnSheet } from './AnesthesiaSheets';
 import { parseReturn, type ReturnImport } from '../core/anesLink';
+import { PushSection } from './PushSection';
+import { parseOpenTarget, type OpenTarget } from '../push/push';
 
 function applyTheme(t: string) { document.documentElement.classList.toggle('dark', t === 'dark'); }
 
@@ -32,6 +34,17 @@ export function App() {
   useEffect(() => { const f = () => { const r = parseReturn(location.hash); if (r) setRet(r); }; addEventListener('hashchange', f); return () => removeEventListener('hashchange', f); }, []);
   const closeRet = () => { setRet(null); history.replaceState(null, '', location.pathname + location.search); };
   useEffect(() => startAutoSync(), []);
+  // Переход из уведомления: открыть лист пациента на нужном часе и строке.
+  const [target, setTarget] = useState<OpenTarget | null>(() => parseOpenTarget(location.search));
+  useEffect(() => {
+    if (target) { setDayId(target.dayId); history.replaceState(null, '', location.pathname + location.hash); }
+  }, [target]);
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) return;
+    const f = (e: MessageEvent) => { const d = e.data; if (d?.type === 'icu-push-open' && d.dayId) setTarget({ dayId: String(d.dayId), slot: typeof d.slot === 'number' ? d.slot : null, row: d.row ? String(d.row) : null }); };
+    navigator.serviceWorker.addEventListener('message', f);
+    return () => navigator.serviceWorker.removeEventListener('message', f);
+  }, []);
   useEffect(() => { void seedApprovedReference().then(r => { if (r === 'offered') setSheet(s => s || 'approved'); }); }, []);
 
   const meChip = <button className={`chip ${me ? '' : 'warn'}`} onClick={() => setSheet('me')}>{me || 'Инициалы'}</button>;
@@ -40,7 +53,7 @@ export function App() {
     <>
       <BackupBanner />
       {dayId
-        ? <DayScreen dayId={dayId} onBack={() => setDayId(null)} onOpen={setDayId} topRight={<>{meChip}{gear}</>} />
+        ? <DayScreen target={target && target.dayId === dayId ? target : null} dayId={dayId} onBack={() => { setDayId(null); setTarget(null); }} onOpen={setDayId} topRight={<>{meChip}{gear}</>} />
         : home === 'board'
           ? <BoardScreen onOpen={setDayId} onList={() => setHome('list')} onHandover={() => setHome('handover')} topRight={<>{meChip}{gear}</>} />
           : home === 'handover'
@@ -69,6 +82,7 @@ export function App() {
             }}>Скачать справочник (утверждён 26.11.2026)</button>
             <BackupSection />
             <SyncSection />
+            <PushSection />
             <div className="fl muted small" style={{ marginTop: 8 }}>Тема</div>
             <div className="seg">
               <button className={theme === 'light' ? 'on' : ''} onClick={() => setTheme('light')}>Светлая</button>

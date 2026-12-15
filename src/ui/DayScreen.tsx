@@ -60,7 +60,7 @@ export function showValue(v: MonValue | null, rowId = '', flags?: Record<string,
   return { main: `${v.sys}/${v.dia}${ar('sys') || ar('dia')}`, sub: v.map ? `(${v.map})${v.mapManual ? '*' : ''}${ar('map')}` : undefined, oor };
 }
 
-export function DayScreen({ dayId, onBack, onOpen, topRight }: { dayId: string; onBack: () => void; onOpen: (id: string) => void; topRight: ReactNode }) {
+export function DayScreen({ dayId, onBack, onOpen, topRight, target }: { dayId: string; onBack: () => void; onOpen: (id: string) => void; topRight: ReactNode; target?: { slot: number | null; row: string | null } | null }) {
   const now = useNow();
   const drugs = useRefList('drugs');
   const data = useLiveQuery(async () => {
@@ -169,7 +169,7 @@ export function DayScreen({ dayId, onBack, onOpen, topRight }: { dayId: string; 
         <ShiftCommentCard day={day} />
         <CatheterCard catheters={catheters} now={now} locked={locked} onNew={() => setOpen({ t: 'cath' })} onRemove={c => setOpen({ t: 'cathRemove', id: c.id })} />
         <div className="h"><span>Сетка суток 12:00 → 11:00</span><span className="muted" style={{ textTransform: 'none', letterSpacing: 0 }}>Сейчас {hhmm(now)}</span></div>
-        <Grid day={day} rxs={rxs} events={events} photos={photos} now={now} win={win} nowSlot={nowSlot} setOpen={setOpen} infViews={infViews} anes={anesSegs} locked={locked} weightKg={w ? Number(w.value) : null} drugs={drugs} catheters={catheters} />
+        <Grid day={day} rxs={rxs} events={events} photos={photos} now={now} win={win} nowSlot={nowSlot} setOpen={setOpen} infViews={infViews} anes={anesSegs} locked={locked} weightKg={w ? Number(w.value) : null} drugs={drugs} catheters={catheters} target={target} />
         <div className="legend">
           <span><Dot st="planned" small />запланировано</span><span><Dot st="due" small />пора</span><span><Dot st="overdue" />назначение просрочено</span><span><Dot st="overdue" mon />замер просрочен</span>
           <span><i className="lg-anes" aria-hidden="true" />анестезия</span><span><Dot st="done" small />сделано</span><span><Dot st="skipped" small />пропущено с причиной</span>
@@ -202,7 +202,7 @@ export function DayScreen({ dayId, onBack, onOpen, topRight }: { dayId: string; 
   );
 }
 
-function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen, infViews, anes, locked, weightKg, drugs, catheters }: { catheters: CatheterView[]; infViews: InfusionView[]; anes: AnesSeg[]; locked: boolean; weightKg: number | null; day: PatientDay; rxs: Prescription[]; events: MarkEvent[]; photos: Photo[]; now: Date; win: number | null; nowSlot: number | null; setOpen: (o: Open) => void; drugs: { name: string; bolusUnit?: string; criUnit?: string }[] }) {
+function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen, infViews, anes, locked, weightKg, drugs, catheters, target }: { target?: { slot: number | null; row: string | null } | null; catheters: CatheterView[]; infViews: InfusionView[]; anes: AnesSeg[]; locked: boolean; weightKg: number | null; day: PatientDay; rxs: Prescription[]; events: MarkEvent[]; photos: Photo[]; now: Date; win: number | null; nowSlot: number | null; setOpen: (o: Open) => void; drugs: { name: string; bolusUnit?: string; criUnit?: string }[] }) {
   const slots = useMemo(() => Array.from({ length: SLOTS }, (_, i) => i), []);
   const mins = minutesIntoDay(day.date, now);
   const monLatest = useMemo(() => {
@@ -223,6 +223,36 @@ function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen, infViews, 
   }, [orders]);
   const wrap = useRef<HTMLDivElement>(null);
   const scrolled = useRef(false);
+  // Переход из уведомления: прокрутить к нужному часу и строке и ненадолго подсветить клетку.
+  const targeted = useRef<unknown>(null);
+  // Строки разовых назначений появляются только когда такие назначения есть — ждём их.
+  const waiting = !!target?.row?.startsWith('order:') && orderTypes.length === 0;
+  useEffect(() => {
+    const el = wrap.current;
+    if (!el || !target || targeted.current === target || waiting) return;
+    let row: HTMLElement | null = null;
+    if (target.row?.startsWith('order:')) {
+      const id = target.row.slice(6);
+      const o = orders.find(x => x.id === id);
+      row = el.querySelector<HTMLElement>(`[data-row="order:${o?.type ?? ''}"]`);
+    } else if (target.row) row = el.querySelector<HTMLElement>(`[data-row="${CSS.escape(target.row)}"]`);
+    if (target.row?.startsWith('order:') && !orders.length) return;
+    targeted.current = target;
+    scrolled.current = true;
+    const slot = target.slot ?? (o_slot(target.row));
+    if (slot != null) {
+      const cw = parseFloat(getComputedStyle(el).getPropertyValue('--cw')) || 46;
+      el.scrollLeft = Math.max(0, (slot + 0.5) * cw - el.clientWidth / 2);
+    }
+    if (row) {
+      row.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      const cells = [...row.children].filter(c => !c.classList.contains('gl')) as HTMLElement[];
+      const cell = slot != null ? cells[slot] : row;
+      (cell ?? row).classList.add('push-hit');
+      setTimeout(() => (cell ?? row).classList.remove('push-hit'), 6000);
+    }
+    function o_slot(r: string | null): number | null { if (!r?.startsWith('order:')) return null; return orders.find(x => x.id === r.slice(6))?.slot ?? null; }
+  }, [target, orders, orderTypes, waiting]);
   useEffect(() => {
     const el = wrap.current; if (!el || scrolled.current || mins == null) return;
     scrolled.current = true;
@@ -245,7 +275,7 @@ function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen, infViews, 
         {anes.map(sg => <AnesLane key={sg.view.id} sg={sg} day={day} now={now} nc={nc} slots={slots} setOpen={setOpen} />)}
         <div className="gr sec"><div className="gl">Мониторинг</div>{slots.map(i => <div key={i} className={nc(i)} style={{ minHeight: 34 }} />)}</div>
         {MON_ROWS.map(r => (
-          <div className="gr" key={r.id}>
+          <div className="gr" key={r.id} data-row={`mon:${r.id}`}>
             <button className="gl" onClick={() => setOpen({ t: 'freq', rowId: r.id })}><span className="n full">{r.label}</span><span className="s full">{freqText(r.id)}</span><span className="n short">{r.short}{freqShort(r.id)}</span></button>
             {slots.map(i => {
               const e = monLatest.get(`mon|${r.id}|${i}`);
@@ -267,7 +297,7 @@ function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen, infViews, 
           const cnt = courseCounterText(rx, day.date, day.date);
           const wchg = weightChanged(rx, weightKg);
           return (
-          <div className={`gr ${last ? 'course-last' : ''}`} key={rx.id}>
+          <div className={`gr ${last ? 'course-last' : ''}`} key={rx.id} data-row={`rx:${rx.id}`} data-rxdrug={rx.drug}>
             <button className={`gl ${rx.cancelledAt ? 'cx' : ''}`} onClick={() => setOpen({ t: 'rx', rx })}>
               <span className="n">{rx.drug}</span>
               {isOffFormularyName(rx.drug, drugs) ? <span className="pill neutral">{OFF_FORMULARY_LABEL}</span> : null}
@@ -295,7 +325,7 @@ function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen, infViews, 
         <div className="gr sec"><div className="gl" style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>Инфузии<button className="add" disabled={locked} style={{ fontSize: 22, lineHeight: 1, padding: '0 6px' }} aria-label="Начать инфузию" onClick={() => setOpen({ t: 'inf', infusionId: null })}>+</button></div>{slots.map(i => <div key={i} className={nc(i)} style={{ minHeight: 34 }} />)}</div>
         {infViews.length === 0 && <div className="gr"><button className="gl" disabled={locked} onClick={() => setOpen({ t: 'inf', infusionId: null })}><span className="n add">+ Инфузия</span></button>{slots.map(i => <div key={i} className={nc(i)} />)}</div>}
         {infViews.map(v => <InfLane key={v.infusionId} v={v} day={day} now={now} weightKg={weightKg} nc={nc} slots={slots} setOpen={setOpen} />)}
-        <div className="gr"><div className="gl"><span className="n">Анализы</span><span className="s">касание часа — запись</span></div>
+        <div className="gr" data-row="lab:labs"><div className="gl"><span className="n">Анализы</span><span className="s">касание часа — запись</span></div>
           {slots.map(i => { const e = monLatest.get(`lab|labs|${i}`); return <button key={i} className={nc(i, 'txt')} onClick={() => setOpen({ t: 'lab', slot: i })} title={e && e.status !== 'void' ? String(e.value ?? '') : undefined}>{e && e.status !== 'void' ? labCellText(e) : ''}</button>; })}</div>
         <div className="gr"><div className="gl"><span className="n">Боль</span><span className="s">шкала · балл</span></div>
           {slots.map(i => { const e = pains.get(i); return <button key={i} className={nc(i, 'txt')} disabled={locked && !e} onClick={() => setOpen(e ? { t: 'scale', event: e } : { t: 'pain', slot: i })} aria-label={'Боль ' + hourLabel(i)}>{e?.scale ? <><span>{(e.scale.total ?? '—') + '/' + e.scale.totalMax}</span><span className="sub">{painScoreText(e.scale.scaleId, null, undefined).split(' ')[0]}</span></> : ''}</button>; })}</div>
@@ -303,7 +333,7 @@ function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen, infViews, 
           {slots.map(i => <button key={i} className={nc(i, 'txt')} disabled={locked} onClick={() => setOpen({ t: 'cath' })} aria-label={'Катетер ' + hourLabel(i)}>{(cathCells.get(i) ?? '').split(' ').filter(Boolean).map((w, k) => <div key={k} style={{ lineHeight: 1.2 }}>{w}</div>)}</button>)}</div>
         {orderTypes.length > 0 && <div className="gr sec"><div className="gl">Разовые назначения</div>{slots.map(i => <div key={i} className={nc(i)} style={{ minHeight: 34 }} />)}</div>}
         {orderTypes.map(t => (
-          <div className="gr" key={t.id}>
+          <div className="gr" key={t.id} data-row={`order:${t.id}`}>
             <div className="gl"><span className="n">{t.rowLabel}</span><span className="s">касание — отметить</span></div>
             {slots.map(i => {
               const pk = pickForCell(orders.filter(o => o.type === t.id && o.slot === i), now, win);

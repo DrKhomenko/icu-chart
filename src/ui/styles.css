@@ -443,3 +443,5 @@ input,textarea,select{font:inherit;color:inherit;background:none;border:0;outlin
 .draftbar-t{font-size:15px;font-weight:600}
 .draftbar-b{display:flex;gap:8px}
 .draftbar .btn{min-height:40px;padding:0 14px}
+/* Подсветка клетки при переходе из уведомления */
+.push-hit { outline: 3px solid #8e8e93; outline-offset: -3px; }
