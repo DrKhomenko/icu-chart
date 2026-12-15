@@ -1,6 +1,6 @@
 // Печатный лист суток ОРИТ: модель, клетки сетки и разбивка на страницы A4 альбом.
 // Номер «стр. N из M» ставится своей вёрсткой: в Safari / Chrome @page { @bottom-* } не даёт «из M».
-import type { InfEvent, MarkEvent, Outcome, Patient, PatientDay, Prescription } from '../db/db';
+import type { EditLog, InfEvent, MarkEvent, Outcome, Patient, PatientDay, Prescription } from '../db/db';
 import { ageText } from './age';
 import { overdueCount, monSlots, rxSlots, stateOf } from './compute';
 import { courseCounterText, isLastCourseDay, isMultiDayCourse, startDateOf, weightChanged } from './course';
@@ -16,6 +16,7 @@ import { rxVolume } from './volume';
 import { anesForDay, anesSpanText } from './anesthesia';
 import { liveOrders, orderCellText, orderState, orderTypeOf, ORDER_TYPES, type OrderView } from './orders';
 import type { CellState } from './state';
+import { wardMoves, wardMoveText } from './ward';
 import { buildLabBlank, labBlankHeightMm, type LabBlankModel } from './labBlank';
 
 export const MODULE_VERSION = '0.1.0';
@@ -128,6 +129,8 @@ export interface PrintSheetModel {
   scales: PrintScaleRow[];
   /** Бланки анализов (стиль IDEXX), по одному на панель анализатора. */
   labs?: LabBlankModel[];
+  /** Переводы между стационарами за эти сутки (из журнала правок). */
+  wardMoves?: string[];
   notes: PrintNoteRow[];
   outcome: string;
   generatedAt: string;
@@ -139,6 +142,7 @@ export type PrintBlock =
   | { t: 'infusions'; rows: PrintInfusionRow[]; sum: string; note: string }
   | { t: 'scales'; rows: PrintScaleRow[] }
   | { t: 'labs'; blank: LabBlankModel }
+  | { t: 'wards'; lines: string[] }
   | { t: 'notes'; rows: PrintNoteRow[] }
   | { t: 'outcome'; text: string };
 
@@ -329,6 +333,8 @@ export function buildPrintSheet(input: {
   drugs?: { name: string; bolusUnit?: string; criUnit?: string }[];
   /** События анестезии всех суток этого пациента (анестезия через 12:00 видна на обоих листах). Без них — как раньше, только события этих суток. */
   anesEvents?: MarkEvent[];
+  /** Журнал правок этих суток: из него берутся переводы между стационарами. */
+  edits?: EditLog[];
 }): PrintSheetModel {
   const { day, patient, rxs, events, infEvents, outcome, now, generatedAt, defaultWindow } = input;
   const drugs = input.drugs ?? [];
@@ -538,6 +544,7 @@ export function buildPrintSheet(input: {
     infusionNote,
     scales,
     labs: printLabs(events, patient, day.date),
+    wardMoves: wardMoves((input.edits ?? []).filter(e => e.patientDayId === day.id)).map(wardMoveText),
     notes,
     outcome: outcomeText,
     generatedAt: formatGeneratedAt(generatedAt),
@@ -590,12 +597,14 @@ function blockHeight(b: PrintBlock): number {
     return h;
   }
   if (b.t === 'notes') return BLOCK_TITLE_H + b.rows.length * NOTE_LINE_H;
+  if (b.t === 'wards') return BLOCK_TITLE_H + b.lines.length * BLOCK_LINE_H;
   if (b.t === 'labs') return BLOCK_TITLE_H + labBlankHeightMm(b.blank);
   return BLOCK_TITLE_H + BLOCK_LINE_H;
 }
 
 function collectBlocks(model: PrintSheetModel): PrintBlock[] {
   const out: PrintBlock[] = [];
+  if (model.wardMoves?.length) out.push({ t: 'wards', lines: model.wardMoves });
   if (model.dietLines.length) out.push({ t: 'diet', lines: model.dietLines });
   if (model.infusions.length || model.infusionNote) out.push({ t: 'infusions', rows: model.infusions, sum: model.infusionSum, note: model.infusionNote });
   if (model.scales.length) out.push({ t: 'scales', rows: model.scales });

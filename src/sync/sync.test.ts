@@ -152,6 +152,19 @@ describe('обмен между двумя устройствами через �
     expect(await B.events.get('o-done')).toMatchObject({ order: { op: 'done' }, authorInitials: 'ИП' });
   });
 
+  it('перевод в другой стационар (patients.ward + строка журнала edits) доходит до второго устройства', async () => {
+    const s = fakeServer();
+    await A.patients.add({ ...mkPatient('p1', 'Честер', 'devA'), ward: 'dogs' }); await A.days.add(mkDay('d1', 'p1', 'devA'));
+    await syncOnce(s.client, null, A); await syncOnce(s.client, null, B);
+    await A.patients.update('p1', { ward: 'infectious', updatedAt: '2026-11-27T15:00:00.000Z' });
+    await A.edits.add({ id: 'w1', entity: 'пациент', entityId: 'p1', patientDayId: 'd1', field: 'ward', oldValue: 'dogs', newValue: 'infectious', authorInitials: 'АК', at: '2026-11-27T15:00:00.000Z', deviceId: 'devA' });
+    const r = await syncOnce(s.client, null, A);
+    expect(r.pushed).toBeGreaterThanOrEqual(2);
+    await syncOnce(s.client, null, B);
+    expect((await B.patients.get('p1'))!.ward).toBe('infectious');
+    expect(await B.edits.get('w1')).toMatchObject({ field: 'ward', oldValue: 'dogs', newValue: 'infectious', authorInitials: 'АК' });
+  });
+
   it('анализы с бланка (labs: референс, метка, ошибка) доходят до второго устройства без потерь', async () => {
     const s = fakeServer();
     await A.patients.add(mkPatient('p1', 'Честер', 'devA')); await A.days.add(mkDay('d1', 'p1', 'devA'));

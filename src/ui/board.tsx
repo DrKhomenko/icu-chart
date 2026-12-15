@@ -3,7 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { db, getDefaultWindow, updateWithLog } from '../db/db';
 import { rxsOnDay } from '../db/courseApply';
 import { buildBoardPatient, overduePhrase, sortBoard, type BoardPatient } from '../core/board';
-import { WARDS, type WardId } from '../core/ward';
+import { readBoardWard, saveBoardWard, wardCounts, wardGroups, wardTag, WARDS, type BoardWardFilter } from '../core/ward';
 import { dayKeyFor, ruDate, ruDateShort } from '../core/day';
 import { CLINIC_NAME, footerLine, formatGeneratedAt, MODULE_VERSION } from '../core/print';
 import { activeOutcome } from '../core/outcome';
@@ -40,6 +40,29 @@ function useBoardRows(now: Date) {
   return { rows, today, loading: data === undefined };
 }
 
+function BoardCard({ r, onOpen }: { r: ReturnType<typeof useBoardRows>['rows'][number]; onOpen: (dayId: string) => void }) {
+  const tag = wardTag(r.ward);
+  return (
+    <button className={'card pcard sev-' + (r.severity || 'none') + ' board-row'} style={{ textAlign: 'left' }} onClick={() => onOpen(r.dayId)}>
+      <div className="row1">
+        <b>{r.name}</b>
+        <span className="muted">{r.species}</span>
+        {r.overdue > 0 && <span className="ovd" style={{ marginLeft: 'auto' }}><b>⏱ {r.overdue} просрочено</b></span>}
+        <span className="tag" style={{ marginLeft: r.overdue > 0 ? 8 : 'auto' }}>{r.severityText}</span>
+        <span className={'wardtag' + (tag.strong ? ' inf' : '') + (tag.muted ? ' none' : '')}>{tag.icon ? <span aria-hidden="true">{tag.icon} </span> : null}{tag.text}</span>
+      </div>
+      <div className="board-meta">
+        {!r.isToday && <span className="tag">лист {ruDateShort(r.dayDate)}</span>}
+        {r.overdueList.length > 0 && <span>{overduePhrase(r.overdueList)}</span>}
+        {r.soon ? <span>скоро: {r.soon.drug} {r.soon.time}</span> : <span className="muted">в ближайшие 2 ч введений нет</span>}
+      </div>
+      {r.pain && <div className="muted board-pain">боль · {r.pain.time} · {r.pain.text}</div>}
+      {r.handoverNote.trim() && <div className="board-note">{r.handoverNote}</div>}
+      {!r.ward && <div className="muted small">Откройте шапку листа и выберите стационар.</div>}
+    </button>
+  );
+}
+
 export function BoardScreen({ onOpen, onList, onHandover, topRight }: {
   onOpen: (dayId: string) => void;
   onList: () => void;
@@ -48,16 +71,12 @@ export function BoardScreen({ onOpen, onList, onHandover, topRight }: {
 }) {
   const now = useNow();
   const { rows, today, loading } = useBoardRows(now);
-  const [picked, setPicked] = useState<WardId | null>(null);
-  const counts = useMemo(() => {
-    const c: Record<WardId, number> = { cats: 0, dogs: 0, infectious: 0 };
-    for (const r of rows) if (r.ward) c[r.ward] += 1;
-    return c;
-  }, [rows]);
-  const active: WardId = picked ?? (counts.dogs ? 'dogs' : counts.cats ? 'cats' : 'infectious');
-  const shown = rows.filter(r => r.ward === active);
-  const loose = rows.filter(r => !r.ward);
-  const wardName = WARDS.find(w => w.id === active)?.label ?? '';
+  const [filter, setFilterRaw] = useState<BoardWardFilter>(() => readBoardWard());
+  const setFilter = (v: BoardWardFilter) => { setFilterRaw(v); saveBoardWard(v); };
+  const counts = useMemo(() => wardCounts(rows), [rows]);
+  const groups = wardGroups(rows, filter);
+  const wardName = filter === 'all' ? '' : WARDS.find(w => w.id === filter)?.label ?? '';
+  const tabs: { id: BoardWardFilter; label: string }[] = [{ id: 'all', label: 'Все' }, ...WARDS];
   return (
     <>
       <div className="top"><BrandMark /><h1>Доска отделения</h1>{topRight}</div>
@@ -72,48 +91,24 @@ export function BoardScreen({ onOpen, onList, onHandover, topRight }: {
             <button className="btn sec" type="button" onClick={onHandover}>Передача смены</button>
           </div>
         </div>
-        <div className="wardbar" role="tablist" aria-label="Палаты">
-          {WARDS.map(w => (
-            <button key={w.id} type="button" role="tab" aria-selected={active === w.id} className={`btn ${active === w.id ? 'pri' : 'sec'}`} onClick={() => setPicked(w.id)}>
-              {w.label}{counts[w.id] ? ` · ${counts[w.id]}` : ''}
+        <div className="wardbar" role="tablist" aria-label="Стационары">
+          {tabs.map(w => (
+            <button key={w.id} type="button" role="tab" aria-selected={filter === w.id} className={'btn ' + (filter === w.id ? 'pri' : 'sec')} onClick={() => setFilter(w.id)}>
+              {w.label} <span className="wardn">{counts[w.id]}</span>
             </button>
           ))}
         </div>
         {loading && <div className="muted">Загрузка…</div>}
         {!loading && rows.length === 0 && <div className="empty">На доске никого нет.</div>}
-        {!loading && rows.length > 0 && shown.length === 0 && <div className="empty">В палате «{wardName}» никого нет.</div>}
-        <div className="plist board-list">
-          {shown.map(r => (
-            <button key={r.dayId} className={`card pcard sev-${r.severity || 'none'} board-row`} style={{ textAlign: 'left' }} onClick={() => onOpen(r.dayId)}>
-              <div className="row1">
-                <b>{r.name}</b>
-                <span className="muted">{r.species}</span>
-                {r.overdue > 0 && <span className="ovd" style={{ marginLeft: 'auto' }}><b>⏱ {r.overdue} просрочено</b></span>}
-                <span className="tag" style={{ marginLeft: r.overdue > 0 ? 8 : 'auto' }}>{r.severityText}</span>
-              </div>
-              <div className="board-meta">
-                {!r.isToday && <span className="tag">лист {ruDateShort(r.dayDate)}</span>}
-                {r.overdueList.length > 0 && <span>{overduePhrase(r.overdueList)}</span>}
-                {r.soon ? <span>скоро: {r.soon.drug} {r.soon.time}</span> : <span className="muted">в ближайшие 2 ч введений нет</span>}
-              </div>
-              {r.pain && <div className="muted board-pain">боль · {r.pain.time} · {r.pain.text}</div>}
-              {r.handoverNote.trim() && <div className="board-note">{r.handoverNote}</div>}
-            </button>
-          ))}
-        </div>
-        {loose.length > 0 && (
-          <div style={{ marginTop: 16 }}>
-            <div className="h"><span>Палата не назначена</span></div>
+        {!loading && rows.length > 0 && filter !== 'all' && counts[filter] === 0 && <div className="empty">В стационаре «{wardName}» никого нет.</div>}
+        {groups.map(g => (
+          <div key={g.ward || 'none'} className="wardgroup">
+            {(filter === 'all' || !g.ward) && <div className="h"><span>{g.title} · {g.rows.length}</span></div>}
             <div className="plist board-list">
-              {loose.map(r => (
-                <button key={r.dayId} className={`card pcard sev-${r.severity || 'none'} board-row`} style={{ textAlign: 'left' }} onClick={() => onOpen(r.dayId)}>
-                  <div className="row1"><b>{r.name}</b><span className="muted">{r.species}</span></div>
-                  <div className="muted small">Откройте шапку листа и выберите палату.</div>
-                </button>
-              ))}
+              {g.rows.map(r => <BoardCard key={r.dayId} r={r} onOpen={onOpen} />)}
             </div>
           </div>
-        )}
+        ))}
       </div>
     </>
   );

@@ -301,7 +301,13 @@ input,textarea,select{font:inherit;color:inherit;background:none;border:0;outlin
 .board-meta{display:flex;flex-wrap:wrap;gap:8px 14px;margin-top:6px;font-size:15px}
 .board-pain{margin-top:6px;font-size:14px;line-height:1.35}
 .board-note{margin-top:6px;font-size:14px;line-height:1.35;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;white-space:pre-wrap}
-.wardbar{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin:0 0 14px}
+.wardbar{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:0 0 14px}
+.wardbar .wardn{font-weight:500;opacity:.75;margin-left:4px}
+.wardgroup{margin-bottom:6px}
+.wardgroup .h{margin-top:14px}
+.wardtag{margin-left:10px;font-size:14px;font-weight:600;color:var(--txt);white-space:nowrap}
+.wardtag.inf{font-weight:800}
+.wardtag.none{color:var(--mut);font-weight:500}
 .wardbar .btn{min-height:48px;padding:0 8px;font-size:16px;width:100%}
 .shift-note textarea{width:100%;min-height:88px;border-radius:12px;border:1px solid var(--line2);background:var(--field);color:var(--txt);font:inherit;padding:10px 12px;resize:vertical}
 .handover-block{font-size:15px;line-height:1.4}

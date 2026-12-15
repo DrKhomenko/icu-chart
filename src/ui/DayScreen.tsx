@@ -29,7 +29,7 @@ import { liveOrders, orderTypeOf, ORDER_TYPES } from '../core/orders';
 import { AnesSheet, AnesStartSheet, anesButtonLabel } from './AnesthesiaSheets';
 import { activeAnes, anesForDay, anesSpanText, liveAnes, type AnesSeg } from '../core/anesthesia';
 import { FreqSheet, HeaderSheet, LabSheet, MarkSheet, QuickEntry, RxSheet, BlockSheet, ShiftCommentCard, WeightSheet } from './sheets';
-import { wardLabel, wardOf } from '../core/ward';
+import { wardLabel, wardMoveText, wardOf } from '../core/ward';
 import { CONSCIOUSNESS_SCALE_ID, painScalesFor } from '../core/scales';
 
 export type Open =
@@ -104,7 +104,7 @@ export function DayScreen({ dayId, onBack, onOpen, topRight }: { dayId: string; 
   const w = weights[0];
   const cDay = catheterDay(day.catheter.placedOn, day.date);
   const nowSlot = slotIndexOf(day.date, now);
-  const printPages = buildPages({ day, patient, rxs, events, infEvents, outcome, now, generatedAt: printAt, defaultWindow: win, drugs, anesEvents: allEvents.filter(e => e.kind === 'anesthesia' && allDays.some(d => d.id === e.patientDayId)) });
+  const printPages = buildPages({ day, patient, rxs, events, infEvents, outcome, now, generatedAt: printAt, defaultWindow: win, drugs, edits, anesEvents: allEvents.filter(e => e.kind === 'anesthesia' && allDays.some(d => d.id === e.patientDayId)) });
   const onPrint = () => {
     setPrintAt(new Date());
     requestAnimationFrame(() => requestAnimationFrame(() => window.print()));
@@ -182,7 +182,7 @@ export function DayScreen({ dayId, onBack, onOpen, topRight }: { dayId: string; 
 
         <div className="h"><span>Журнал правок</span><button className="link" onClick={() => setShowLog(!showLog)}>{showLog ? 'Скрыть' : `Показать (${edits.length})`}</button></div>
         {showLog && <div className="card log">{edits.length === 0 ? <span className="muted">Правок нет</span> : edits.map(e =>
-          <div key={e.id}><b>{hhmm(e.at)} {e.authorInitials}</b> · {e.entity}.{e.field}: <span className="muted">{e.oldValue || '∅'}</span> → {e.newValue || '∅'}</div>)}</div>}
+          <div key={e.id}><b>{hhmm(e.at)} {e.authorInitials}</b> · {e.field === 'ward' ? wardMoveText(e).split(' · ')[0] : <>{e.entity}.{e.field}: <span className="muted">{e.oldValue || '∅'}</span> → {e.newValue || '∅'}</>}</div>)}</div>}
       </div>
       <Sheets anesEvents={anesEvents} outcome={outcome} locked={locked} open={open} setOpen={setOpen} onOpen={onOpen} allDays={allDays} dayCounts={dayCounts} day={day} patient={patient} rxs={rxs} events={events} weightKg={w ? Number(w.value) : null} now={now} win={win} />
       </div>
