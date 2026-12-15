@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { buildLabBlank, CLINIC_LAB_NORMS, ERROR_TEXT, labRow, markerPos, NO_REF_TEXT, parseRef, sectionOf, type LabNormsTable } from './labBlank';
-import { buildPrintSheet, paginatePrintSheet, printLabs } from './print';
+import { formatLabUnit, buildLabBlank, CLINIC_LAB_NORMS, ERROR_TEXT, labRow, markerPos, NO_REF_TEXT, parseRef, sectionOf, type LabNormsTable } from './labBlank';
+import { buildPrintSheet, labCellText, paginatePrintSheet, printLabs } from './print';
 import type { LabItem } from './lab';
 
 const it0 = (o: Partial<LabItem>): LabItem => ({ code: 'GLU', value: '', unit: 'mmol/L', ref: '', flag: '', error: false, known: true, ...o });
@@ -97,5 +97,28 @@ describe('бланк анализов в PDF', () => {
     const blocks = paginatePrintSheet(model).flatMap(p => p.blocks).filter(b => b.t === 'labs');
     expect(blocks).toHaveLength(1);
     expect(JSON.stringify(blocks)).not.toContain('Иванов');
+  });
+});
+
+describe('правки бланка 15.12', () => {
+  it('клетка «Анализы»: «✓ N» по числу панелей, без панелей — текст как введён', () => {
+    expect(labCellText({ value: 'easy RA + гематология', labs: [{ analyzer: 'easyra', takenAt: '', items: [] }, { analyzer: 'hema', takenAt: '', items: [] }] })).toBe('✓ 2');
+    expect(labCellText({ value: 'газы взяты' })).toBe('газы взяты');
+    expect(labCellText({ value: 'x', labs: [] })).toBe('x');
+  });
+  it('раздел ОАК — кириллицей, с названием прибора', () => {
+    const m = buildLabBlank({ analyzer: 'hema', takenAt: '', items: [it0({ code: 'WBC', value: '11', unit: '10^9/L' })] }, {});
+    expect(m.sections[0].title).toBe('\u041e\u0410\u041a');
+    expect(/[A-Za-z]/.test(m.sections[0].title)).toBe(false);
+    expect(m.sections[0].device).toBe('гематологический анализатор');
+  });
+  it('единицы с надстрочными цифрами только при показе', () => {
+    expect(formatLabUnit('10^9/L')).toBe('10⁹/L');
+    expect(formatLabUnit('10^12/L')).toBe('10¹²/L');
+    expect(formatLabUnit('x10^-3')).toBe('x10⁻³');
+    expect(formatLabUnit('mmol/L')).toBe('mmol/L');
+    const item = it0({ code: 'RBC', value: '7', unit: '10^12/L' });
+    expect(labRow(item, 'hema', 'cat').unit).toBe('10¹²/L');
+    expect(item.unit).toBe('10^12/L');
   });
 });

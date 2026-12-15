@@ -78,11 +78,17 @@ function clinicLimit(table: LabNormsTable | undefined, analyzer: LabAnalyzer, sp
   return l;
 }
 
+const SUP: Record<string, string> = { '0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴', '5': '⁵', '6': '⁶', '7': '⁷', '8': '⁸', '9': '⁹', '-': '⁻' };
+/** Только для показа: «10^9/L» → «10⁹/L», «10^12/L» → «10¹²/L». Хранимое значение не меняется. */
+export function formatLabUnit(u: string): string {
+  return String(u ?? '').replace(/\^\s*(-?\d+)/g, (_, d: string) => [...d].map(c => SUP[c] ?? c).join(''));
+}
+
 const FLAG_HIGH = /^(H|HH|HI|HIGH|↑)$/i, FLAG_LOW = /^(L|LL|LO|LOW|↓)$/i;
 
 export function labRow(item: Partial<LabItem>, analyzer: LabAnalyzer, species: LabSpecies | '', table: LabNormsTable | undefined = CLINIC_LAB_NORMS): LabBlankRow {
   const code = String(item.code ?? '').trim() || '—';
-  const unit0 = String(item.unit ?? '').trim();
+  const unit0 = formatLabUnit(String(item.unit ?? '').trim());
   const valueRaw = String(item.value ?? '').trim();
   const base = { code, unit: unit0, value: comma(valueRaw), refText: '', refSource: '' as const, word: '' as const, arrow: '' as const, pos: null };
   if (item.error) return { ...base, value: "", status: "error" };
@@ -92,7 +98,7 @@ export function labRow(item: Partial<LabItem>, analyzer: LabAnalyzer, species: L
   let unit = unit0;
   if (!ref) {
     const l = clinicLimit(table, analyzer, species, code);
-    if (l) { ref = parseRef(l.min.trim() + '-' + l.max.trim()); refSource = ref ? 'clinic' : ''; if (!unit && l.unit) unit = l.unit; }
+    if (l) { ref = parseRef(l.min.trim() + '-' + l.max.trim()); refSource = ref ? 'clinic' : ''; if (!unit && l.unit) unit = formatLabUnit(l.unit); }
   }
   const v = num(valueRaw);
   if (v == null) return { ...base, unit, refText: ref?.text ?? '', refSource, status: 'text' };
@@ -111,7 +117,7 @@ export function labRow(item: Partial<LabItem>, analyzer: LabAnalyzer, species: L
 const ELECTRO = new Set(['NA', 'K', 'CL']);
 const HEMA = new Set(['WBC', 'LYM#', 'MID#', 'GRA#', 'LYM%', 'MID%', 'GRA%', 'RBC', 'HGB', 'MCHC', 'MCH', 'MCV', 'RDW-CV', 'RDW-SD', 'HCT',
   'PLT', 'MPV', 'PDW', 'PCT', 'P-LCR', 'P-LCC', 'NEU#', 'NEU%', 'EOS#', 'EOS%', 'BAS#', 'BAS%', 'MON#', 'MON%']);
-const DEVICE: Record<string, string> = { easyra: 'easy RA', drichem: 'Dri-Chem' };
+const DEVICE: Record<string, string> = { easyra: 'easy RA', drichem: 'Dri-Chem', hema: 'гематологический анализатор' };
 export function sectionOf(code: string, analyzer: LabAnalyzer): 'Биохимия' | 'Электролиты' | 'ОАК' {
   const c = code.toUpperCase().replace(/-PS$/, '');
   if (analyzer === 'hema' || HEMA.has(c)) return 'ОАК';

@@ -362,7 +362,7 @@ export function buildPrintSheet(input: {
       const e = latest.get(`lab|labs|${i}`);
       const night = isNightSlot(i), third = isThirdHour(i);
       if (e && e.status !== 'void' && e.value != null && String(e.value).trim()) {
-        return { text: String(e.value), kind: 'value' as const, bang: false, night, third, oor: false, carried: false };
+        return { text: labCellText(e), kind: 'value' as const, bang: false, night, third, oor: false, carried: false };
       }
       return { text: '', kind: 'empty' as const, bang: false, night, third, oor: false, carried: false };
     });
@@ -543,6 +543,12 @@ export function buildPrintSheet(input: {
     generatedAt: formatGeneratedAt(generatedAt),
     moduleVersion: version,
   };
+}
+
+/** Клетка «Анализы» на часовой сетке: при панелях с бланка — «✓ N» (число панелей), подробности в бланке ниже; иначе текст как введён. */
+export function labCellText(e: Pick<MarkEvent, 'value' | 'labs'>): string {
+  const n = Array.isArray(e.labs) ? e.labs.length : 0;
+  return n ? '✓ ' + n : String(e.value ?? '');
 }
 
 /** Последняя запись каждого часа строки «Анализы» с панелями анализатора → бланки, по времени. */
