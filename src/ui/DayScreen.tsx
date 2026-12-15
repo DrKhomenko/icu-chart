@@ -34,6 +34,7 @@ import { CONSCIOUSNESS_SCALE_ID } from '../core/scales';
 import { CatheterCard, CatheterRemoveSheet, CatheterSheet, PainQuickSheet } from './PainCath';
 import { activeCatheters, buildCatheters, catheterCells, catheterLine, type CatheterView } from '../core/catheter';
 import { painBySlot, painScoreText } from '../core/pain';
+import { FluidsCard, FluidsSheet } from './FluidsSheet';
 
 export type Open =
   | { t: 'header' } | { t: 'weight' } | { t: 'freq'; rowId: string } | { t: 'rx'; rx?: Prescription }
@@ -42,7 +43,7 @@ export type Open =
   | { t: 'photo'; scope: 'patient' | 'row'; slot?: number; caption?: string }
   | { t: 'anesStart' } | { t: 'anes'; id: string }
   | { t: 'scalepick'; only?: string[]; title?: string } | { t: 'scale'; scaleId?: string; event?: MarkEvent }
-  | { t: 'pain'; slot?: number } | { t: 'cath' } | { t: 'cathRemove'; id: string }
+  | { t: 'fluids'; step?: number } | { t: 'pain'; slot?: number } | { t: 'cath' } | { t: 'cathRemove'; id: string }
   | null;
 
 /** mon — замер: просрочка только красным контуром, без заливки и «!». Красная заливка с «!» — только у назначений. */
@@ -179,6 +180,7 @@ export function DayScreen({ dayId, onBack, onOpen, topRight, target }: { dayId: 
 
         <div className="blocks">
           <InfusionsCard day={day} views={infViews} now={now} weightKg={w ? Number(w.value) : null} locked={locked} setOpen={setOpen} />
+          <FluidsCard day={day} events={events} now={now} locked={locked} setOpen={setOpen} />
           <button className="card" style={{ textAlign: 'left' }} onClick={() => setOpen({ t: 'diet' })}>
             <div className="h" style={{ margin: '0 0 8px' }}><span>Диета</span><span className="link">Изменить</span></div>
             <div className="head"><div className="kv wide"><span>Диета</span><b>{day.diet.diet || '—'}</b></div>
@@ -379,6 +381,7 @@ function Sheets(p: { catheters: CatheterView[]; anesEvents: MarkEvent[]; outcome
     case 'cath': return <CatheterSheet day={p.day} catheters={p.catheters} now={p.now} onClose={close} />;
     case 'cathRemove': { const c = p.catheters.find(x => x.id === open.id); return c ? <CatheterRemoveSheet day={p.day} cath={c} now={p.now} onClose={close} /> : null; }
     case 'lab': return <LabSheet day={p.day} slot={open.slot} events={p.events} onClose={close} />;
+    case 'fluids': return <FluidsSheet day={p.day} patient={p.patient} events={p.events} weightKg={p.weightKg} locked={p.locked} initialStep={open.step} onClose={close} />;
     case 'inf': return <InfusionSheet key={open.infusionId ?? 'new'} day={p.day} infusionId={open.infusionId} weightKg={p.weightKg} locked={p.locked} onClose={close} />;
     case 'outcome': return <OutcomeSheet day={p.day} patient={p.patient} outcome={p.outcome} onClose={close} />;
     case 'scalepick': return <ScalePickSheet species={p.patient?.species} only={open.only} title={open.title} onPick={id => p.setOpen({ t: 'scale', scaleId: id })} onClose={close} />;

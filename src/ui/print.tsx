@@ -90,6 +90,12 @@ function Blocks({ blocks }: { blocks: PrintBlock[] }) {
             <ul>{b.lines.map((l, j) => <li key={j}>{l}</li>)}</ul>
           </div>
         );
+        if (b.t === 'fluids') return (
+          <div key={i}>
+            <h3>Жидкостная терапия</h3>
+            <ul>{b.lines.map((l, j) => <li key={j}>{l}</li>)}</ul>
+          </div>
+        );
         if (b.t === 'wards') return (
           <div key={i}>
             <h3>Переводы между стационарами</h3>

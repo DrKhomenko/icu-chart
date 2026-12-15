@@ -445,3 +445,24 @@ input,textarea,select{font:inherit;color:inherit;background:none;border:0;outlin
 .draftbar .btn{min-height:40px;padding:0 14px}
 /* Подсветка клетки при переходе из уведомления */
 .push-hit { outline: 3px solid #8e8e93; outline-offset: -3px; }
+
+/* Мастер жидкостной терапии */
+.flsteps .btn{flex:1 1 auto;min-height:40px;padding:0 10px;font-size:14px}
+.flparams{display:grid;gap:8px;margin-top:8px}
+.flparam .seg button{font-size:15px;min-height:40px}
+.flhints{display:grid;gap:6px;margin:6px 0}
+.check.flcheck{font-weight:500;font-size:15px;align-items:flex-start}
+.flsug{border-radius:12px;padding:12px 14px;background:var(--field);font-size:16px}
+.flsug.amber{background:color-mix(in srgb,var(--amber) 12%,var(--card));border:1.5px solid color-mix(in srgb,var(--amber) 55%,transparent)}
+.flrow{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 10px;margin-top:8px;font-size:15px}
+.flrow b{min-width:0;overflow-wrap:anywhere}
+.sheet .flsteps .btn{white-space:normal}
+.flrow span{color:var(--mut)}
+.flforms{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:6px}
+.flform{display:flex;flex-direction:column;gap:4px;align-items:center;justify-content:center;min-height:72px;border-radius:12px;background:var(--field);padding:8px;font-size:14px}
+.flform b{font-size:18px}
+.flform.on{background:var(--blue);color:#fff}
+.fllog{display:grid;gap:4px;font-size:13px;color:var(--sub);margin-top:6px}
+.flrem{display:flex;flex-direction:column;gap:6px;margin-top:10px}
+.flrem button{background:#1e3a8a;color:#fff;border-radius:12px;padding:8px 12px;text-align:left;font-weight:600}
+@media (max-width:480px){.flforms{grid-template-columns:1fr}}

@@ -14,6 +14,7 @@ import { severityLabel, severityOf } from './severity';
 import { labeledDrugName } from './formulary';
 import { rxVolume } from './volume';
 import { anesForDay, anesSpanText } from './anesthesia';
+import { buildFluidPlans, fluidStepLines } from './fluids';
 import { liveOrders, orderCellText, orderState, orderTypeOf, ORDER_TYPES, type OrderView } from './orders';
 import type { CellState } from './state';
 import { wardMoves, wardMoveText } from './ward';
@@ -137,6 +138,8 @@ export interface PrintSheetModel {
   wardMoves?: string[];
   /** Катетеры, стоявшие в эти сутки: полные строки. */
   catheters?: string[];
+  /** Жидкостная терапия: записи мастера за эти сутки. */
+  fluids?: string[];
   notes: PrintNoteRow[];
   outcome: string;
   generatedAt: string;
@@ -150,6 +153,7 @@ export type PrintBlock =
   | { t: 'labs'; blank: LabBlankModel }
   | { t: 'wards'; lines: string[] }
   | { t: 'cath'; lines: string[] }
+  | { t: 'fluids'; lines: string[] }
   | { t: 'notes'; rows: PrintNoteRow[] }
   | { t: 'outcome'; text: string };
 
@@ -562,6 +566,7 @@ export function buildPrintSheet(input: {
     scales,
     labs: printLabs(events, patient, day.date),
     catheters: (() => { const from = dayStart(day.date).getTime(); const to = from + 24 * 3600000; const at = new Date(Math.min(now.getTime(), to)); return cathetersInRange(printCaths, from, to).map(c => catheterFull(c, at)); })(),
+    fluids: buildFluidPlans(events.filter(e => e.kind === 'fluid' && e.patientDayId === day.id)).flatMap(p => p.steps.flatMap(fluidStepLines)),
     wardMoves: wardMoves((input.edits ?? []).filter(e => e.patientDayId === day.id)).map(wardMoveText),
     notes,
     outcome: outcomeText,
@@ -616,6 +621,7 @@ function blockHeight(b: PrintBlock): number {
   }
   if (b.t === 'notes') return BLOCK_TITLE_H + b.rows.length * NOTE_LINE_H;
   if (b.t === 'cath') return BLOCK_TITLE_H + b.lines.length * BLOCK_LINE_H * 1.6;
+  if (b.t === 'fluids') return BLOCK_TITLE_H + b.lines.reduce((a, l) => a + BLOCK_LINE_H * Math.max(1, Math.ceil(l.length / 150)), 0);
   if (b.t === 'wards') return BLOCK_TITLE_H + b.lines.length * BLOCK_LINE_H;
   if (b.t === 'labs') return BLOCK_TITLE_H + labBlankHeightMm(b.blank);
   return BLOCK_TITLE_H + BLOCK_LINE_H;
@@ -624,6 +630,7 @@ function blockHeight(b: PrintBlock): number {
 function collectBlocks(model: PrintSheetModel): PrintBlock[] {
   const out: PrintBlock[] = [];
   if (model.catheters?.length) out.push({ t: 'cath', lines: model.catheters });
+  if (model.fluids?.length) out.push({ t: 'fluids', lines: model.fluids });
   if (model.wardMoves?.length) out.push({ t: 'wards', lines: model.wardMoves });
   if (model.dietLines.length) out.push({ t: 'diet', lines: model.dietLines });
   if (model.infusions.length || model.infusionNote) out.push({ t: 'infusions', rows: model.infusions, sum: model.infusionSum, note: model.infusionNote });

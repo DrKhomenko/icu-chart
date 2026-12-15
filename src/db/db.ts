@@ -80,7 +80,7 @@ export interface InfEvent extends Stamp {
   solution: string; additives: string; rate: string; rateUnit: string; auto?: boolean;
   authorInitials: string; createdAt: string; deviceId: string; voidedAt?: string; voidedBy?: string;
 }
-export type EventKind = 'rx' | 'mon' | 'weight' | 'lab' | 'scale' | 'order' | 'anesthesia' | 'catheter';
+export type EventKind = 'rx' | 'mon' | 'weight' | 'lab' | 'scale' | 'order' | 'anesthesia' | 'catheter' | 'fluid';
 /** Отметка — только добавление, ничего не перезаписывается (готово к синхронизации нескольких устройств). */
 export interface MarkEvent extends Stamp {
   id: string; patientDayId: string; kind: EventKind; rowId: string; slot: number; time: string;
@@ -99,6 +99,8 @@ export interface MarkEvent extends Stamp {
   order?: import('../core/orders').OrderMeta;
   /** Анестезия (kind === 'anesthesia'): шаг цепочки связи с наркозной картой. Старые клиенты поле и этот kind игнорируют. */
   anesthesia?: import('../core/anesthesia').AnesMeta;
+  /** Жидкостная терапия (kind === 'fluid'): шаг мастера; rowId — id плана. Старые клиенты поле и этот kind игнорируют. */
+  fluid?: import('../core/fluids').FluidMeta;
   authorInitials: string; createdAt: string; deviceId: string;
 }
 /** Фото: пациента (scope «patient») или строки/часа листа (scope «row», подпись — например «Рана»). Сжато на устройстве; удаление — только пометка. */
