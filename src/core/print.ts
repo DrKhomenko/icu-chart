@@ -17,6 +17,10 @@ import { anesForDay, anesSpanText } from './anesthesia';
 import { liveOrders, orderCellText, orderState, orderTypeOf, ORDER_TYPES, type OrderView } from './orders';
 import type { CellState } from './state';
 import { wardMoves, wardMoveText } from './ward';
+import { painBySlot } from './pain';
+import { painShort } from './pain';
+import { buildCatheters, catheterCells, catheterFull, cathetersInRange } from './catheter';
+import { dayStart } from './day';
 import { buildLabBlank, labBlankHeightMm, type LabBlankModel } from './labBlank';
 
 export const MODULE_VERSION = '0.1.0';
@@ -131,6 +135,8 @@ export interface PrintSheetModel {
   labs?: LabBlankModel[];
   /** Переводы между стационарами за эти сутки (из журнала правок). */
   wardMoves?: string[];
+  /** Катетеры, стоявшие в эти сутки: полные строки. */
+  catheters?: string[];
   notes: PrintNoteRow[];
   outcome: string;
   generatedAt: string;
@@ -143,6 +149,7 @@ export type PrintBlock =
   | { t: 'scales'; rows: PrintScaleRow[] }
   | { t: 'labs'; blank: LabBlankModel }
   | { t: 'wards'; lines: string[] }
+  | { t: 'cath'; lines: string[] }
   | { t: 'notes'; rows: PrintNoteRow[] }
   | { t: 'outcome'; text: string };
 
@@ -335,11 +342,14 @@ export function buildPrintSheet(input: {
   anesEvents?: MarkEvent[];
   /** Журнал правок этих суток: из него берутся переводы между стационарами. */
   edits?: EditLog[];
+  /** События катетеров всех суток пациента. Без них — только события этих суток. */
+  catheterEvents?: MarkEvent[];
 }): PrintSheetModel {
   const { day, patient, rxs, events, infEvents, outcome, now, generatedAt, defaultWindow } = input;
   const drugs = input.drugs ?? [];
   const version = input.moduleVersion ?? MODULE_VERSION;
   const latest = latestByKey(events);
+  const printCaths = buildCatheters((input.catheterEvents ?? events).filter(e => e.kind === 'catheter'));
   const weights = events.filter(e => e.kind === 'weight' && e.status !== 'void').sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const w = weights[0];
   const weightKg = w && w.value != null && String(w.value).trim() !== '' ? Number(String(w.value).replace(',', '.')) : null;
@@ -373,6 +383,13 @@ export function buildPrintSheet(input: {
       return { text: '', kind: 'empty' as const, bang: false, night, third, oor: false, carried: false };
     });
     gridRows.push({ id: 'lab-labs', kind: 'lab', label: 'Анализы', cells });
+  }
+  {
+    const pains = painBySlot(events);
+    const cells = emptyCells().map((c, i) => { const e = pains.get(i); return e?.scale ? { ...c, text: (e.scale.total ?? '—') + '/' + e.scale.totalMax, sub: painShort(e.scale.scaleId), kind: 'value' as const } : c; });
+    gridRows.push({ id: 'pain-row', kind: 'lab', label: 'Боль', cells });
+    const cc = catheterCells(printCaths, day.date);
+    gridRows.push({ id: 'cath-row', kind: 'lab', label: 'Катетер', cells: emptyCells().map((c, i) => { const v = cc.get(i); if (!v) return c; const [a, ...b] = v.split(' '); return { ...c, text: a, sub: b.join(' ') || undefined, kind: 'value' as const }; }) });
   }
   {
     const ords = liveOrders(events);
@@ -544,6 +561,7 @@ export function buildPrintSheet(input: {
     infusionNote,
     scales,
     labs: printLabs(events, patient, day.date),
+    catheters: (() => { const from = dayStart(day.date).getTime(); const to = from + 24 * 3600000; const at = new Date(Math.min(now.getTime(), to)); return cathetersInRange(printCaths, from, to).map(c => catheterFull(c, at)); })(),
     wardMoves: wardMoves((input.edits ?? []).filter(e => e.patientDayId === day.id)).map(wardMoveText),
     notes,
     outcome: outcomeText,
@@ -597,6 +615,7 @@ function blockHeight(b: PrintBlock): number {
     return h;
   }
   if (b.t === 'notes') return BLOCK_TITLE_H + b.rows.length * NOTE_LINE_H;
+  if (b.t === 'cath') return BLOCK_TITLE_H + b.lines.length * BLOCK_LINE_H * 1.6;
   if (b.t === 'wards') return BLOCK_TITLE_H + b.lines.length * BLOCK_LINE_H;
   if (b.t === 'labs') return BLOCK_TITLE_H + labBlankHeightMm(b.blank);
   return BLOCK_TITLE_H + BLOCK_LINE_H;
@@ -604,6 +623,7 @@ function blockHeight(b: PrintBlock): number {
 
 function collectBlocks(model: PrintSheetModel): PrintBlock[] {
   const out: PrintBlock[] = [];
+  if (model.catheters?.length) out.push({ t: 'cath', lines: model.catheters });
   if (model.wardMoves?.length) out.push({ t: 'wards', lines: model.wardMoves });
   if (model.dietLines.length) out.push({ t: 'diet', lines: model.dietLines });
   if (model.infusions.length || model.infusionNote) out.push({ t: 'infusions', rows: model.infusions, sum: model.infusionSum, note: model.infusionNote });

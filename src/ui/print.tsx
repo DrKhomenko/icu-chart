@@ -18,6 +18,7 @@ export function buildPages(input: {
   drugs?: { name: string; bolusUnit?: string; criUnit?: string }[];
   anesEvents?: MarkEvent[];
   edits?: import('../db/db').EditLog[];
+  catheterEvents?: MarkEvent[];
 }): { model: PrintSheetModel; pages: PrintPage[] } {
   const model = buildPrintSheet(input);
   return { model, pages: paginatePrintSheet(model) };
@@ -81,6 +82,12 @@ function Blocks({ blocks }: { blocks: PrintBlock[] }) {
                 </li>
               ))}
             </ul>
+          </div>
+        );
+        if (b.t === 'cath') return (
+          <div key={i}>
+            <h3>Катетеры</h3>
+            <ul>{b.lines.map((l, j) => <li key={j}>{l}</li>)}</ul>
           </div>
         );
         if (b.t === 'wards') return (

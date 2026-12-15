@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, getDefaultWindow, updateWithLog } from '../db/db';
 import { rxsOnDay } from '../db/courseApply';
+import { buildCatheters } from '../core/catheter';
 import { buildBoardPatient, overduePhrase, sortBoard, type BoardPatient } from '../core/board';
 import { readBoardWard, saveBoardWard, wardCounts, wardGroups, wardTag, WARDS, type BoardWardFilter } from '../core/ward';
 import { dayKeyFor, ruDate, ruDateShort } from '../core/day';
@@ -33,7 +34,9 @@ function useBoardRows(now: Date) {
       const day = pdays.find(d => d.date === today) ?? pdays[0];
       if (!day) continue;
       const ev = data.events.filter(e => e.patientDayId === day.id);
-      out.push(buildBoardPatient({ patient: p, day, rxs: rxsOnDay(day, data.rxs, data.days), events: ev, now, today, defaultWindow: win }));
+      const pIds = new Set(pdays.map(d => d.id));
+      const catheters = buildCatheters(data.events.filter(e => e.kind === 'catheter' && pIds.has(e.patientDayId)));
+      out.push(buildBoardPatient({ patient: p, day, rxs: rxsOnDay(day, data.rxs, data.days), events: ev, now, today, defaultWindow: win, catheters }));
     }
     return sortBoard(out);
   }, [data, now, today, win]);
@@ -56,6 +59,7 @@ function BoardCard({ r, onOpen }: { r: ReturnType<typeof useBoardRows>['rows'][n
         {r.overdueList.length > 0 && <span>{overduePhrase(r.overdueList)}</span>}
         {r.soon ? <span>скоро: {r.soon.drug} {r.soon.time}</span> : <span className="muted">в ближайшие 2 ч введений нет</span>}
       </div>
+      {r.catheter && <div className="board-cath">{r.catheter}</div>}
       {r.pain && <div className="muted board-pain">боль · {r.pain.time} · {r.pain.text}</div>}
       {r.handoverNote.trim() && <div className="board-note">{r.handoverNote}</div>}
       {!r.ward && <div className="muted small">Откройте шапку листа и выберите стационар.</div>}

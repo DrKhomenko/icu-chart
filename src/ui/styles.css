@@ -304,6 +304,13 @@ input,textarea,select{font:inherit;color:inherit;background:none;border:0;outlin
 .wardbar{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:0 0 14px}
 .wardbar .wardn{font-weight:500;opacity:.75;margin-left:4px}
 .wardgroup{margin-bottom:6px}
+.painscores{display:grid;grid-template-columns:repeat(auto-fill,minmax(56px,1fr));gap:8px}
+.painscores .btn{min-height:56px;padding:0;font-size:22px}
+.cathcard{display:flex;flex-direction:column;gap:10px}
+.cathrow{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.cathrow.off b{color:var(--mut);font-weight:500}
+.cathline{display:block}
+.board-cath{font-size:14px;color:var(--sub)}
 .wardgroup .h{margin-top:14px}
 .wardtag{margin-left:10px;font-size:14px;font-weight:600;color:var(--txt);white-space:nowrap}
 .wardtag.inf{font-weight:800}

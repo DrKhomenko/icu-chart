@@ -80,7 +80,7 @@ export interface InfEvent extends Stamp {
   solution: string; additives: string; rate: string; rateUnit: string; auto?: boolean;
   authorInitials: string; createdAt: string; deviceId: string; voidedAt?: string; voidedBy?: string;
 }
-export type EventKind = 'rx' | 'mon' | 'weight' | 'lab' | 'scale' | 'order' | 'anesthesia';
+export type EventKind = 'rx' | 'mon' | 'weight' | 'lab' | 'scale' | 'order' | 'anesthesia' | 'catheter';
 /** Отметка — только добавление, ничего не перезаписывается (готово к синхронизации нескольких устройств). */
 export interface MarkEvent extends Stamp {
   id: string; patientDayId: string; kind: EventKind; rowId: string; slot: number; time: string;
@@ -93,6 +93,8 @@ export interface MarkEvent extends Stamp {
   scale?: import('../core/scales').ScaleAssessment;
   /** Анализы с бланка анализатора (kind === 'lab'): подтверждённые врачом показатели. Фото не хранится. Старые клиенты поле игнорируют. */
   labs?: import('../core/lab').LabPanel[];
+  /** Катетер (kind === 'catheter'): постановка или снятие; rowId — id катетера. Старые клиенты поле игнорируют. */
+  catheter?: import('../core/catheter').CatheterOp;
   /** Разовое назначение (kind === 'order'): шаг цепочки. Старые клиенты поле и этот kind игнорируют. */
   order?: import('../core/orders').OrderMeta;
   /** Анестезия (kind === 'anesthesia'): шаг цепочки связи с наркозной картой. Старые клиенты поле и этот kind игнорируют. */

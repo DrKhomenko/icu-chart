@@ -81,6 +81,8 @@ export interface ScaleAssessment {
   aboveCutoff?: boolean | null;
   specialState?: string;
   answers: Record<string, ScaleAnswer>;
+  /** Быстрая запись: врач ввёл итоговый балл без пунктов. */
+  quick?: boolean;
 }
 
 export type SeverityTone = 'bad' | 'mid' | 'good' | '';

@@ -165,6 +165,19 @@ describe('обмен между двумя устройствами через �
     expect(await B.edits.get('w1')).toMatchObject({ field: 'ward', oldValue: 'dogs', newValue: 'infectious', authorInitials: 'АК' });
   });
 
+  it('катетер (events kind catheter: постановка и снятие) и быстрая оценка боли доходят до второго устройства', async () => {
+    const s = fakeServer();
+    await A.patients.add(mkPatient('p1', 'Честер', 'devA')); await A.days.add(mkDay('d1', 'p1', 'devA'));
+    const base = { patientDayId: 'd1', deviceId: 'devA', status: 'done' as const, authorInitials: 'АК', slot: 2 };
+    await A.events.add({ ...base, id: 'c-place', kind: 'catheter', rowId: 'cat1', time: '2026-11-27T14:00:00Z', value: 'катетер 22G', createdAt: '2026-11-27T14:00:01Z', catheter: { op: 'place', mode: 'new', size: '22', site: 'cephalic', side: 'L', by: 'ПВ' } });
+    await A.events.add({ ...base, id: 'c-rm', kind: 'catheter', rowId: 'cat1', time: '2026-11-28T09:00:00Z', value: 'катетер снят', createdAt: '2026-11-28T09:00:01Z', catheter: { op: 'remove', reason: 'флебит', by: 'АК' } });
+    await A.events.add({ ...base, id: 'pain1', kind: 'scale', rowId: 'feline_grimace_scale', time: '2026-11-27T14:05:00Z', value: 'FGS 4/10', createdAt: '2026-11-27T14:05:01Z', scale: { scaleId: 'feline_grimace_scale', total: 4, totalMax: 10, answers: {}, quick: true } });
+    await syncOnce(s.client, null, A); await syncOnce(s.client, null, B);
+    expect((await B.events.get('c-place'))!.catheter).toEqual({ op: 'place', mode: 'new', size: '22', site: 'cephalic', side: 'L', by: 'ПВ' });
+    expect((await B.events.get('c-rm'))!.catheter).toMatchObject({ op: 'remove', reason: 'флебит' });
+    expect((await B.events.get('pain1'))!.scale).toMatchObject({ total: 4, totalMax: 10, quick: true });
+  });
+
   it('анализы с бланка (labs: референс, метка, ошибка) доходят до второго устройства без потерь', async () => {
     const s = fakeServer();
     await A.patients.add(mkPatient('p1', 'Честер', 'devA')); await A.days.add(mkDay('d1', 'p1', 'devA'));

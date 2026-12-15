@@ -10,6 +10,7 @@ import { MON_ROWS } from './rows';
 import { PAIN_SCALE_IDS, scaleById } from './scales';
 import { severityLabel, severityOf, severityRank, type Severity } from './severity';
 import { wardOf, type WardId } from './ward';
+import { activeCatheters, catheterLine, type CatheterView } from './catheter';
 
 export const SOON_HOURS = 2;
 
@@ -38,6 +39,8 @@ export interface BoardPatient {
   handoverNote: string;
   /** Палата для доски. Пусто — вид не кошка и не собака, и палату не назначили. */
   ward: WardId | '';
+  /** Стоящие катетеры одной строкой: «Катетер 22G · лев. передняя · 15.12 · 2-е сутки». */
+  catheter: string;
 }
 
 export function soonRx(
@@ -129,6 +132,8 @@ export function buildBoardPatient(input: {
   now: Date;
   today: string;
   defaultWindow: number | null;
+  /** Катетеры пациента (все сутки). */
+  catheters?: CatheterView[];
 }): BoardPatient {
   const { patient, day, rxs, events, now, today, defaultWindow } = input;
   const od = overdueSplit(day, rxs, events, now, defaultWindow);
@@ -158,6 +163,7 @@ export function buildBoardPatient(input: {
     overdueList: overdueListOf(day, rxs, events, now, defaultWindow),
     handoverNote: day.handoverNote ?? '',
     ward: wardOf(patient),
+    catheter: activeCatheters(input.catheters ?? [], now).map(c => catheterLine(c, now)).join('; '),
   };
 }
 
