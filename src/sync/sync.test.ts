@@ -152,6 +152,19 @@ describe('обмен между двумя устройствами через �
     expect(await B.events.get('o-done')).toMatchObject({ order: { op: 'done' }, authorInitials: 'ИП' });
   });
 
+  it('анализы с бланка (labs: референс, метка, ошибка) доходят до второго устройства без потерь', async () => {
+    const s = fakeServer();
+    await A.patients.add(mkPatient('p1', 'Честер', 'devA')); await A.days.add(mkDay('d1', 'p1', 'devA'));
+    const labs = [{ analyzer: 'easyra' as const, takenAt: '2026-11-27T13:05', confirmedBy: 'АК', items: [
+      { code: 'GLU', value: '12.7', unit: 'mmol/L', ref: '3.3-6.1', flag: 'H', error: false, known: true },
+      { code: 'ALT', value: '', unit: 'U/L', ref: '', flag: '', error: true, known: true }] }];
+    await A.events.add({ id: 'lab1', patientDayId: 'd1', kind: 'lab', rowId: 'labs', slot: 1, time: '2026-11-27T13:10:00Z', value: 'easy RA', status: 'done', authorInitials: 'АК', createdAt: '2026-11-27T13:11:00Z', deviceId: 'devA', labs });
+    const r1 = await syncOnce(s.client, null, A);
+    expect(r1.pushed).toBe(3);
+    await syncOnce(s.client, null, B);
+    expect((await B.events.get('lab1'))!.labs).toEqual(labs);
+  });
+
   it('правка на одном устройстве доходит до другого; позднейшая правка побеждает, ранняя сохраняется в журнале, ничего не удалено', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-11-27T10:00:00.000Z'));

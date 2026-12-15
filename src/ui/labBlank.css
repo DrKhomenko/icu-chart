@@ -1,0 +1,46 @@
+/* Бланк анализов. Экран: токены темы. Печать (.print-root): светлый, чёрно-белый + тёмно-красный. */
+.lb{--lb-red:#b3261e;--lb-box:var(--line2);--lb-rowout:color-mix(in srgb,var(--txt) 4%,transparent);color:var(--txt);font-feature-settings:'tnum' 1}
+:root.dark .lb{--lb-red:#ff6b62}
+.lb-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 14px;font-size:15px;color:var(--mut);margin:2px 0 10px}
+.lb-name{font-size:20px;font-weight:700;color:var(--txt);letter-spacing:-.3px}
+.lb-t{width:100%;border-collapse:collapse}
+.lb-t col.c1{width:16%}.lb-t col.c2{width:17%}.lb-t col.c3{width:13%}.lb-t col.c4{width:20%}.lb-t col.c5{width:34%}
+.lb-t th{font-size:11px;font-weight:600;letter-spacing:.5px;text-transform:uppercase;color:var(--mut);text-align:left;padding:0 6px 6px;border-bottom:1px solid var(--line)}
+.lb-t th.lb-val{text-align:right}
+.lb-indh{display:flex;gap:4px}.lb-indh span{flex:1;text-align:center}
+.lb-t td{padding:7px 6px;border-bottom:1px solid var(--line);vertical-align:middle}
+.lb-sec td{padding:14px 6px 6px;border-bottom:0}
+.lb-sec b{font-size:15px;font-weight:700}
+.lb-dev{margin-left:8px;font-size:12px;color:var(--mut)}
+.lb-code{font-size:15px;font-weight:600}
+.lb-val{text-align:right;font-size:20px;font-weight:500;white-space:nowrap}
+.lb-unit{font-size:13px;color:var(--mut);white-space:nowrap}
+.lb-ref{font-size:14px;color:var(--mut);white-space:nowrap}
+.lb-word{color:var(--lb-red);font-weight:700;margin-right:8px;font-size:13px;letter-spacing:.3px}
+.lb-noref{color:var(--mut);font-size:13px}
+.lb-out{background:var(--lb-rowout)}
+.lb-out .lb-val{color:var(--lb-red);font-weight:700}
+.lb-err td{color:var(--mut);font-size:14px}
+.lb-err .lb-code{font-weight:500}
+.lb-scale{position:relative;display:flex;gap:4px;height:16px}
+.lb-scale span{flex:1;border:1px solid var(--lb-box);border-radius:3px}
+.lb-mark{position:absolute;left:calc(var(--p) * (100% - 6px));top:2px;width:6px;height:12px;background:var(--txt);border-radius:1px}
+.lb-mark.out{background:var(--lb-red)}
+.lb-foot{margin-top:8px;font-size:12px;color:var(--mut)}
+/* Печать / PDF: всегда светлый бланк */
+.print-root .lb{--txt:#000;--mut:#555;--line:#c8c8c8;--line2:#9a9a9a;--lb-red:#a50f15;--lb-box:#9a9a9a;--lb-rowout:#efefef;color:#000;break-inside:avoid;page-break-inside:avoid;margin:1mm 0 3mm}
+.print-root .lb-head{font-size:8.5pt;margin:0 0 1.2mm;gap:1mm 3mm}
+.print-root .lb-name{font-size:11pt}
+.print-root .lb-t th{font-size:6.5pt;padding:0 1.5mm 0.8mm}
+.print-root .lb-t td{padding:0.7mm 1.5mm;border-bottom:0.3pt solid #c8c8c8}
+.print-root .lb-sec td{padding:1.6mm 1.5mm 0.6mm;border-bottom:0}
+.print-root .lb-sec b{font-size:9pt}.print-root .lb-dev{font-size:7pt}
+.print-root .lb-code{font-size:8.5pt}
+.print-root .lb-val{font-size:10pt}
+.print-root .lb-unit,.print-root .lb-ref,.print-root .lb-noref,.print-root .lb-err td{font-size:7.5pt}
+.print-root .lb-word{font-size:7.5pt}
+.print-root .lb-scale{height:3.2mm;gap:0.8mm}
+.print-root .lb-scale span{border:0.5pt solid #9a9a9a;border-radius:0.6mm}
+.print-root .lb-mark{left:calc(var(--p) * (100% - 1.4mm));top:0.5mm;height:2.2mm;width:1.4mm}
+.print-root .lb-foot{font-size:7pt;margin-top:1mm}
+.lb-sheet-block{margin-bottom:18px}

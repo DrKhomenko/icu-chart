@@ -1,6 +1,7 @@
 import type { InfEvent, MarkEvent, Outcome, Patient, PatientDay, Prescription } from '../db/db';
 import { buildPrintSheet, hourHeadLabels, paginatePrintSheet, type PrintBlock, type PrintCell, type PrintPage, type PrintSheetModel } from '../core/print';
 import './print.css';
+import { LabBlank } from './LabBlank';
 
 const MARK = `${import.meta.env.BASE_URL}brand/mark-flat.svg`;
 
@@ -79,6 +80,12 @@ function Blocks({ blocks }: { blocks: PrintBlock[] }) {
                 </li>
               ))}
             </ul>
+          </div>
+        );
+        if (b.t === 'labs') return (
+          <div key={i}>
+            <h3>Анализы</h3>
+            <LabBlank m={b.blank} />
           </div>
         );
         if (b.t === 'notes') return (

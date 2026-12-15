@@ -22,7 +22,9 @@ import { doseVolume, formatMl, givenVolume, rxVolume, type Volume } from '../cor
 import { Field, InitialsPicker, Sheet, StaffPick, Toast, useInitials, useRefList } from './common';
 import { Dot, RxLine } from './DayScreen';
 import { LabPhotoSheet } from './LabPhotoSheet';
-import { analyzerLabel } from '../core/lab';
+import { buildLabBlank } from '../core/labBlank';
+import { ageText } from '../core/age';
+import { LabBlank } from './LabBlank';
 import { VoiceSheet } from './VoiceSheet';
 import { StoolPicker } from './stool';
 import { stoolScoreOf, stoolValue } from '../core/stoolScore';
@@ -567,16 +569,14 @@ export function LabSheet({ day, slot, events, onClose }: { day: PatientDay; slot
   const [v, setV] = useState(cur && cur.status !== 'void' ? String(cur.value ?? '') : '');
   const [photo, setPhoto] = useState(false);
   const panels = cur && cur.status !== 'void' ? cur.labs ?? [] : [];
+  const patient = useLiveQuery(() => db.patients.get(day.patientId), [day.patientId]);
   const save = async () => { await addEvent({ patientDayId: day.id, kind: 'lab', rowId: 'labs', slot, time: new Date().toISOString(), value: v.trim(), status: v.trim() ? 'done' : 'void', authorInitials: me, ...(v.trim() && panels.length ? { labs: panels } : {}) }); onClose(); };
   if (photo) return <LabPhotoSheet day={day} slot={slot} cur={cur} onClose={() => setPhoto(false)} onSaved={onClose} />;
   return (
-    <Sheet title={`Анализы · ${hourLabel(slot)}:00`} onClose={onClose}>
+    <Sheet title={`Анализы · ${hourLabel(slot)}:00`} onClose={onClose} wide={panels.length > 0}>
       <NeedInitials />
       <div className="actions" style={{ marginTop: 0, marginBottom: 12 }}><button className="btn pri" onClick={() => setPhoto(true)}>Анализы по фото</button></div>
-      {panels.length > 0 && <div className="labsaved">{panels.map((p, i) => <div key={i} className="info" style={{ marginBottom: 8 }}>
-        <b>{analyzerLabel(p.analyzer)}</b> · {p.takenAt ? `${p.takenAt.slice(8, 10)}.${p.takenAt.slice(5, 7)} ${p.takenAt.slice(11, 16)}` : ''}{p.confirmedBy ? ` · ${p.confirmedBy}` : ''}
-        <div className="small" style={{ marginTop: 4 }}>{p.items.map(it => <div key={it.code + it.value}>{it.code}: {it.error ? 'ошибка анализатора' : `${it.value}${it.unit ? ` ${it.unit}` : ''}`}{it.flag ? ` ${it.flag}` : ''}{it.ref ? ` (${it.ref})` : ''}</div>)}</div>
-      </div>)}</div>}
+      {panels.length > 0 && <div className="labsaved">{panels.map((p, i) => <div key={i} className="lb-sheet-block"><LabBlank m={buildLabBlank(p, { patientName: patient?.name, species: patient?.species, age: ageText(patient, day.date), fallbackTime: cur?.time })} /></div>)}</div>}
       <Field label="Что взято / результат" value={v} onChange={setV} autoFocus={!panels.length} />
       <MeLine />
       <div className="actions"><button className="btn pri" disabled={!me} onClick={save}>Сохранить</button></div>

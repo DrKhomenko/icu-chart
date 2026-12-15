@@ -16,6 +16,7 @@ import { rxVolume } from './volume';
 import { anesForDay, anesSpanText } from './anesthesia';
 import { liveOrders, orderCellText, orderState, orderTypeOf, ORDER_TYPES, type OrderView } from './orders';
 import type { CellState } from './state';
+import { buildLabBlank, labBlankHeightMm, type LabBlankModel } from './labBlank';
 
 export const MODULE_VERSION = '0.1.0';
 export const CLINIC_NAME = 'Крымский ветеринарный госпиталь';
@@ -125,6 +126,8 @@ export interface PrintSheetModel {
   infusionSum: string;
   infusionNote: string;
   scales: PrintScaleRow[];
+  /** Бланки анализов (стиль IDEXX), по одному на панель анализатора. */
+  labs?: LabBlankModel[];
   notes: PrintNoteRow[];
   outcome: string;
   generatedAt: string;
@@ -135,6 +138,7 @@ export type PrintBlock =
   | { t: 'diet'; lines: string[] }
   | { t: 'infusions'; rows: PrintInfusionRow[]; sum: string; note: string }
   | { t: 'scales'; rows: PrintScaleRow[] }
+  | { t: 'labs'; blank: LabBlankModel }
   | { t: 'notes'; rows: PrintNoteRow[] }
   | { t: 'outcome'; text: string };
 
@@ -533,11 +537,27 @@ export function buildPrintSheet(input: {
     infusionSum: views.length ? (sum.ml != null ? `${fmtMl(sum.ml)} мл` : '—') : '',
     infusionNote,
     scales,
+    labs: printLabs(events, patient, day.date),
     notes,
     outcome: outcomeText,
     generatedAt: formatGeneratedAt(generatedAt),
     moduleVersion: version,
   };
+}
+
+/** Последняя запись каждого часа строки «Анализы» с панелями анализатора → бланки, по времени. */
+export function printLabs(events: MarkEvent[], patient: Patient | undefined, dayDate: string): LabBlankModel[] {
+  const latest = new Map<number, MarkEvent>();
+  for (const e of events) if (e.kind === 'lab') { const p = latest.get(e.slot); if (!p || e.createdAt > p.createdAt) latest.set(e.slot, e); }
+  const out: { t: string; m: LabBlankModel }[] = [];
+  for (const e of latest.values()) {
+    if (e.status === 'void' || !Array.isArray(e.labs)) continue;
+    for (const p of e.labs) {
+      const m = buildLabBlank(p, { patientName: patient?.name, species: patient?.species, age: ageText(patient, dayDate), fallbackTime: e.time });
+      if (m.sections.length) out.push({ t: p?.takenAt || e.time || '', m });
+    }
+  }
+  return out.sort((a, b) => a.t.localeCompare(b.t)).map(x => x.m);
 }
 
 function cellLong(c: PrintCell): boolean {
@@ -564,6 +584,7 @@ function blockHeight(b: PrintBlock): number {
     return h;
   }
   if (b.t === 'notes') return BLOCK_TITLE_H + b.rows.length * NOTE_LINE_H;
+  if (b.t === 'labs') return BLOCK_TITLE_H + labBlankHeightMm(b.blank);
   return BLOCK_TITLE_H + BLOCK_LINE_H;
 }
 
@@ -572,6 +593,7 @@ function collectBlocks(model: PrintSheetModel): PrintBlock[] {
   if (model.dietLines.length) out.push({ t: 'diet', lines: model.dietLines });
   if (model.infusions.length || model.infusionNote) out.push({ t: 'infusions', rows: model.infusions, sum: model.infusionSum, note: model.infusionNote });
   if (model.scales.length) out.push({ t: 'scales', rows: model.scales });
+  for (const blank of model.labs ?? []) out.push({ t: 'labs', blank });
   if (model.notes.length) out.push({ t: 'notes', rows: model.notes });
   if (model.outcome) out.push({ t: 'outcome', text: model.outcome });
   return out;

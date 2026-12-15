@@ -193,3 +193,20 @@ describe('выгрузка покрывает синхронизацию; вос
     expect(r.conflicts + r.pulled).toBeGreaterThan(0);
   });
 });
+
+describe('резервная копия: анализы с бланка', () => {
+  beforeEach(async () => { await Promise.all(db.tables.map(t => t.clear())); });
+  it('labs (референс, метка, ошибка прибора) проходят выгрузку и восстановление', async () => {
+    const day = await createPatientDay({ code: 'К-2', name: 'Мурка', species: 'кошка' }, '2026-11-26', { doctor: 'ВР' });
+    const labs = [{ analyzer: 'hema' as const, takenAt: '2026-11-26T13:05', confirmedBy: 'АК', items: [
+      { code: 'HCT', value: '24.3', unit: '%', ref: '30-45', flag: 'L', error: false, known: true },
+      { code: 'PLT', value: '', unit: '', ref: '', flag: '', error: true, known: true }] }];
+    await addEvent({ patientDayId: day.id, kind: 'lab', rowId: 'labs', slot: 1, time: '2026-11-26T13:10:00Z', value: 'Гематология', labs, status: 'done', authorInitials: 'АК' });
+    const snap = await exportBackup(false);
+    await db.events.clear();
+    const pv = await previewImport(snap.text); expect(pv.ok).toBe(true); if (!pv.ok) return;
+    await applyImport(pv.file, 'АК');
+    const ev = (await db.events.toArray()).find(e => e.kind === 'lab');
+    expect(ev!.labs).toEqual(labs);
+  });
+});
