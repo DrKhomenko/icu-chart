@@ -24,6 +24,8 @@ import { Dot, RxLine } from './DayScreen';
 import { LabPhotoSheet } from './LabPhotoSheet';
 import { analyzerLabel } from '../core/lab';
 import { VoiceSheet } from './VoiceSheet';
+import { StoolPicker } from './stool';
+import { stoolScoreOf, stoolValue } from '../core/stoolScore';
 import { speechAvailable, startSpeech, type SpeechHandle } from './speech';
 import { wardLabel, WARDS, type WardId } from '../core/ward';
 
@@ -423,7 +425,7 @@ export function QuickEntry({ day, slot, events, species, onClose, onSlot }: { sp
       right={plannedRows.length > 0 ? <button className="link" onClick={() => setAll(!all)}>{all ? 'По плану' : 'Все строки'}</button> : undefined}>
       <NeedInitials />
       <div className="actions" style={{ marginTop: 0, marginBottom: 10 }}><button className="btn sec" onClick={() => setVoice(true)}>🎙 Надиктовать</button></div>
-      <div className="muted small" style={{ marginBottom: 10 }}>Серым — прошлое значение. Пустое поле перенесётся по «Далее», × — не переносить.</div>
+      <div className="muted small" style={{ marginBottom: 10 }}>Серым — прошлое значение. Пустое поле перенесётся по «Далее», × — не переносить. Стул не переносится: балл выбирают заново.</div>
       <div className="qe">
         {rows.map(r => {
           const v = draft[r.id]; const p = ph(r.id); const canClear = !!p && isEmptyValue(v);
@@ -441,6 +443,15 @@ export function QuickEntry({ day, slot, events, species, onClose, onSlot }: { sp
           }
           const sv = typeof v === 'string' ? v : '';
           const opts = simple[r.id] ?? [];
+          if (r.id === 'stool') {
+            return <div className="qrow col" key={r.id}><div className="ql">{r.label}</div><div>
+              <StoolPicker score={stoolScoreOf(sv)} onPick={n => set(r.id, n == null ? '' : stoolValue(n))} />
+              <div className="seg" style={{ marginTop: 8 }}>
+                <button type="button" className={isPmNo(sv) ? 'on' : ''} onClick={() => set(r.id, isPmNo(sv) ? '' : PM_NO)}>{PM_NO}</button>
+                {opts.map(x => <button key={x} type="button" className={sv === x ? 'on' : ''} onClick={() => set(r.id, sv === x ? '' : x)}>{x}</button>)}
+              </div>
+            </div></div>;
+          }
           if (r.id === 'mucosa') {
             const m = parseMucosa(sv);
             const setM = (mu: string, crt: string) => set(r.id, formatMucosa(mu, crt));

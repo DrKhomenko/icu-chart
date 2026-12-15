@@ -43,9 +43,9 @@ export function pickForCell(list: OrderView[], now: Date, win: number | null): {
 }
 
 /** Тап по часу: две равные кнопки. «Внести» — как прежде, ввод показателей часа. */
-export function HourMenu({ slot, events, now, win, onQuick, onOrder, onOpenOrder, onClose }: {
+export function HourMenu({ slot, events, now, win, onQuick, onOrder, onPain, onMind, onOpenOrder, onClose }: {
   slot: number; events: MarkEvent[]; now: Date; win: number | null;
-  onQuick: () => void; onOrder: () => void; onOpenOrder: (id: string) => void; onClose: () => void;
+  onQuick: () => void; onOrder: () => void; onPain: () => void; onMind: () => void; onOpenOrder: (id: string) => void; onClose: () => void;
 }) {
   const here = liveOrders(events).filter(o => o.slot === slot);
   return (
@@ -53,6 +53,8 @@ export function HourMenu({ slot, events, now, win, onQuick, onOrder, onOpenOrder
       <div className="hourmenu">
         <button className="btn pri" onClick={onQuick}>Внести</button>
         <button className="btn sec" onClick={onOrder}>Назначить</button>
+        <button className="btn sec" onClick={onPain}>Боль</button>
+        <button className="btn sec" onClick={onMind}>Сознание</button>
       </div>
       {here.length > 0 && <div className="hmlist">
         <div className="muted small" style={{ marginBottom: 6 }}>Разовые на этот час</div>

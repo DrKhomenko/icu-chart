@@ -83,6 +83,34 @@ export interface ScaleAssessment {
   answers: Record<string, ScaleAnswer>;
 }
 
+export type SeverityTone = 'bad' | 'mid' | 'good' | '';
+/** Цвет полосы итога по тексту порога из справочника. Пусто — итога ещё нет. */
+export function severityTone(scale: ScaleDef, total: number | null): SeverityTone {
+  if (total == null) return '';
+  const th = thresholdFor(scale, total);
+  if (!th) return '';
+  const text = `${th.meaning_ru} ${th.meaning_en}`.toLowerCase();
+  if (/не выше порога|благоприят|normal, no action|норма,|идеал/.test(text)) return 'good';
+  if (/grave|тяжёл|выше порога|rescue|дополнительн/.test(text)) return 'bad';
+  if (/guarded|осторож|poor/.test(text)) return 'mid';
+  const i = scale.thresholds.indexOf(th);
+  const n = scale.thresholds.length;
+  if (n <= 1) return '';
+  const lowIsBad = scale.id === 'modified_glasgow_coma_scale';
+  const idx = lowIsBad ? i : n - 1 - i;
+  if (idx === 0) return 'bad';
+  if (idx === n - 1) return 'good';
+  return 'mid';
+}
+
+/** Шкалы боли, которые можно открыть из меню листа. */
+export const PAIN_SCALE_IDS = ['csu_canine_acute_pain', 'csu_feline_acute_pain', 'feline_grimace_scale'] as const;
+export const CONSCIOUSNESS_SCALE_ID = 'modified_glasgow_coma_scale';
+export function painScalesFor(species?: string): ScaleDef[] {
+  const ids = PAIN_SCALE_IDS as readonly string[];
+  return scalesForSpecies(species).filter(s => ids.includes(s.id));
+}
+
 export function thresholdFor(scale: ScaleDef, total: number | null): ScaleThreshold | undefined {
   if (total == null || !Number.isFinite(total)) return undefined;
   return scale.thresholds.find(t => total >= t.min && total <= t.max);

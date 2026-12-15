@@ -2,8 +2,9 @@ import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
 import {
   CSU_REASSESS_FOOTNOTE, DOCTOR_DECIDES, FGS_ATTRIBUTION, MGCS_CAT_FOOTNOTE, SCALES,
-  eventSummary, formatTotal, patientSpecies, resultDetails, scaleById, scalesForSpecies, scoreAssessment, thresholdFootnotes, thresholdFor,
+  eventSummary, formatTotal, painScalesFor, patientSpecies, resultDetails, scaleById, scalesForSpecies, scoreAssessment, severityTone, thresholdFootnotes, thresholdFor,
 } from './scales';
+import { stoolScoreOf, stoolValue } from './stoolScore';
 import { addEvent, createPatientDay, db } from '../db/db';
 
 const ids = () => SCALES.map(s => s.id);
@@ -178,5 +179,27 @@ describe('правки Клиники до выкладки', () => {
     expect(eventSummary(s, scored, 'кошка')).toContain(MGCS_CAT_FOOTNOTE);
     expect(eventSummary(s, scored, 'собака')).not.toContain(MGCS_CAT_FOOTNOTE);
     expect(eventSummary(s, scored, 'Бакс' as string)).not.toContain(MGCS_CAT_FOOTNOTE);
+  });
+});
+
+describe('полоса тяжести и вход из меню листа', () => {
+  it('mGCS: низкий балл тяжёлый, высокий благоприятный', () => {
+    const s = scaleById('modified_glasgow_coma_scale')!;
+    expect(severityTone(s, null)).toBe('');
+    expect(severityTone(s, 6)).toBe('bad');
+    expect(severityTone(s, 10)).toBe('mid');
+    expect(severityTone(s, 16)).toBe('good');
+  });
+
+  it('боль из меню: собаке одна шкала, кошке две', () => {
+    expect(painScalesFor('собака').map(s => s.id)).toEqual(['csu_canine_acute_pain']);
+    expect(painScalesFor('кошка').map(s => s.id).sort()).toEqual(['csu_feline_acute_pain', 'feline_grimace_scale']);
+  });
+
+  it('балл стула — строка «балл N», чужой текст не становится баллом', () => {
+    expect(stoolValue(3)).toBe('балл 3');
+    expect(stoolScoreOf('балл 3')).toBe(3);
+    expect(stoolScoreOf('было')).toBeNull();
+    expect(stoolScoreOf('')).toBeNull();
   });
 });

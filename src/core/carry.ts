@@ -23,13 +23,15 @@ export function previousValues(events: MonEventLike[], slot: number): Record<str
 }
 
 export interface CarryResult { rowId: string; value: MonValue; carried: boolean }
+/** Стул не переносится с прошлой переоценки: балл выбирают заново. */
+const NO_CARRY = new Set(['stool']);
 /** Что сохранить по «Далее». cleared — поля, где пользователь явно убрал серое значение. */
 export function applyCarryForward(rowIds: string[], entered: Record<string, MonValue | undefined>, prev: Record<string, MonValue>, cleared: Set<string> = new Set()): CarryResult[] {
   const out: CarryResult[] = [];
   for (const id of rowIds) {
     const v = entered[id];
     if (!isEmptyValue(v)) out.push({ rowId: id, value: v!, carried: false });
-    else if (!cleared.has(id) && prev[id] !== undefined) out.push({ rowId: id, value: prev[id], carried: true });
+    else if (!NO_CARRY.has(id) && !cleared.has(id) && prev[id] !== undefined) out.push({ rowId: id, value: prev[id], carried: true });
   }
   return out;
 }

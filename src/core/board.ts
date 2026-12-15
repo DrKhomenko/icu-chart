@@ -7,12 +7,9 @@ import { courseCounterText, startDateOf } from './course';
 import { hhmm, slotStart } from './day';
 import { rxParts } from './lists';
 import { MON_ROWS } from './rows';
-import { scaleById } from './scales';
+import { PAIN_SCALE_IDS, scaleById } from './scales';
 import { severityLabel, severityOf, severityRank, type Severity } from './severity';
 import { wardOf, type WardId } from './ward';
-
-/** Утверждённые шкалы боли (не BCS, не стул, не mGCS). */
-export const PAIN_SCALE_IDS = ['csu_canine_acute_pain', 'csu_feline_acute_pain', 'feline_grimace_scale'] as const;
 
 export const SOON_HOURS = 2;
 

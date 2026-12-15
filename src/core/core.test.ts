@@ -92,6 +92,11 @@ describe('перенос прошлых значений', () => {
     const r = applyCarryForward(['pulse', 'temp', 'rr', 'stool'], { pulse: '', temp: '39.0' }, { pulse: '130', temp: '38.5', stool: '+' }, new Set(['stool']));
     expect(r).toEqual([{ rowId: 'pulse', value: '130', carried: true }, { rowId: 'temp', value: '39.0', carried: false }]);
   });
+  it('стул не подставляется с прошлой переоценки', () => {
+    const r = applyCarryForward(['stool', 'pulse'], {}, { stool: 'балл 4', pulse: '120' });
+    expect(r).toEqual([{ rowId: 'pulse', value: '120', carried: true }]);
+    expect(applyCarryForward(['stool'], { stool: 'балл 2' }, { stool: 'балл 4' })).toEqual([{ rowId: 'stool', value: 'балл 2', carried: false }]);
+  });
 });
 
 describe('проверки', () => {
