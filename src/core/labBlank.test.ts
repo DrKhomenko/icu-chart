@@ -110,7 +110,7 @@ describe('правки бланка 15.12', () => {
     const m = buildLabBlank({ analyzer: 'hema', takenAt: '', items: [it0({ code: 'WBC', value: '11', unit: '10^9/L' })] }, {});
     expect(m.sections[0].title).toBe('\u041e\u0410\u041a');
     expect(/[A-Za-z]/.test(m.sections[0].title)).toBe(false);
-    expect(m.sections[0].device).toBe('гематологический анализатор');
+    expect(m.sections[0].device).toBe('HemaScreen');
   });
   it('единицы с надстрочными цифрами только при показе', () => {
     expect(formatLabUnit('10^9/L')).toBe('10⁹/L');

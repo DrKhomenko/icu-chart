@@ -117,7 +117,7 @@ export function labRow(item: Partial<LabItem>, analyzer: LabAnalyzer, species: L
 const ELECTRO = new Set(['NA', 'K', 'CL']);
 const HEMA = new Set(['WBC', 'LYM#', 'MID#', 'GRA#', 'LYM%', 'MID%', 'GRA%', 'RBC', 'HGB', 'MCHC', 'MCH', 'MCV', 'RDW-CV', 'RDW-SD', 'HCT',
   'PLT', 'MPV', 'PDW', 'PCT', 'P-LCR', 'P-LCC', 'NEU#', 'NEU%', 'EOS#', 'EOS%', 'BAS#', 'BAS%', 'MON#', 'MON%']);
-const DEVICE: Record<string, string> = { easyra: 'easy RA', drichem: 'Dri-Chem', hema: 'гематологический анализатор' };
+const DEVICE: Record<string, string> = { easyra: 'easy RA', drichem: 'Dri-Chem', hema: 'HemaScreen' };
 export function sectionOf(code: string, analyzer: LabAnalyzer): 'Биохимия' | 'Электролиты' | 'ОАК' {
   const c = code.toUpperCase().replace(/-PS$/, '');
   if (analyzer === 'hema' || HEMA.has(c)) return 'ОАК';
