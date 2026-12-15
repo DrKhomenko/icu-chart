@@ -1,0 +1,157 @@
+/**
+ * Черновики форм ввода (лист ОРИТ).
+ * Всё, что вводится в листе (поля, выбранные кнопки-чипы), сразу пишется в localStorage этого устройства.
+ * В базу и синхронизацию черновик не попадает: он только возвращает значения в форму после «Продолжить».
+ * Черновик удаляется, когда лист закрылся сразу после нажатия кнопки сохранения («Сохранить», «Записать…», «Далее»…).
+ */
+export const DRAFT_PREFIX = 'icu.draft.';
+const MAX_AGE_MS = 3 * 24 * 3600 * 1000;
+
+export interface DomDraft { t: number; fields: Record<string, string>; checks: Record<string, boolean>; chips: string[] }
+
+const FIELD_SEL = 'input, textarea, select';
+const SKIP_TYPES = new Set(['file', 'button', 'submit', 'reset', 'image', 'hidden']);
+
+function fieldsOf(root: HTMLElement): (HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement)[] {
+  return [...root.querySelectorAll<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>(FIELD_SEL)]
+    .filter(el => !(el instanceof HTMLInputElement && SKIP_TYPES.has(el.type)) && !el.closest('.draftbar'));
+}
+
+function buttonsOf(root: HTMLElement): HTMLButtonElement[] {
+  return [...root.querySelectorAll<HTMLButtonElement>('button')].filter(b => !b.closest('.draftbar') && !b.closest('.sh') && !b.closest('.actions') && !b.closest('.sheet-actions') && !b.closest('.dc-actions'));
+}
+
+const txt = (b: HTMLElement) => (b.textContent ?? '').replace(/\s+/g, ' ').trim();
+
+/** Выбранная кнопка-чип: класс «on», aria-pressed, либо «pri» среди кнопок-переключателей (баллы боли). */
+function isChipOn(b: HTMLButtonElement): boolean {
+  if (b.classList.contains('on') || b.getAttribute('aria-pressed') === 'true') return true;
+  if (b.classList.contains('pri') && b.parentElement && !b.closest('.actions') && !b.closest('.sheet-actions')) {
+    const sib = [...b.parentElement.children].filter(x => x instanceof HTMLButtonElement) as HTMLButtonElement[];
+    return sib.length > 1 && sib.some(x => x.classList.contains('sec'));
+  }
+  return false;
+}
+
+function chipSig(buttons: HTMLButtonElement[], i: number): string {
+  const b = buttons[i];
+  const t = txt(b);
+  let n = 0;
+  for (let j = 0; j < i; j++) if (txt(buttons[j]) === t) n++;
+  return `${i}|${t}|${n}`;
+}
+
+function fieldKey(list: (HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement)[], i: number): string {
+  const el = list[i];
+  const label = el.getAttribute('aria-label') || el.closest('label,.field')?.querySelector('label')?.textContent?.trim() || el.getAttribute('placeholder') || '';
+  const type = el instanceof HTMLInputElement ? el.type : el.tagName.toLowerCase();
+  return `${i}|${type}|${label}`;
+}
+
+export function snapshotDom(root: HTMLElement): DomDraft {
+  const fields: Record<string, string> = {};
+  const checks: Record<string, boolean> = {};
+  const list = fieldsOf(root);
+  list.forEach((el, i) => {
+    const k = fieldKey(list, i);
+    if (el instanceof HTMLInputElement && (el.type === 'checkbox' || el.type === 'radio')) checks[k] = el.checked;
+    else fields[k] = el.value;
+  });
+  const btns = buttonsOf(root);
+  const chips = btns.map((b, i) => isChipOn(b) ? chipSig(btns, i) : '').filter(Boolean);
+  return { t: Date.now(), fields, checks, chips };
+}
+
+export function sameDom(a: DomDraft, b: DomDraft): boolean {
+  const fk = new Set([...Object.keys(a.fields), ...Object.keys(b.fields)]);
+  for (const k of fk) if ((a.fields[k] ?? '') !== (b.fields[k] ?? '')) return false;
+  const ck = new Set([...Object.keys(a.checks), ...Object.keys(b.checks)]);
+  for (const k of ck) if (!!a.checks[k] !== !!b.checks[k]) return false;
+  if (a.chips.length !== b.chips.length) return false;
+  const bs = new Set(b.chips);
+  return a.chips.every(c => bs.has(c));
+}
+
+function setNativeValue(el: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement, v: string) {
+  const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype
+    : el instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+  const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
+  if (setter) setter.call(el, v); else el.value = v;
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+  el.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
+/** Вернуть значения черновика в форму. Возвращает промис: чипы нажимаются по одному, чтобы React успел перерисоваться. */
+export async function applyDom(root: HTMLElement, d: DomDraft): Promise<void> {
+  const list = fieldsOf(root);
+  list.forEach((el, i) => {
+    const k = fieldKey(list, i);
+    if (el instanceof HTMLInputElement && (el.type === 'checkbox' || el.type === 'radio')) {
+      if (k in d.checks && el.checked !== d.checks[k]) el.click();
+    } else if (k in d.fields && el.value !== d.fields[k]) setNativeValue(el, d.fields[k]);
+  });
+  const want = new Set(d.chips);
+  // сначала включаем нужные, потом выключаем лишние; несколько проходов — часть чипов появляется после выбора других
+  for (let pass = 0; pass < 3; pass++) {
+    let changed = false;
+    for (const turnOn of [true, false]) {
+      const btns = buttonsOf(root);
+      for (let i = 0; i < btns.length; i++) {
+        const b = btns[i];
+        const w = want.has(chipSig(btns, i));
+        if (b.disabled) continue;
+        if (turnOn && w && !isChipOn(b)) { b.click(); changed = true; await tick(); }
+        if (!turnOn && !w && isChipOn(b)) { b.click(); changed = true; await tick(); }
+      }
+    }
+    if (!changed && pass > 0) break;
+    await tick();
+  }
+}
+
+const tick = () => new Promise<void>(r => setTimeout(r, 0));
+
+export function readDraft(key: string): DomDraft | null {
+  try {
+    const raw = localStorage.getItem(DRAFT_PREFIX + key);
+    if (!raw) return null;
+    const d = JSON.parse(raw) as DomDraft;
+    if (!d || typeof d.t !== 'number' || Date.now() - d.t > MAX_AGE_MS) { localStorage.removeItem(DRAFT_PREFIX + key); return null; }
+    return d;
+  } catch { return null; }
+}
+
+export function writeDraft(key: string, d: DomDraft): void {
+  try { localStorage.setItem(DRAFT_PREFIX + key, JSON.stringify(d)); } catch { /* хранилище недоступно — черновик не сохранится, работа не ломается */ }
+}
+
+export function removeDraft(key: string): void {
+  try { localStorage.removeItem(DRAFT_PREFIX + key); } catch { /* ignore */ }
+}
+
+export function listDrafts(scope: string): { key: string; t: number }[] {
+  const out: { key: string; t: number }[] = [];
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k || !k.startsWith(DRAFT_PREFIX + scope)) continue;
+      const d = readDraft(k.slice(DRAFT_PREFIX.length));
+      if (d) out.push({ key: k.slice(DRAFT_PREFIX.length), t: d.t });
+    }
+  } catch { /* ignore */ }
+  return out.sort((a, b) => b.t - a.t);
+}
+
+export const hhmm = (t: number) => new Date(t).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+
+/** Кнопка, после которой лист обычно закрывается с записью в карту. */
+export function isSaveButton(b: HTMLElement): boolean {
+  const t = txt(b);
+  if (/отмен|удалить|закрыть|исправ|изменить/i.test(t)) return false;
+  return /^(сохран|записать|далее|готово|отметить|подтверд|принять|внести|добавить|поставить|снять|начать|закончить|перенести|создать)/i.test(t)
+    || /(сохран|записать)/i.test(t);
+}
+
+export function draftScope(): string {
+  try { return sessionStorage.getItem('icu.open') || 'app'; } catch { return 'app'; }
+}

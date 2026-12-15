@@ -1,4 +1,5 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { DraftBar, useBackGuard, useSheetDraft } from './draftUi';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { getCurrentInitials, getInitialsList, REF_FALLBACK, refList, setCurrentInitials, setInitialsList, type RefKind, type RefMap } from '../db/db';
 
@@ -19,11 +20,19 @@ export function useInitials(): [string, (s: string) => void] {
   return [v, (s: string) => { setCurrentInitials(s); listeners.forEach(f => f()); }];
 }
 
-export function Sheet({ title, onClose, children, right, wide, className }: { title: string; onClose: () => void; children: ReactNode; right?: ReactNode; wide?: boolean; className?: string }) {
+/** Листы без ввода данных: черновик им не нужен. */
+const NO_DRAFT = /^(Настройки|Проверка данных|Справочники.*|Доступен .*|Сутки.*|Выбор шкалы|Кто отмечает)$/;
+
+export function Sheet({ title, onClose, children, right, wide, className, draft }: { title: string; onClose: () => void; children: ReactNode; right?: ReactNode; wide?: boolean; className?: string; draft?: boolean }) {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const useDraft = draft ?? !NO_DRAFT.test(title);
+  useBackGuard(onClose);
+  const d = useSheetDraft(ref, title, useDraft);
   return (
     <div className="ov" onClick={onClose}>
-      <div className={['sheet', wide ? 'wide' : '', className].filter(Boolean).join(' ')} role="dialog" aria-label={title} onClick={e => e.stopPropagation()}>
+      <div ref={ref} className={['sheet', wide ? 'wide' : '', className].filter(Boolean).join(' ')} role="dialog" aria-label={title} onClick={e => e.stopPropagation()}>
         <div className="sh"><h2>{title}</h2><div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>{right}<button className="link" onClick={onClose}>Закрыть</button></div></div>
+        {d.offer && <DraftBar t={d.offer.t} pending onContinue={() => void d.cont()} onDelete={d.del} />}
         {children}
       </div>
     </div>

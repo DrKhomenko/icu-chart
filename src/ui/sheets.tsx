@@ -486,7 +486,7 @@ export function QuickEntry({ day, slot, events, species, onClose, onSlot }: { sp
       </div>
       <Field label="Заметка к этому часу" value={note} onChange={setNote} wide />
       <MeLine />
-      <div className="actions"><button className="btn sec" disabled={!me} onClick={() => save(true)}>Далее и след. час</button><button className="btn pri" disabled={!me} onClick={() => save(false)}>Далее</button></div>
+      <div className="actions"><button className="btn sec" disabled={!me} onClick={() => save(true)}>Сохранить и след. час</button><button className="btn pri" disabled={!me} onClick={() => save(false)}>Сохранить</button></div>
     </Sheet>
   );
 }
