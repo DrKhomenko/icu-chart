@@ -71,7 +71,7 @@ export function PhotoSheet({ day, patient, scope, slot: slot0, caption: caption0
         {scope === 'row' && !caption.trim() && <div className="err">Укажите подпись</div>}
         <div className="actions"><button className="btn pri" disabled={!ok} onClick={save}>Данных владельца на фото нет — сохранить</button><button className="btn sec" onClick={() => setPending(null)}>Другое фото</button></div>
       </div>}
-      <div className="muted small" style={{ marginTop: 10 }}>Снимок сжимается на этом устройстве (до 1280 px) и остаётся только здесь.</div>
+      <div className="muted small" style={{ marginTop: 10 }}>Снимок сжимается на этом устройстве (до 1280 px) синхронизируется между устройствами и автоматически удаляется при выписке.</div>
       {view && <Viewer photo={view} onClose={() => setView(null)} onDeleted={() => setView(null)} />}
     </Sheet>
   );

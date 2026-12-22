@@ -116,7 +116,7 @@ describe('настройки синхронизации сохраняются �
     expect(await getSyncSettings()).toMatchObject({ email: 'a@x.ru', cursor: 'c1', lastOkAt: 't1', enabled: true });
   });
   it('служебные таблицы не входят в список синхронизации', () => {
-    expect([...SYNC_TABLES]).not.toContain('photos'); expect([...SYNC_TABLES]).not.toContain('kv'); expect([...SYNC_TABLES]).not.toContain('syncSent');
+    expect([...SYNC_TABLES]).toContain('photos'); expect([...SYNC_TABLES]).not.toContain('kv'); expect([...SYNC_TABLES]).not.toContain('syncSent');
   });
 });
 
@@ -249,12 +249,14 @@ describe('обмен между двумя устройствами через �
     expect(s.rows.get('patients:p1')!.data.name).toBe('С сервера');
   });
 
-  it('фото не синхронизируются, а заметка о конфликте сама уходит на сервер', async () => {
+  it('фото уходят на сервер и приходят на другое устройство', async () => {
     const s = fakeServer();
     await A.photos.add({ id: 'ph1', patientId: 'p', patientDayId: 'd', scope: 'patient', caption: '', slot: 0, time: '', authorInitials: '', thumb: 't', full: 'f', createdAt: '2026-11-27T10:00:00.000Z', deviceId: 'a' });
     await syncOnce(s.client, null, A);
-    expect([...s.rows.keys()].some(k => k.startsWith('photos'))).toBe(false);
+    expect(s.rows.has('photos:ph1')).toBe(true);
     expect((await pendingRows(A)).length).toBe(0);
+    await syncOnce(s.client, null, B);
+    expect((await B.photos.get('ph1'))!.full).toBe('f');
   });
 });
 

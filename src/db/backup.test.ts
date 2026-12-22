@@ -122,11 +122,11 @@ function fakeServer() {
 describe('выгрузка покрывает синхронизацию; восстановление встаёт в очередь', () => {
   beforeEach(async () => { await Promise.all(db.tables.map(t => t.clear())); });
   it('в файле есть все таблицы синхронизации, служебные и токены не попадают', async () => {
-    expect([...SYNC_TABLES].sort()).toEqual([...BACKUP_TABLES].sort());
+    expect([...SYNC_TABLES].sort()).toEqual([...BACKUP_TABLES, 'photos'].sort());
     await seed();
     await updateSyncSettings({ refreshToken: 'SECRET-TOKEN', email: 'clinic@example.com', cursor: 'c1' });
     const a = await exportBackup(false);
-    for (const t of SYNC_TABLES) expect(a.file.tables[t], t).toBeDefined();
+    for (const t of BACKUP_TABLES) expect(a.file.tables[t], t).toBeDefined();
     expect(a.text).not.toContain('SECRET-TOKEN');
     expect(a.text).not.toMatch(/"kv"/);
     expect(a.text).not.toMatch(/syncSent/);
@@ -161,7 +161,7 @@ describe('выгрузка покрывает синхронизацию; вос
     // но в базе уже есть остальные записи, они тоже pending относительно нового «сервера»
     const res = await syncOnce(s.client, null, db);
     expect(s.client.pushed).toContain(`events:${ev.id}`);
-    expect(s.client.pushed.some(k => k.startsWith('photos:'))).toBe(false);
+    expect(s.client.pushed.some(k => k.startsWith('photos:'))).toBe(true);
     expect(res.pushed).toBeGreaterThan(0);
     expect((await pendingRows()).some(p => p.t === 'events' && p.row.id === ev.id)).toBe(false);
     expect((await db.photos.count())).toBe(1);

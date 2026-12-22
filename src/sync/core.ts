@@ -1,6 +1,6 @@
 // Логика синхронизации без сети и без базы. Модель: записи только добавляются и сливаются по id; при расхождении побеждает более поздняя правка
 // (updatedAt, затем id устройства). Удалений нет ни здесь, ни на сервере.
-export const SYNC_TABLES = ['patients', 'days', 'prescriptions', 'events', 'edits', 'normSets', 'refSets', 'outcomes', 'infEvents'] as const;
+export const SYNC_TABLES = ['patients', 'days', 'prescriptions', 'events', 'edits', 'normSets', 'refSets', 'outcomes', 'infEvents', 'photos'] as const;
 export type SyncTable = typeof SYNC_TABLES[number];
 /** Фото в синхронизацию не входят: тяжёлые, остаются на своём устройстве (переносятся файлом резервной копии). */
 export const REMOTE_TABLE = 'icu_records';
