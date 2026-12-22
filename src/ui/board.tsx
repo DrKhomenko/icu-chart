@@ -8,6 +8,7 @@ import { readBoardWard, saveBoardWard, wardCounts, wardGroups, wardTag, WARDS, t
 import { dayKeyFor, ruDate, ruDateShort } from '../core/day';
 import { CLINIC_NAME, footerLine, formatGeneratedAt, MODULE_VERSION } from '../core/print';
 import { activeOutcome } from '../core/outcome';
+import { isPlannedPatient } from '../core/patientMeta';
 import { BrandMark } from './brand';
 import { useInitials, useNow } from './common';
 import { MarkSheet, MonCellSheet, NeedInitials, ShiftCommentCard } from './sheets';
@@ -50,19 +51,20 @@ function useBoardRows(now: Date) {
 function BoardCard({ r, anes, onOpen, onViewAnes }: { r: ReturnType<typeof useBoardRows>['rows'][number]; anes: LiveAnesthesiaCase | null; onOpen: (dayId: string) => void; onViewAnes: (c: LiveAnesthesiaCase) => void }) {
   const tag = wardTag(r.ward);
   return (
-    <div className={'card pcard sev-' + (r.severity || 'none') + ' board-row'}>
+    <div className={'card pcard ' + (r.planned ? 'planned' : 'sev-' + (r.severity || 'none')) + ' board-row'}>
       <button style={{ textAlign: 'left', width: '100%' }} onClick={() => onOpen(r.dayId)}>
         <div className="row1">
           <b>{r.name}</b>
           <span className="muted">{r.species}</span>
-          {r.overdue > 0 && <span className="ovd" style={{ marginLeft: 'auto' }}><b>⏱ {r.overdue} просрочено</b></span>}
-          <span className="tag" style={{ marginLeft: r.overdue > 0 ? 8 : 'auto' }}>{r.severityText}</span>
+          {r.planned ? <span className="pill amber" style={{ marginLeft: 'auto' }}>Запланирован</span>
+            : r.overdue > 0 && <span className="ovd" style={{ marginLeft: 'auto' }}><b>⏱ {r.overdue} просрочено</b></span>}
+          {!r.planned && <span className="tag" style={{ marginLeft: r.overdue > 0 ? 8 : 'auto' }}>{r.severityText}</span>}
           <span className={'wardtag' + (tag.strong ? ' inf' : '') + (tag.muted ? ' none' : '')}>{tag.icon ? <span aria-hidden="true">{tag.icon} </span> : null}{tag.text}</span>
         </div>
         <div className="board-meta">
           {!r.isToday && <span className="tag">лист {ruDateShort(r.dayDate)}</span>}
           {r.overdueList.length > 0 && <span>{overduePhrase(r.overdueList)}</span>}
-          {r.soon ? <span>скоро: {r.soon.drug} {r.soon.time}</span> : <span className="muted">в ближайшие 2 ч введений нет</span>}
+          {r.planned ? <span className="muted">Ожидает поступления в ОРИТ</span> : r.soon ? <span>скоро: {r.soon.drug} {r.soon.time}</span> : <span className="muted">в ближайшие 2 ч введений нет</span>}
         </div>
         {r.catheter && <div className="board-cath">{r.catheter}</div>}
         {r.pain && <div className="muted board-pain">боль · {r.pain.time} · {r.pain.text}</div>}
@@ -271,7 +273,7 @@ export function PlanScreen({ onOpen, onList, topRight }: { onOpen: (dayId: strin
     const items: PlanItem[] = [];
     if (!data) return { m, items };
     for (const p of data.patients) {
-      if (activeOutcome(data.outcomes.filter(o => o.patientId === p.id))) continue;
+      if (isPlannedPatient(p) || activeOutcome(data.outcomes.filter(o => o.patientId === p.id))) continue;
       const day = data.days.filter(d => d.patientId === p.id && d.date === today && !d.closedAt).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
       if (!day) continue;
       const events = data.events.filter(e => e.patientDayId === day.id);

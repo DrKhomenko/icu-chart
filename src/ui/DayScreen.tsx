@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { labCellText } from '../core/print';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { addInfEvent, db, getDefaultWindow, livePhotos, lateEntryText, type MarkEvent, type Outcome, type Patient, type PatientDay, type Photo, type Prescription } from '../db/db';
+import { addInfEvent, db, getDefaultWindow, livePhotos, lateEntryText, updateWithLog, type MarkEvent, type Outcome, type Patient, type PatientDay, type Photo, type Prescription } from '../db/db';
+import { isPlannedPatient, normalizePhoneHref } from '../core/patientMeta';
 import { ensureCoursesOnDay, rxsOnDay, setRxBilled } from '../db/courseApply';
 import { courseCounterText, isLastCourseDay, isMultiDayCourse, weightChanged } from '../core/course';
 import { catheterDay, catheterPlaceLabel, dayStart, hhmm, hourLabel, isNightSlot, isThirdHour, minutesIntoDay, ruDate, SLOTS, slotIndexOf } from '../core/day';
@@ -67,6 +68,7 @@ export function showValue(v: MonValue | null, rowId = '', flags?: Record<string,
 
 export function DayScreen({ dayId, onBack, onOpen, topRight, target }: { dayId: string; onBack: () => void; onOpen: (id: string) => void; topRight: ReactNode; target?: { slot: number | null; row: string | null } | null }) {
   const now = useNow();
+  const [me] = useInitials();
   const drugs = useRefList('drugs');
   const data = useLiveQuery(async () => {
     const day = await db.days.get(dayId);
@@ -140,6 +142,15 @@ export function DayScreen({ dayId, onBack, onOpen, topRight, target }: { dayId: 
         {liveAnesCase && <AnesthesiaLiveBanner c={liveAnesCase} onView={() => setViewLiveAnes(true)} />}
         <div className="card">
           <DayNav day={day} days={allDays} counts={dayCounts} onOpen={onOpen} onList={() => setOpen({ t: 'days' })} />
+          {isPlannedPatient(patient) && (
+            <div className="planned-bar">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <span className="pill amber">Запланирован</span>
+                <span className="muted small">Пациент ещё не поступил в ОРИТ</span>
+              </div>
+              <button className="btn pri" style={{ minHeight: 36, padding: '0 14px', fontSize: 14 }} onClick={() => patient && void updateWithLog(db.patients, 'пациент', day.id, patient, { status: 'active' }, me)}>Поступил в ОРИТ</button>
+            </div>
+          )}
           <div className="head" style={{ marginTop: 12 }}>
             <button className="ppic" onClick={() => setOpen({ t: 'photo', scope: 'patient' })} aria-label="Фото пациента">{pPhoto ? <img src={pPhoto.thumb} alt="Фото пациента" /> : <span>＋<br />фото</span>}</button>
             <div className="kv"><span>Возраст</span><b>{ageText(patient, day.date) || '—'}</b>{patient?.birthDate && <span>р. {ruDate(patient.birthDate)}</span>}</div>
@@ -150,6 +161,10 @@ export function DayScreen({ dayId, onBack, onOpen, topRight, target }: { dayId: 
             <div className="kv"><span>Группа норм</span><b>{groupLabel(groupOf(day, patient?.species))}</b></div>
             <div className="kv"><span>Код</span><b>{patient?.code || '—'}</b></div>
             {patient?.ownerName?.trim() && <div className="kv"><span>Владелец</span><b>{patient.ownerName}</b></div>}
+            {patient?.ownerPhone?.trim() && (() => {
+              const href = normalizePhoneHref(patient.ownerPhone);
+              return <div className="kv"><span>Телефон</span><b>{href ? <a className="phone-link" href={href}>📞 {patient.ownerPhone}</a> : patient.ownerPhone}</b></div>;
+            })()}
             <div className="kv"><span>Ответственный врач</span><b>{day.doctor || '—'}</b></div>
             <button className="kv" style={{ textAlign: 'left' }} onClick={() => setOpen({ t: 'weight' })}>
               <span>Вес дня, кг</span><b className="bigw">{w ? String(w.value).replace('.', ',') : '—'}</b>

@@ -11,6 +11,7 @@ import { MON_ROWS } from './rows';
 import { PAIN_SCALE_IDS, scaleById } from './scales';
 import { severityLabel, severityOf, severityRank, type Severity } from './severity';
 import { wardOf, type WardId } from './ward';
+import { isPlannedPatient } from './patientMeta';
 import { activeCatheters, catheterLine, type CatheterView } from './catheter';
 
 export const SOON_HOURS = 2;
@@ -44,6 +45,8 @@ export interface BoardPatient {
   ward: WardId | '';
   /** Стоящие катетеры одной строкой: «Катетер 22G · лев. передняя · 15.12 · 2-е сутки». */
   catheter: string;
+  /** Пациент запланирован и ещё не поступил в ОРИТ. */
+  planned?: boolean;
 }
 
 export function soonRx(
@@ -139,7 +142,8 @@ export function buildBoardPatient(input: {
   catheters?: CatheterView[];
 }): BoardPatient {
   const { patient, day, rxs, events, now, today, defaultWindow } = input;
-  const od = overdueSplit(day, rxs, events, now, defaultWindow);
+  const planned = isPlannedPatient(patient);
+  const od = planned ? { rx: 0, mon: 0, ord: 0 } : overdueSplit(day, rxs, events, now, defaultWindow);
   const sev = severityOf(day);
   return {
     patientId: patient.id,
@@ -154,7 +158,7 @@ export function buildBoardPatient(input: {
     overdue: od.rx + od.mon + (od.ord ?? 0),
     overdueRx: od.rx,
     overdueMon: od.mon,
-    soon: soonRx(day, rxs, events, now, defaultWindow),
+    soon: planned ? null : soonRx(day, rxs, events, now, defaultWindow),
     pain: lastPain(events),
     rxs: rxs.map(r => ({
       id: r.id,
@@ -163,11 +167,12 @@ export function buildBoardPatient(input: {
       cancelled: !!r.cancelledAt,
     })),
     skipped: skippedOnDay(rxs, events),
-    overdueList: overdueListOf(day, rxs, events, now, defaultWindow),
+    overdueList: planned ? [] : overdueListOf(day, rxs, events, now, defaultWindow),
     handoverNote: day.handoverNote ?? '',
     notes: statusNotes(events.filter(e => e.patientDayId === day.id)).map(noteLine),
     ward: wardOf(patient),
     catheter: activeCatheters(input.catheters ?? [], now).map(c => catheterLine(c, now)).join('; '),
+    ...(planned ? { planned: true } : {}),
   };
 }
 
@@ -179,6 +184,7 @@ export function overduePhrase(list: ShiftItem[]): string {
 
 export function sortBoard(rows: BoardPatient[]): BoardPatient[] {
   return rows.slice().sort((a, b) => {
+    if (!!a.planned !== !!b.planned) return a.planned ? 1 : -1;
     if (b.overdue !== a.overdue) return b.overdue - a.overdue;
     const r = severityRank(a.severity) - severityRank(b.severity);
     if (r) return r;

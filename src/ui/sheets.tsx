@@ -23,6 +23,9 @@ import { doseVolume, formatMl, givenVolume, rxVolume, type Volume } from '../cor
 import { Field, InitialsPicker, Sheet, StaffPick, Toast, useInitials, useRefList } from './common';
 import { Dot, RxLine } from './DayScreen';
 import { LabPhotoSheet } from './LabPhotoSheet';
+import { patientAdmissionStatus, type PatientAdmissionStatus } from '../core/patientMeta';
+import type { PatientCardDraft } from '../core/patientCardOcr';
+import { PatientPhotoFill, photoFieldClass, type PhotoFieldKey, type PhotoFieldMap } from './PatientPhotoFill';
 import { buildLabBlank } from '../core/labBlank';
 import { ageText } from '../core/age';
 import { LabBlank } from './LabBlank';
@@ -135,9 +138,29 @@ export function HeaderSheet({ day, patient, onClose }: { day: PatientDay; patien
     cPlace: day.catheter.placement === 'new' || day.catheter.placement === 'replace' ? day.catheter.placement : '',
     cBy: day.catheter.placedBy ?? '', ward: (patient?.ward && (patient.ward === 'cats' || patient.ward === 'dogs' || patient.ward === 'infectious') ? patient.ward : '') as WardId | '',
     code: patient?.code ?? '', name: patient?.name ?? '', species: patient?.species ?? '',
-    birthDate: patient?.birthDate ?? '', ageYears: patient?.ageYears ?? '', ageMonths: patient?.ageMonths ?? '', ownerName: patient?.ownerName ?? '', diet: day.diet.diet, chronic: day.chronic ?? '', allergies: day.allergies ?? '' });
+    birthDate: patient?.birthDate ?? '', ageYears: patient?.ageYears ?? '', ageMonths: patient?.ageMonths ?? '', ownerName: patient?.ownerName ?? '', ownerPhone: patient?.ownerPhone ?? '', admissionStatus: patientAdmissionStatus(patient) as PatientAdmissionStatus, diet: day.diet.diet, chronic: day.chronic ?? '', allergies: day.allergies ?? '' });
+  const [photoFields, setPhotoFields] = useState<PhotoFieldMap>({});
   const [err, setErr] = useState('');
-  const s = (k: keyof typeof f) => (v: string) => { setF({ ...f, [k]: v }); setErr(''); };
+  const clearPhoto = (k: PhotoFieldKey) => setPhotoFields(cur => { if (!cur[k]) return cur; const n = { ...cur }; delete n[k]; return n; });
+  const s = (k: keyof typeof f) => (v: string) => { setF(cur => ({ ...cur, [k]: v })); clearPhoto(k as PhotoFieldKey); setErr(''); };
+  const applyDraft = (d: PatientCardDraft) => {
+    const marks: PhotoFieldMap = {};
+    setF(cur => {
+      const next = { ...cur };
+      if (d.name) { next.name = d.name.value; marks.name = d.name.confidence; }
+      if (d.code) { next.code = d.code.value; marks.code = d.code.confidence; }
+      if (d.ownerName) { next.ownerName = d.ownerName.value; marks.ownerName = d.ownerName.confidence; }
+      if (d.ownerPhone) { next.ownerPhone = d.ownerPhone.value; marks.ownerPhone = d.ownerPhone.confidence; }
+      if (d.species) { next.species = d.species.value; marks.species = d.species.confidence; }
+      if (d.age?.value.birthDate) { next.birthDate = d.age.value.birthDate; next.ageYears = ''; next.ageMonths = ''; marks.birthDate = d.age.confidence; }
+      else if (d.age) {
+        if (d.age.value.ageYears) { next.ageYears = d.age.value.ageYears; marks.ageYears = d.age.confidence; }
+        if (d.age.value.ageMonths) { next.ageMonths = d.age.value.ageMonths; marks.ageMonths = d.age.confidence; }
+      }
+      return next;
+    });
+    setPhotoFields(cur => ({ ...cur, ...marks }));
+  };
   const otherDates = useLiveQuery(async () => (await db.days.where('patientId').equals(day.patientId).toArray()).filter(d => d.id !== day.id).map(d => d.date), [day.patientId, day.id]) ?? [];
   const save = async () => {
     const be = validateBirth(f.birthDate, f.date); if (be) { setErr(be); return; }
@@ -151,18 +174,26 @@ export function HeaderSheet({ day, patient, onClose }: { day: PatientDay; patien
       // Дата рождения важнее приблизительного возраста; приблизительный хранится с датой ввода, чтобы возраст шёл дальше.
       const approx = f.birthDate ? { ageYears: '', ageMonths: '', ageAsOf: '' }
         : { ageYears: f.ageYears.trim(), ageMonths: f.ageMonths.trim(), ageAsOf: (f.ageYears.trim() || f.ageMonths.trim()) ? (f.ageYears.trim() === (patient.ageYears ?? '') && f.ageMonths.trim() === (patient.ageMonths ?? '') ? (patient.ageAsOf ?? f.date) : f.date) : '' };
-      await updateWithLog(db.patients, 'пациент', day.id, patient, { code: f.code, name: f.name, species: f.species, birthDate: f.birthDate, ownerName: f.ownerName.trim(), ward: f.ward, ...approx }, me);
+      await updateWithLog(db.patients, 'пациент', day.id, patient, { code: f.code, name: f.name, species: f.species, birthDate: f.birthDate, ownerName: f.ownerName.trim(), ownerPhone: f.ownerPhone.trim(), status: f.admissionStatus, ward: f.ward, ...approx }, me);
     }
     onClose();
   };
   return (
     <Sheet title="Шапка листа" onClose={onClose}>
       <NeedInitials />
+      <PatientPhotoFill onApply={applyDraft} hasHighlights={Object.keys(photoFields).length > 0} onConfirmAll={() => setPhotoFields({})} />
       <div className="fields">
-        <Field label="Кличка" value={f.name} onChange={s('name')} />
-        <Field label="Код" value={f.code} onChange={s('code')} />
-        <Field label="Владелец" value={f.ownerName} onChange={s('ownerName')} wide />
-        <div className="w"><div className="seg">{SPECIES.map(x => <button key={x} className={f.species === x ? 'on' : ''} onClick={() => s('species')(x)}>{x}</button>)}</div></div>
+        <Field label="Кличка" value={f.name} onChange={s('name')} className={photoFieldClass(photoFields, 'name')} />
+        <Field label="Код" value={f.code} onChange={s('code')} className={photoFieldClass(photoFields, 'code')} />
+        <Field label="Владелец" value={f.ownerName} onChange={s('ownerName')} className={photoFieldClass(photoFields, 'ownerName')} wide />
+        <Field label="Телефон владельца" type="tel" value={f.ownerPhone} onChange={s('ownerPhone')} placeholder="+7 978 ..." className={photoFieldClass(photoFields, 'ownerPhone')} wide />
+        <div className="w"><div className="muted small" style={{ margin: '4px 2px 6px' }}>Поступление</div>
+          <div className="seg">
+            <button type="button" className={f.admissionStatus === 'active' ? 'on' : ''} onClick={() => setF(cur => ({ ...cur, admissionStatus: 'active' }))}>В ОРИТ</button>
+            <button type="button" className={f.admissionStatus === 'planned' ? 'on' : ''} onClick={() => setF(cur => ({ ...cur, admissionStatus: 'planned' }))}>Запланирован</button>
+          </div>
+        </div>
+        <div className="w"><div className={`seg ${photoFieldClass(photoFields, 'species')}`}>{SPECIES.map(x => <button key={x} className={f.species === x ? 'on' : ''} onClick={() => s('species')(x)}>{x}</button>)}</div></div>
         <WardField value={f.ward} onChange={v => s('ward')(v)} />
         <Field label="Дата суток" type="date" value={f.date} onChange={s('date')} />
         <Field label="День стационара" value={f.hospitalDay} inputMode="numeric" onChange={s('hospitalDay')} />
@@ -172,9 +203,9 @@ export function HeaderSheet({ day, patient, onClose }: { day: PatientDay; patien
         <div className="w"><div className="muted small" style={{ margin: '4px 2px 6px' }}>Группа норм</div><div className="seg">
           <button className={f.normGroup === '' ? 'on' : ''} onClick={() => s('normGroup')('')}>По виду{defaultGroup(f.species) ? ` (${groupLabel(defaultGroup(f.species)).toLowerCase()})` : ''}</button>
           {NORM_GROUPS.map(x => <button key={x.id} className={f.normGroup === x.id ? 'on' : ''} onClick={() => s('normGroup')(x.id)}>{x.label}</button>)}</div></div>
-        <Field label="Дата рождения" type="date" value={f.birthDate} onChange={s('birthDate')} wide />
-        {!f.birthDate && <><Field label="Возраст приблизительно: лет" value={f.ageYears} inputMode="numeric" onChange={x => s('ageYears')(x.replace(/\D/g, ''))} />
-          <Field label="и месяцев" value={f.ageMonths} inputMode="numeric" onChange={x => s('ageMonths')(x.replace(/\D/g, ''))} /></>}
+        <Field label="Дата рождения" type="date" value={f.birthDate} onChange={s('birthDate')} className={photoFieldClass(photoFields, 'birthDate')} wide />
+        {!f.birthDate && <><Field label="Возраст приблизительно: лет" value={f.ageYears} inputMode="numeric" onChange={x => s('ageYears')(x.replace(/\D/g, ''))} className={photoFieldClass(photoFields, 'ageYears')} />
+          <Field label="и месяцев" value={f.ageMonths} inputMode="numeric" onChange={x => s('ageMonths')(x.replace(/\D/g, ''))} className={photoFieldClass(photoFields, 'ageMonths')} /></>}
         <Field label="Диета" value={f.diet} onChange={s('diet')} wide />
         <Field label="Хронические проблемы (переносятся на след. сутки)" value={f.chronic} onChange={s('chronic')} wide />
         <Field label="Аллергии (переносятся на след. сутки)" value={f.allergies} onChange={s('allergies')} wide />

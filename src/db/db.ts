@@ -14,6 +14,7 @@ import { diffNorms, emptyNorms, type Flag, type NormSet, type NormsData } from '
 import { SYNC_TABLES, stampMs } from '../sync/core';
 import { notifyLocalChange } from '../sync/bus';
 import { isWard, type WardId } from '../core/ward';
+import { isPlannedPatient, type PatientAdmissionStatus } from '../core/patientMeta';
 
 /** Время последней правки записи (ставится автоматически, нужно синхронизации). У старых записей нет — берётся время создания. */
 export interface Stamp { updatedAt?: string }
@@ -23,6 +24,10 @@ export interface Patient extends Stamp {
   birthDate?: string; ageYears?: string; ageMonths?: string; ageAsOf?: string;
   /** Владелец (необязательно, свободный текст). У старых записей поля нет. */
   ownerName?: string;
+  /** Телефон владельца (необязательно). У старых записей поля нет. */
+  ownerPhone?: string;
+  /** Статус поступления: 'planned' — запланирован до фактического поступления в ОРИТ; отсутствие/active — в стационаре. */
+  status?: PatientAdmissionStatus;
   /** Палата: кошачий, собачий или инфекция. Нет у старых записей — тогда палата берётся по виду. */
   ward?: WardId | '';
 }
@@ -199,9 +204,10 @@ export const emptyDay = (patientId: string, date: string): PatientDay => ({
   createdAt: nowIso(), deviceId: deviceId(),
 });
 
-export async function createPatientDay(p: { code: string; name: string; species: string } & Pick<Patient, 'birthDate' | 'ageYears' | 'ageMonths' | 'ageAsOf' | 'ownerName' | 'ward'>, date: string, header: Partial<PatientDay>): Promise<PatientDay> {
+export async function createPatientDay(p: { code: string; name: string; species: string } & Pick<Patient, 'birthDate' | 'ageYears' | 'ageMonths' | 'ageAsOf' | 'ownerName' | 'ownerPhone' | 'status' | 'ward'>, date: string, header: Partial<PatientDay>): Promise<PatientDay> {
   const patient: Patient = { id: uuid(), code: p.code, name: p.name, species: p.species, createdAt: nowIso(), deviceId: deviceId() };
-  for (const k of ['birthDate', 'ageYears', 'ageMonths', 'ageAsOf', 'ownerName'] as const) if (p[k]) patient[k] = p[k];
+  for (const k of ['birthDate', 'ageYears', 'ageMonths', 'ageAsOf', 'ownerName', 'ownerPhone'] as const) if (p[k]) patient[k] = p[k];
+  if (p.status === 'planned') patient.status = 'planned';
   if (isWard(p.ward)) patient.ward = p.ward;
   const day = { ...emptyDay(patient.id, date), ...header };
   await db.transaction('rw', db.patients, db.days, async () => { await db.patients.add(patient); await db.days.add(day); });
@@ -236,7 +242,7 @@ export async function createNextDay(prev: PatientDay, date: string): Promise<Pat
 export async function createPlannedDays(today: string, next: string): Promise<number> {
   let n = 0;
   for (const d of await db.days.where('date').equals(today).toArray()) {
-    if (d.closedAt || await activeOutcomeFor(d.patientId) || await dayOnDate(d.patientId, next)) continue;
+    if (d.closedAt || await activeOutcomeFor(d.patientId) || isPlannedPatient(await db.patients.get(d.patientId)) || await dayOnDate(d.patientId, next)) continue;
     await createNextDay(d, next); n++;
   }
   return n;

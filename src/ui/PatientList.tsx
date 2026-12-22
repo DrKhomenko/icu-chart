@@ -16,9 +16,13 @@ import { wardOf, type WardId } from '../core/ward';
 import { WardField } from './sheets';
 import { matchAnesthesiaForPatient, type LiveAnesthesiaCase } from '../core/anesthesiaLive';
 import { AnesthesiaLiveBanner, AnesthesiaLiveSheet, useAnesthesiaLive } from './AnesthesiaLiveView';
+import { isPlannedPatient, normalizePhoneHref, type PatientAdmissionStatus } from '../core/patientMeta';
+import type { PatientCardDraft } from '../core/patientCardOcr';
+import { PatientPhotoFill, photoFieldClass, type PhotoFieldKey, type PhotoFieldMap } from './PatientPhotoFill';
 
 export function PatientList({ onOpen, onBoard, onPlan, topRight }: { onOpen: (id: string) => void; onBoard?: () => void; onPlan?: () => void; topRight: ReactNode }) {
   const now = useNow();
+  const [me] = useInitials();
   const syncTick = useLiveQuery(() => db.kv.get('syncTick'), []);
   const data = useLiveQuery(async () => {
     const [patients, days, rxs, events, outcomes, infs] = await Promise.all([db.patients.toArray(), db.days.toArray(), db.prescriptions.toArray(), db.events.toArray(), db.outcomes.toArray(), db.infEvents.toArray()]);
@@ -46,7 +50,8 @@ export function PatientList({ onOpen, onBoard, onPlan, topRight }: { onOpen: (id
   }).filter(r => r.last);
   // Закрытые исходом уходят из активного списка, но остаются доступными для просмотра.
   const closed = rows.filter(r => r.outcome).sort((a, b) => b.outcome!.time.localeCompare(a.outcome!.time));
-  const active = rows.filter(r => !r.outcome).sort((a, b) => comparePatients(
+  const plannedPatients = rows.filter(r => !r.outcome && isPlannedPatient(r.p)).sort((a, b) => a.p.name.localeCompare(b.p.name, 'ru'));
+  const active = rows.filter(r => !r.outcome && !isPlannedPatient(r.p)).sort((a, b) => comparePatients(
       { severity: severityOf(a.last), overdue: a.od.rx + a.od.mon + (a.od.ord ?? 0), name: a.p.name },
       { severity: severityOf(b.last), overdue: b.od.rx + b.od.mon + (b.od.ord ?? 0), name: b.p.name }));
 
@@ -63,7 +68,7 @@ export function PatientList({ onOpen, onBoard, onPlan, topRight }: { onOpen: (id
             <button className="btn pri" onClick={() => setCreating(true)}>+ Пациент</button>
           </div>
         </div>
-        {data && active.length === 0 && <div className="empty">Пациентов пока нет. Нажмите «+ Пациент».</div>}
+        {data && active.length === 0 && plannedPatients.length === 0 && <div className="empty">Пациентов пока нет. Нажмите «+ Пациент».</div>}
         <div className="plist">
           {active.map(({ p, days, last, od, hasW, planned }) => (
             <div key={p.id} className={`card pcard sev-${severityOf(last) || 'none'}`}>
@@ -84,11 +89,35 @@ export function PatientList({ onOpen, onBoard, onPlan, topRight }: { onOpen: (id
                 {last!.date < today && <button className="link" onClick={async () => { let k = last!.date; while (k < today) k = nextDayKey(k); onOpen((await createNextDay(last!, k)).id); }}>Новые сутки</button>}
                 {planned ? <button className="pill amber" onClick={() => onOpen(planned.id)}>План с 12:00 ›</button>
                   : last!.date === today && <button className="link" onClick={async () => onOpen((await createNextDay(last!, plan)).id)}>План с 12:00</button>}
+                {(() => { const href = normalizePhoneHref(p.ownerPhone); return href ? <a className="phone-chip" href={href} onClick={e => e.stopPropagation()}>📞 {p.ownerPhone}</a> : null; })()}
                 <button className="dayslink" onClick={() => setDaysOf(p.id)}>Все сутки ({days.length})</button>
               </div>
             </div>
           ))}
         </div>
+        {plannedPatients.length > 0 && <>
+          <div className="planned-sec-h">Запланированы ({plannedPatients.length})</div>
+          <div className="plist">
+            {plannedPatients.map(({ p, days, last }) => (
+              <div key={p.id} className="card pcard planned">
+                <button style={{ textAlign: 'left' }} onClick={() => onOpen(last!.id)}>
+                  <div className="row1"><b>{p.name || 'Без клички'}</b><span className="muted">{p.species}</span><span className="pill amber" style={{ marginLeft: 'auto' }}>Запланирован</span></div>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 6 }}>
+                    {p.code && <span className="tag">{p.code}</span>}
+                    {p.ownerName && <span className="tag">{p.ownerName}</span>}
+                    <span className="tag">{ruDate(last!.date)}</span>
+                  </div>
+                  {last!.problems && <div className="muted" style={{ marginTop: 6, fontSize: 15 }}>{last!.problems}</div>}
+                </button>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                  <button className="btn pri" style={{ minHeight: 36, padding: '0 14px', fontSize: 14 }} onClick={() => void updateWithLog(db.patients, 'пациент', last!.id, p, { status: 'active' }, me)}>Поступил в ОРИТ</button>
+                  {(() => { const href = normalizePhoneHref(p.ownerPhone); return href ? <a className="phone-chip" href={href} onClick={e => e.stopPropagation()}>📞 {p.ownerPhone}</a> : null; })()}
+                  <button className="dayslink" onClick={() => setDaysOf(p.id)}>Все сутки ({days.length})</button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </>}
         {closed.length > 0 && <>
           <div className="h" style={{ marginTop: 22 }}><span>Закрытые карты ({closed.length})</span><button className="link" onClick={() => setShowClosed(!showClosed)}>{showClosed ? 'Скрыть' : 'Показать'}</button></div>
           {showClosed && <div className="plist">{closed.map(({ p, days, last, outcome }) => (
@@ -122,20 +151,48 @@ function NewPatient({ onClose, onCreated, now }: { onClose: () => void; onCreate
   const ask = needsAdmitChoice(now);
   const opts = admitOptions(now);
   const [choice, setChoice] = useState<AdmitChoice | ''>('');
-  const [f, setF] = useState({ ownerName: '', birthDate: '', ageYears: '', ageMonths: '', code: '', name: '', species: 'собака', ward: 'dogs' as WardId | '', date: dayKeyFor(now), hospitalDay: '1', doctor: '', status: '', problems: '' });
-  const s = (k: keyof typeof f) => (v: string) => setF({ ...f, [k]: v });
-  const onSpecies = (x: string) => setF(cur => ({ ...cur, species: x, ward: cur.ward === 'infectious' ? 'infectious' : (wardOf({ species: x }) || '') }));
+  const [f, setF] = useState({ ownerName: '', ownerPhone: '', admissionStatus: 'active' as PatientAdmissionStatus, birthDate: '', ageYears: '', ageMonths: '', code: '', name: '', species: 'собака', ward: 'dogs' as WardId | '', date: dayKeyFor(now), hospitalDay: '1', doctor: '', status: '', problems: '' });
+  const [photoFields, setPhotoFields] = useState<PhotoFieldMap>({});
+  const clearPhoto = (k: PhotoFieldKey) => setPhotoFields(cur => { if (!cur[k]) return cur; const n = { ...cur }; delete n[k]; return n; });
+  const s = (k: keyof typeof f) => (v: string) => { setF(cur => ({ ...cur, [k]: v })); clearPhoto(k as PhotoFieldKey); };
+  const onSpecies = (x: string) => { setF(cur => ({ ...cur, species: x, ward: cur.ward === 'infectious' ? 'infectious' : (wardOf({ species: x }) || '') })); clearPhoto('species'); };
+  const applyDraft = (d: PatientCardDraft) => {
+    const marks: PhotoFieldMap = {};
+    setF(cur => {
+      const next = { ...cur };
+      if (d.name) { next.name = d.name.value; marks.name = d.name.confidence; }
+      if (d.code) { next.code = d.code.value; marks.code = d.code.confidence; }
+      if (d.ownerName) { next.ownerName = d.ownerName.value; marks.ownerName = d.ownerName.confidence; }
+      if (d.ownerPhone) { next.ownerPhone = d.ownerPhone.value; marks.ownerPhone = d.ownerPhone.confidence; }
+      if (d.species) { next.species = d.species.value; next.ward = cur.ward === 'infectious' ? 'infectious' : (wardOf({ species: d.species.value }) || ''); marks.species = d.species.confidence; }
+      if (d.age?.value.birthDate) { next.birthDate = d.age.value.birthDate; next.ageYears = ''; next.ageMonths = ''; marks.birthDate = d.age.confidence; }
+      else if (d.age) {
+        if (d.age.value.ageYears) { next.ageYears = d.age.value.ageYears; marks.ageYears = d.age.confidence; }
+        if (d.age.value.ageMonths) { next.ageMonths = d.age.value.ageMonths; marks.ageMonths = d.age.confidence; }
+      }
+      return next;
+    });
+    setPhotoFields(cur => ({ ...cur, ...marks }));
+  };
   const pick = (id: AdmitChoice) => { setChoice(id); setF(cur => ({ ...cur, date: opts.find(o => o.id === id)!.key })); };
   const be = validateBirth(f.birthDate, f.date);
   const ok = canCreateAdmit({ now, hasNameOrCode: !!(f.name.trim() || f.code.trim()), birthError: !!be, choice });
   return (
     <Sheet title="Новый пациент" onClose={onClose}>
+      <PatientPhotoFill onApply={applyDraft} hasHighlights={Object.keys(photoFields).length > 0} onConfirmAll={() => setPhotoFields({})} />
       <div className="fields">
-        <Field label="Кличка" value={f.name} onChange={s('name')} autoFocus />
-        <Field label="Код пациента" value={f.code} onChange={s('code')} />
-        <Field label="Владелец" value={f.ownerName} onChange={s('ownerName')} wide />
-        <div className="w"><div className="muted small" style={{ margin: '4px 2px 6px' }}>Вид</div>
-          <div className="seg">{SPECIES.map(x => <button key={x} className={f.species === x ? 'on' : ''} onClick={() => onSpecies(x)}>{x}</button>)}</div></div>
+        <Field label="Кличка" value={f.name} onChange={s('name')} className={photoFieldClass(photoFields, 'name')} autoFocus />
+        <Field label="Код пациента" value={f.code} onChange={s('code')} className={photoFieldClass(photoFields, 'code')} />
+        <Field label="Владелец" value={f.ownerName} onChange={s('ownerName')} className={photoFieldClass(photoFields, 'ownerName')} wide />
+        <Field label="Телефон владельца" type="tel" value={f.ownerPhone} onChange={s('ownerPhone')} placeholder="+7 978 ..." className={photoFieldClass(photoFields, 'ownerPhone')} wide />
+        <div className="w"><div className="muted small" style={{ margin: '4px 2px 6px' }}>Поступление</div>
+          <div className="seg">
+            <button type="button" className={f.admissionStatus === 'active' ? 'on' : ''} onClick={() => setF(cur => ({ ...cur, admissionStatus: 'active' }))}>В ОРИТ</button>
+            <button type="button" className={f.admissionStatus === 'planned' ? 'on' : ''} onClick={() => setF(cur => ({ ...cur, admissionStatus: 'planned' }))}>Запланирован</button>
+          </div>
+        </div>
+        <div className="w"><div className="muted small" style={{ margin: '4px 2px 6px' }}>Вид{photoFields.species ? ' · с фото' : ''}</div>
+          <div className={`seg ${photoFieldClass(photoFields, 'species')}`}>{SPECIES.map(x => <button key={x} className={f.species === x ? 'on' : ''} onClick={() => onSpecies(x)}>{x}</button>)}</div></div>
         <WardField value={f.ward} onChange={v => setF(cur => ({ ...cur, ward: v }))} />
         {ask ? <div className="w">
           <div className="muted small" style={{ margin: '4px 2px 6px' }}>На какие сутки открыть лист</div>
@@ -152,14 +209,14 @@ function NewPatient({ onClose, onCreated, now }: { onClose: () => void; onCreate
         <Field label="Ответственный врач" value={f.doctor} onChange={s('doctor')} wide />
         <div className="w"><div className="muted small" style={{ margin: '4px 2px 6px' }}>Статус</div>
           <div className="seg">{STATUSES.map(x => <button key={x} className={f.status === x ? 'on' : ''} onClick={() => s('status')(f.status === x ? '' : x)}>{x}</button>)}</div></div>
-        <Field label="Дата рождения" type="date" value={f.birthDate} onChange={s('birthDate')} wide />
-        {!f.birthDate && <><Field label="Возраст приблизительно: лет" value={f.ageYears} inputMode="numeric" onChange={x => s('ageYears')(x.replace(/\D/g, ''))} />
-          <Field label="и месяцев" value={f.ageMonths} inputMode="numeric" onChange={x => s('ageMonths')(x.replace(/\D/g, ''))} /></>}
+        <Field label="Дата рождения" type="date" value={f.birthDate} onChange={s('birthDate')} className={photoFieldClass(photoFields, 'birthDate')} wide />
+        {!f.birthDate && <><Field label="Возраст приблизительно: лет" value={f.ageYears} inputMode="numeric" onChange={x => s('ageYears')(x.replace(/\D/g, ''))} className={photoFieldClass(photoFields, 'ageYears')} />
+          <Field label="и месяцев" value={f.ageMonths} inputMode="numeric" onChange={x => s('ageMonths')(x.replace(/\D/g, ''))} className={photoFieldClass(photoFields, 'ageMonths')} /></>}
         <Field label="Проблемы" value={f.problems} onChange={s('problems')} wide />
       </div>
       {be && <div className="err">{be}</div>}
       <div className="actions sticky-actions"><button className="btn pri" disabled={!ok} onClick={async () => {
-        const d = await createPatientDay({ code: f.code.trim(), name: f.name.trim(), species: f.species, birthDate: f.birthDate || undefined, ageYears: f.birthDate ? undefined : f.ageYears || undefined, ageMonths: f.birthDate ? undefined : f.ageMonths || undefined, ageAsOf: !f.birthDate && (f.ageYears || f.ageMonths) ? f.date : undefined, ownerName: f.ownerName.trim() || undefined, ward: f.ward || undefined }, f.date, { hospitalDay: f.hospitalDay, doctor: f.doctor, status: f.status, problems: f.problems });
+        const d = await createPatientDay({ code: f.code.trim(), name: f.name.trim(), species: f.species, birthDate: f.birthDate || undefined, ageYears: f.birthDate ? undefined : f.ageYears || undefined, ageMonths: f.birthDate ? undefined : f.ageMonths || undefined, ageAsOf: !f.birthDate && (f.ageYears || f.ageMonths) ? f.date : undefined, ownerName: f.ownerName.trim() || undefined, ownerPhone: f.ownerPhone.trim() || undefined, status: f.admissionStatus, ward: f.ward || undefined }, f.date, { hospitalDay: f.hospitalDay, doctor: f.doctor, status: f.status, problems: f.problems });
         onCreated(d.id);
       }}>Создать лист</button></div>
     </Sheet>

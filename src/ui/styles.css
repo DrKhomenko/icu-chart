@@ -586,3 +586,19 @@ label[data-from-draft]:not(.field)::after,.chipbar[data-from-draft]::after,.seg[
 .zoomwrap[data-zoom=large] .hr .gc{min-height:46px;font-size:17px}
 .zoomwrap[data-zoom=large] .oc{font-size:11px}
 .h:has(.zoomseg){flex-wrap:wrap;gap:6px 12px}
+
+/* карточка пациента: кликабельный телефон, статус «Запланирован», янтарная подсветка полей с фото (без красного) */
+.phone-link{color:var(--acc);text-decoration:none;font-variant-numeric:tabular-nums;display:inline-flex;align-items:center;gap:4px}
+.phone-link:active{opacity:.7}
+.phone-chip{display:inline-flex;align-items:center;gap:5px;min-height:36px;padding:0 12px;border-radius:999px;background:var(--field);border:1px solid var(--line);color:var(--ink);font-size:14px;font-weight:600;text-decoration:none;font-variant-numeric:tabular-nums}
+.phone-chip:active{opacity:.75}
+.planned-sec-h{margin:18px 4px 10px;font-size:13px;font-weight:700;letter-spacing:.4px;text-transform:uppercase;color:var(--amber)}
+.pcard.planned{border-left:3px solid var(--amber)}
+.planned-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-top:12px;padding:10px 12px;border-radius:14px;background:color-mix(in srgb,var(--amber) 12%,var(--card));border:1.5px solid color-mix(in srgb,var(--amber) 50%,transparent)}
+.photo-fill-wrap{display:flex;flex-direction:column;gap:8px;margin-bottom:12px}
+.photo-fill-panel{display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:14px;background:var(--field);border:1px solid var(--line)}
+.photo-review-box{padding:10px 12px;border-radius:12px;background:color-mix(in srgb,var(--amber) 11%,var(--card));border:1.5px solid color-mix(in srgb,var(--amber) 55%,transparent);font-size:13px}
+.field.photo-check{border:1.5px solid var(--amber);background:color-mix(in srgb,var(--amber) 9%,var(--field))}
+.field.photo-check label::after{content:' · с фото';color:var(--amber);font-weight:600}
+.field.photo-check.low label::after{content:' · с фото, уточните';color:var(--amber);font-weight:600}
+.seg.photo-check{border:1.5px solid var(--amber);border-radius:12px;padding:2px;background:color-mix(in srgb,var(--amber) 9%,var(--field))}
