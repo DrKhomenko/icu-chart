@@ -602,3 +602,13 @@ label[data-from-draft]:not(.field)::after,.chipbar[data-from-draft]::after,.seg[
 .field.photo-check label::after{content:' · с фото';color:var(--amber);font-weight:600}
 .field.photo-check.low label::after{content:' · с фото, уточните';color:var(--amber);font-weight:600}
 .seg.photo-check{border:1.5px solid var(--amber);border-radius:12px;padding:2px;background:color-mix(in srgb,var(--amber) 9%,var(--field))}
+
+.dup-warn{margin:0 0 12px;padding:10px 12px;border-radius:12px;background:color-mix(in srgb,var(--amber) 12%,var(--card));border:1.5px solid color-mix(in srgb,var(--amber) 55%,transparent);font-size:14px}
+.dup-warn b{color:var(--ink)}
+.dup-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-top:8px;padding-top:8px;border-top:1px solid color-mix(in srgb,var(--amber) 28%,transparent)}
+.dup-box{margin-top:18px;padding-top:14px;border-top:1px solid var(--line)}
+.dup-note{margin-top:8px;padding:10px 12px;border-radius:12px;background:color-mix(in srgb,var(--amber) 11%,var(--card));border:1.5px solid color-mix(in srgb,var(--amber) 50%,transparent);font-size:13px;line-height:1.4}
+.dayitem-wrap{display:flex;gap:6px;align-items:stretch}
+.dayitem-wrap .dayitem{flex:1;min-width:0}
+.dayitem-dup{flex:0 0 auto;min-height:40px;padding:0 10px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--muted);font-size:13px;font-weight:600}
+.dayitem-dup.on{border-color:var(--amber);color:var(--amber);background:color-mix(in srgb,var(--amber) 10%,var(--card))}

@@ -1,6 +1,7 @@
-import { useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { createNextDay, createPatientDay, createPlannedDays, db, getDefaultWindow, updateWithLog, type PatientDay } from '../db/db';
+import { createNextDay, createPatientDay, createPlannedDays, db, getDefaultWindow, updateWithLog, type Outcome, type Patient, type PatientDay } from '../db/db';
+import { findDuplicatePatients } from '../core/duplicates';
 import { comparePatients, SEVERITIES, severityLabel, severityOf, type Severity } from '../core/severity';
 import { admitOptions, canCreateAdmit, dayKeyFor, needsAdmitChoice, nextDayKey, ruDate, ruDateShort, type AdmitChoice } from '../core/day';
 import { overdueSplit, overdueText } from '../core/compute';
@@ -25,7 +26,9 @@ export function PatientList({ onOpen, onBoard, onPlan, topRight }: { onOpen: (id
   const [me] = useInitials();
   const syncTick = useLiveQuery(() => db.kv.get('syncTick'), []);
   const data = useLiveQuery(async () => {
-    const [patients, days, rxs, events, outcomes, infs] = await Promise.all([db.patients.toArray(), db.days.toArray(), db.prescriptions.toArray(), db.events.toArray(), db.outcomes.toArray(), db.infEvents.toArray()]);
+    const [rawPatients, rawDays, rxs, events, outcomes, infs] = await Promise.all([db.patients.toArray(), db.days.toArray(), db.prescriptions.toArray(), db.events.toArray(), db.outcomes.toArray(), db.infEvents.toArray()]);
+    const patients = rawPatients.filter(p => !p.archivedAt);
+    const days = rawDays.filter(d => !d.archivedAt);
     return { patients, days, rxs, events, outcomes, infs };
   }, [syncTick?.value]);
   const [creating, setCreating] = useState(false);
@@ -136,7 +139,7 @@ export function PatientList({ onOpen, onBoard, onPlan, topRight }: { onOpen: (id
       </div>
       {sevDay && data && <SeveritySheet day={data.days.find(d => d.id === sevDay)!} name={data.patients.find(p => p.id === data.days.find(d => d.id === sevDay)?.patientId)?.name ?? ''} onClose={() => setSevDay(null)} />}
       {viewAnes && <AnesthesiaLiveSheet caseId={viewAnes.id} initialCase={viewAnes} onClose={() => setViewAnes(null)} />}
-      {creating && <NewPatient onClose={() => setCreating(false)} onCreated={id => { setCreating(false); onOpen(id); }} now={now} />}
+      {creating && <NewPatient patients={data?.patients ?? []} days={data?.days ?? []} outcomes={data?.outcomes ?? []} allCounts={allCounts} onOpenExisting={id => { setCreating(false); onOpen(id); }} onClose={() => setCreating(false)} onCreated={id => { setCreating(false); onOpen(id); }} now={now} />}
       {daysOf && data && (() => {
         const p = data.patients.find(x => x.id === daysOf);
         const days = data.days.filter(d => d.patientId === daysOf);
@@ -147,12 +150,20 @@ export function PatientList({ onOpen, onBoard, onPlan, topRight }: { onOpen: (id
   );
 }
 
-function NewPatient({ onClose, onCreated, now }: { onClose: () => void; onCreated: (id: string) => void; now: Date }) {
+function NewPatient({ patients, days, outcomes, allCounts, onOpenExisting, onClose, onCreated, now }: {
+  patients: Patient[]; days: PatientDay[]; outcomes: Outcome[]; allCounts: ReturnType<typeof countsByDay>;
+  onOpenExisting: (dayId: string) => void; onClose: () => void; onCreated: (id: string) => void; now: Date;
+}) {
   const ask = needsAdmitChoice(now);
   const opts = admitOptions(now);
   const [choice, setChoice] = useState<AdmitChoice | ''>('');
   const [f, setF] = useState({ ownerName: '', ownerPhone: '', admissionStatus: 'active' as PatientAdmissionStatus, birthDate: '', ageYears: '', ageMonths: '', code: '', name: '', species: 'собака', ward: 'dogs' as WardId | '', date: dayKeyFor(now), hospitalDay: '1', doctor: '', status: '', problems: '' });
   const [photoFields, setPhotoFields] = useState<PhotoFieldMap>({});
+  const [saving, setSaving] = useState(false);
+  const dups = useMemo(
+    () => findDuplicatePatients(patients, outcomes, { code: f.code, name: f.name, ownerName: f.ownerName, species: f.species }),
+    [patients, outcomes, f.code, f.name, f.ownerName, f.species],
+  );
   const clearPhoto = (k: PhotoFieldKey) => setPhotoFields(cur => { if (!cur[k]) return cur; const n = { ...cur }; delete n[k]; return n; });
   const s = (k: keyof typeof f) => (v: string) => { setF(cur => ({ ...cur, [k]: v })); clearPhoto(k as PhotoFieldKey); };
   const onSpecies = (x: string) => { setF(cur => ({ ...cur, species: x, ward: cur.ward === 'infectious' ? 'infectious' : (wardOf({ species: x }) || '') })); clearPhoto('species'); };
@@ -214,11 +225,33 @@ function NewPatient({ onClose, onCreated, now }: { onClose: () => void; onCreate
           <Field label="и месяцев" value={f.ageMonths} inputMode="numeric" onChange={x => s('ageMonths')(x.replace(/\D/g, ''))} className={photoFieldClass(photoFields, 'ageMonths')} /></>}
         <Field label="Проблемы" value={f.problems} onChange={s('problems')} wide />
       </div>
+      {dups.length > 0 && (
+        <div className="dup-warn" role="status">
+          <div><b>Похожая карта уже есть</b> — проверьте перед созданием новой, чтобы не плодить дубли:</div>
+          {dups.slice(0, 3).map(p => {
+            const pDays = sortDaysNewest(days.filter(d => d.patientId === p.id), allCounts);
+            const target = pDays[0];
+            const meta = [p.ownerName, p.code ? `№ ${p.code}` : '', p.species].filter(Boolean).join(' · ');
+            return (
+              <div key={p.id} className="dup-row">
+                <span><b>{p.name || 'Без клички'}</b>{meta ? `, ${meta}` : ''}</span>
+                {target && <button type="button" className="btn sec" style={{ minHeight: 36, padding: '0 12px', fontSize: 13 }} onClick={() => onOpenExisting(target.id)}>Открыть существующую</button>}
+              </div>
+            );
+          })}
+        </div>
+      )}
       {be && <div className="err">{be}</div>}
-      <div className="actions sticky-actions"><button className="btn pri" disabled={!ok} onClick={async () => {
-        const d = await createPatientDay({ code: f.code.trim(), name: f.name.trim(), species: f.species, birthDate: f.birthDate || undefined, ageYears: f.birthDate ? undefined : f.ageYears || undefined, ageMonths: f.birthDate ? undefined : f.ageMonths || undefined, ageAsOf: !f.birthDate && (f.ageYears || f.ageMonths) ? f.date : undefined, ownerName: f.ownerName.trim() || undefined, ownerPhone: f.ownerPhone.trim() || undefined, status: f.admissionStatus, ward: f.ward || undefined }, f.date, { hospitalDay: f.hospitalDay, doctor: f.doctor, status: f.status, problems: f.problems });
-        onCreated(d.id);
-      }}>Создать лист</button></div>
+      <div className="actions sticky-actions"><button className="btn pri" disabled={!ok || saving} onClick={async () => {
+        if (saving) return;
+        setSaving(true);
+        try {
+          const d = await createPatientDay({ code: f.code.trim(), name: f.name.trim(), species: f.species, birthDate: f.birthDate || undefined, ageYears: f.birthDate ? undefined : f.ageYears || undefined, ageMonths: f.birthDate ? undefined : f.ageMonths || undefined, ageAsOf: !f.birthDate && (f.ageYears || f.ageMonths) ? f.date : undefined, ownerName: f.ownerName.trim() || undefined, ownerPhone: f.ownerPhone.trim() || undefined, status: f.admissionStatus, ward: f.ward || undefined }, f.date, { hospitalDay: f.hospitalDay, doctor: f.doctor, status: f.status, problems: f.problems });
+          onCreated(d.id);
+        } finally {
+          setSaving(false);
+        }
+      }}>{saving ? 'Создаю…' : 'Создать лист'}</button></div>
     </Sheet>
   );
 }

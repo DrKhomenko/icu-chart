@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { addInfEvent, db, recordOutcome, uuid, voidInfEvent, voidOutcome, type InfEvent, type Outcome, type Patient, type PatientDay } from '../db/db';
+import { addInfEvent, archiveDuplicatePatient, db, recordOutcome, uuid, voidInfEvent, voidOutcome, type InfEvent, type Outcome, type Patient, type PatientDay } from '../db/db';
+import { countPatientRecords } from '../core/duplicates';
+import { plural } from '../core/compute';
 import { OUTCOMES, CONSENT_TEXT, outcomeLabel, validateOutcome, type OutcomeKind } from '../core/outcome';
 import { buildInfusions, fmtMl, INF_UNITS, infusionTotal, outsideDayText, rateText, type DayWindow, stepVisibleOnDay, validateStep, type InfKind, type InfusionView } from '../core/infusion';
 import { dayStart, hhmm, hourLabel, nextDayKey, ruDate, SLOTS, slotIndexOf } from '../core/day';
@@ -15,7 +17,7 @@ import { MeLine, NeedInitials } from './sheets';
 const fmtDT = (iso: string | number) => { const d = new Date(iso); return `${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')} ${hhmm(d)}`; };
 
 /** Исход: запись (выписан / переведён / умер / эвтаназия) или, если он уже есть, — просмотр и отмена как исправление. */
-export function OutcomeSheet({ day, patient, outcome, onClose }: { day: PatientDay; patient?: Patient; outcome: Outcome | null; onClose: () => void }) {
+export function OutcomeSheet({ day, patient, outcome, onArchived, onClose }: { day: PatientDay; patient?: Patient; outcome: Outcome | null; onArchived?: () => void; onClose: () => void }) {
   const [me] = useInitials();
   const [kind, setKind] = useState<OutcomeKind | ''>('');
   const [time, setTime] = useState(() => toLocalInput(new Date()));
@@ -24,6 +26,33 @@ export function OutcomeSheet({ day, patient, outcome, onClose }: { day: PatientD
   const [reason, setReason] = useState('');
   const [err, setErr] = useState('');
   const [confirm, setConfirm] = useState(false);
+  const [dupStep, setDupStep] = useState<0 | 1 | 2>(0);
+  const [dupBusy, setDupBusy] = useState(false);
+  const [dupErr, setDupErr] = useState('');
+  const recordCount = useLiveQuery(async () => {
+    const [pDays, evs, rxs, infs, phs] = await Promise.all([
+      db.days.where('patientId').equals(day.patientId).toArray(),
+      db.events.toArray(),
+      db.prescriptions.toArray(),
+      db.infEvents.where('patientId').equals(day.patientId).toArray(),
+      db.photos.where('patientId').equals(day.patientId).toArray(),
+    ]);
+    return countPatientRecords(day.patientId, pDays.map(d => d.id), { events: evs, prescriptions: rxs, infEvents: infs, photos: phs });
+  }, [day.patientId]) ?? 0;
+  const archiveDup = async (why: string) => {
+    if (dupBusy) return;
+    setDupBusy(true);
+    setDupErr('');
+    try {
+      await archiveDuplicatePatient(day.patientId, me, why);
+      onClose();
+      onArchived?.();
+    } catch (x) {
+      setDupErr((x as Error).message);
+    } finally {
+      setDupBusy(false);
+    }
+  };
   const input = () => ({ kind, time: fromLocalInput(time)?.toISOString() ?? '', doctor, authorInitials: me, ownerConsent: consent });
   const save = async () => {
     const e = validateOutcome(input()); if (e) { setErr(e); return; }
@@ -62,6 +91,51 @@ export function OutcomeSheet({ day, patient, outcome, onClose }: { day: PatientD
       {err && <div className="err">{err}</div>}
       <MeLine />
       <div className="actions"><button className="btn pri" disabled={!me || !kind || (kind === 'euthanized' && !consent)} onClick={save}>Записать исход</button></div>
+      <div className="dup-box">
+        <div className="muted small" style={{ marginBottom: 8 }}>Ошибочный дубль карты</div>
+        {recordCount === 0 ? (
+          dupStep === 0 ? (
+            <button type="button" className="btn sec" onClick={() => { setDupStep(1); setDupErr(''); }}>Удалить пустой дубль</button>
+          ) : (
+            <div className="dup-note">
+              <div>Карта пустая (0 записей). Скрыть её как дубль на всех устройствах? В «Исходы» она не попадёт, след останется в журнале правок.</div>
+              {dupErr && <div className="muted small" style={{ marginTop: 6 }}>{dupErr}</div>}
+              <div className="actions" style={{ marginTop: 10 }}>
+                <button type="button" className="btn pri" disabled={!me || dupBusy} onClick={() => void archiveDup('пустой дубль')}>{dupBusy ? 'Скрываю…' : 'Да, удалить пустой дубль'}</button>
+                <button type="button" className="btn sec" disabled={dupBusy} onClick={() => setDupStep(0)}>Отмена</button>
+              </div>
+            </div>
+          )
+        ) : (
+          <>
+            <button type="button" className="btn sec" disabled>Удалить пустой дубль</button>
+            <div className="dup-note">
+              <div>В карте уже есть <b>{recordCount} {plural(recordCount, 'запись', 'записи', 'записей')}</b> — как пустой дубль удалить нельзя, чтобы не потерять отметки. Если это точно дубль, скройте карту с пометкой «дубль» (записи останутся в архиве).</div>
+              {dupStep === 0 && (
+                <div style={{ marginTop: 8 }}>
+                  <button type="button" className="link" onClick={() => { setDupStep(1); setDupErr(''); }}>Скрыть как дубль ({recordCount} {plural(recordCount, 'запись останется', 'записи останутся', 'записей останутся')} в архиве)</button>
+                </div>
+              )}
+              {dupStep === 1 && (
+                <div className="actions" style={{ marginTop: 10 }}>
+                  <button type="button" className="btn sec" onClick={() => setDupStep(2)}>Да, это точно дубль — продолжить</button>
+                  <button type="button" className="btn sec" onClick={() => setDupStep(0)}>Отмена</button>
+                </div>
+              )}
+              {dupStep === 2 && (
+                <>
+                  <div className="muted small" style={{ marginTop: 8 }}>Подтвердите скрытие карты «{patient?.name || 'без клички'}» ({me || 'выберите инициалы выше'}). Карта исчезнет из активного списка, доски и плана на всех устройствах.</div>
+                  {dupErr && <div className="muted small" style={{ marginTop: 6 }}>{dupErr}</div>}
+                  <div className="actions" style={{ marginTop: 10 }}>
+                    <button type="button" className="btn pri" disabled={!me || dupBusy} onClick={() => void archiveDup('дубль (с записями в архиве)')}>{dupBusy ? 'Скрываю…' : 'Подтвердить скрытие дубля'}</button>
+                    <button type="button" className="btn sec" disabled={dupBusy} onClick={() => setDupStep(0)}>Отмена</button>
+                  </div>
+                </>
+              )}
+            </div>
+          </>
+        )}
+      </div>
     </Sheet>
   );
 }

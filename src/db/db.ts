@@ -15,6 +15,7 @@ import { SYNC_TABLES, stampMs } from '../sync/core';
 import { notifyLocalChange } from '../sync/bus';
 import { isWard, type WardId } from '../core/ward';
 import { isPlannedPatient, type PatientAdmissionStatus } from '../core/patientMeta';
+import { deterministicDayId } from '../core/duplicates';
 
 /** Время последней правки записи (ставится автоматически, нужно синхронизации). У старых записей нет — берётся время создания. */
 export interface Stamp { updatedAt?: string }
@@ -30,6 +31,8 @@ export interface Patient extends Stamp {
   status?: PatientAdmissionStatus;
   /** Палата: кошачий, собачий или инфекция. Нет у старых записей — тогда палата берётся по виду. */
   ward?: WardId | '';
+  /** Мягкое скрытие дубля (синхронизируется без DELETE). */
+  archivedAt?: string; archivedBy?: string; archivedReason?: string;
 }
 export interface Catheter {
   type: string; size: string; placedOn: string;
@@ -51,6 +54,8 @@ export interface PatientDay extends Stamp {
   handoverNote?: string;
   /** Момент исхода пациента: после него новых отметок нет. Ставится и снимается вместе с исходом. */
   closedAt?: string;
+  /** Мягкое скрытие дубля суток (синхронизируется без DELETE). */
+  archivedAt?: string; archivedBy?: string; archivedReason?: string;
 }
 export interface Prescription extends Stamp {
   id: string; patientDayId: string; drug: string; concentration: string; concUnit: string; doseMgKg: string;
@@ -215,12 +220,14 @@ export async function createPatientDay(p: { code: string; name: string; species:
 }
 
 export async function dayOnDate(patientId: string, date: string): Promise<PatientDay | undefined> {
-  return (await db.days.where('patientId').equals(patientId).toArray()).find(d => d.date === date);
+  return (await db.days.where('patientId').equals(patientId).toArray()).find(d => d.date === date && !d.archivedAt);
 }
 /** Следующие сутки: шапка копируется, день стационара +1. Если лист на эту дату уже есть — возвращаем его, второй не создаём.
+ *  Детерминированный id day:<patientId>:<date> гарантирует схождение при одновременном создании с двух устройств до синка.
  *  Активные курсы назначений переносятся снимками с детерминированным id (два устройства не создадут дубль).
  *  При исходе новые сутки не создаются, курсы останавливаются (назначения отменяются временем исхода в recordOutcome). */
 export async function createNextDay(prev: PatientDay, date: string): Promise<PatientDay> {
+  if (prev.archivedAt || (await db.patients.get(prev.patientId))?.archivedAt) throw new Error('Карта скрыта как дубль — новые сутки не создаются');
   if (prev.closedAt || await activeOutcomeFor(prev.patientId)) throw new Error('Карта закрыта исходом — новые сутки не создаются');
   const existing = await dayOnDate(prev.patientId, date);
   if (existing) {
@@ -229,10 +236,24 @@ export async function createNextDay(prev: PatientDay, date: string): Promise<Pat
     return existing;
   }
   const n = Number(prev.hospitalDay);
-  // Диета (diet.diet), хронические проблемы и аллергии переносятся автоматически; исход и тяжесть — нет.
-  const day: PatientDay = { ...prev, id: uuid(), date, hospitalDay: isFinite(n) && prev.hospitalDay ? String(n + 1) : '', severity: '',
-    chronic: prev.chronic ?? '', allergies: prev.allergies ?? '', handoverNote: '', closedAt: undefined, createdAt: nowIso(), deviceId: deviceId() };
-  await db.days.add(day);
+  // Диета (diet.diet), хронические проблемы и аллергии переносятся автоматически; исход, тяжесть и архивность — нет.
+  const day: PatientDay = {
+    ...prev,
+    id: deterministicDayId(prev.patientId, date),
+    date,
+    hospitalDay: isFinite(n) && prev.hospitalDay ? String(n + 1) : '',
+    severity: '',
+    chronic: prev.chronic ?? '',
+    allergies: prev.allergies ?? '',
+    handoverNote: '',
+    closedAt: undefined,
+    archivedAt: undefined,
+    archivedBy: undefined,
+    archivedReason: undefined,
+    createdAt: nowIso(),
+    deviceId: deviceId(),
+  };
+  await db.days.put(day);
   const { ensureCoursesOnDay } = await import('./courseApply');
   await ensureCoursesOnDay(day);
   return day;
@@ -242,10 +263,72 @@ export async function createNextDay(prev: PatientDay, date: string): Promise<Pat
 export async function createPlannedDays(today: string, next: string): Promise<number> {
   let n = 0;
   for (const d of await db.days.where('date').equals(today).toArray()) {
-    if (d.closedAt || await activeOutcomeFor(d.patientId) || isPlannedPatient(await db.patients.get(d.patientId)) || await dayOnDate(d.patientId, next)) continue;
+    if (d.archivedAt || d.closedAt || await activeOutcomeFor(d.patientId)) continue;
+    const p = await db.patients.get(d.patientId);
+    if (!p || p.archivedAt || isPlannedPatient(p) || await dayOnDate(d.patientId, next)) continue;
     await createNextDay(d, next); n++;
   }
   return n;
+}
+
+/** Мягкое синхронизируемое скрытие ошибочного дубля карты пациента (без DELETE). Пишет аудит в db.edits. */
+export async function archiveDuplicatePatient(patientId: string, initials: string, reason = 'дубль'): Promise<void> {
+  const by = initials.trim();
+  if (!by) throw new Error('Выберите инициалы');
+  const why = reason.trim() || 'дубль';
+  const at = nowIso();
+  const dev = deviceId();
+  await db.transaction('rw', [db.patients, db.days, db.edits], async () => {
+    const patient = await db.patients.get(patientId);
+    if (!patient) throw new Error('Пациент не найден');
+    const days = await db.days.where('patientId').equals(patientId).toArray();
+    await db.patients.update(patientId, { archivedAt: at, archivedBy: by, archivedReason: why });
+    for (const d of days) {
+      if (!d.archivedAt) await db.days.update(d.id, { archivedAt: at, archivedBy: by, archivedReason: why });
+    }
+    await db.edits.add({
+      id: uuid(),
+      entity: 'пациент',
+      entityId: patientId,
+      patientDayId: days[0]?.id ?? patientId,
+      field: 'archivedAt',
+      oldValue: patient.archivedAt ?? '',
+      newValue: at,
+      reason: why,
+      authorInitials: by,
+      at,
+      deviceId: dev,
+    });
+  });
+  notifyLocalChange();
+}
+
+/** Мягкое синхронизируемое скрытие лишнего листа суток (без DELETE). Пишет аудит в db.edits. */
+export async function archiveDuplicateDay(dayId: string, initials: string, reason = 'дубль суток'): Promise<void> {
+  const by = initials.trim();
+  if (!by) throw new Error('Выберите инициалы');
+  const why = reason.trim() || 'дубль суток';
+  const at = nowIso();
+  const dev = deviceId();
+  await db.transaction('rw', [db.days, db.edits], async () => {
+    const day = await db.days.get(dayId);
+    if (!day) throw new Error('Лист не найден');
+    await db.days.update(dayId, { archivedAt: at, archivedBy: by, archivedReason: why });
+    await db.edits.add({
+      id: uuid(),
+      entity: 'сутки',
+      entityId: dayId,
+      patientDayId: dayId,
+      field: 'archivedAt',
+      oldValue: day.archivedAt ?? '',
+      newValue: at,
+      reason: why,
+      authorInitials: by,
+      at,
+      deviceId: dev,
+    });
+  });
+  notifyLocalChange();
 }
 
 export const CLOSED_ERR = 'Карта закрыта исходом — новые отметки не добавляются';

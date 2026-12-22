@@ -73,8 +73,8 @@ export function DayScreen({ dayId, onBack, onOpen, topRight, target }: { dayId: 
   const drugs = useRefList('drugs');
   const data = useLiveQuery(async () => {
     const day = await db.days.get(dayId);
-    if (!day) return null;
-    const [patient, events, edits, photos, outcomes, infEvents, allDays, allEvents, allRxs] = await Promise.all([
+    if (!day || day.archivedAt) return null;
+    const [patient, events, edits, photos, outcomes, infEvents, rawDays, allEvents, allRxs] = await Promise.all([
       db.patients.get(day.patientId),
       db.events.where('patientDayId').equals(dayId).toArray(), db.edits.where('patientDayId').equals(dayId).reverse().sortBy('at'),
       db.photos.where('patientId').equals(day.patientId).toArray(),
@@ -82,6 +82,8 @@ export function DayScreen({ dayId, onBack, onOpen, topRight, target }: { dayId: 
       db.days.where('patientId').equals(day.patientId).toArray(),
       db.events.toArray(), db.prescriptions.toArray(),
     ]);
+    if (patient?.archivedAt) return null;
+    const allDays = rawDays.filter(d => !d.archivedAt);
     const rxs = rxsOnDay(day, allRxs, allDays).slice().sort((a, b) => a.createdAt.localeCompare(b.createdAt));
     return { day, patient, rxs, events, edits, photos: livePhotos(photos), outcomes, infEvents, allDays, allEvents, allRxs };
   }, [dayId]);
@@ -230,7 +232,7 @@ export function DayScreen({ dayId, onBack, onOpen, topRight, target }: { dayId: 
           <div key={e.id}><b>{hhmm(e.at)} {e.authorInitials}</b> · {e.field === 'ward' ? wardMoveText(e).split(' · ')[0] : <>{e.entity}.{e.field}: <span className="muted">{e.oldValue || '∅'}</span> → {e.newValue || '∅'}</>}</div>)}</div>}
       </div>
       {viewLiveAnes && liveAnesCase && <AnesthesiaLiveSheet caseId={liveAnesCase.id} initialCase={liveAnesCase} onClose={() => setViewLiveAnes(false)} />}
-      <Sheets catheters={catheters} anesEvents={anesEvents} outcome={outcome} locked={locked} open={open} setOpen={setOpen} onOpen={onOpen} allDays={allDays} dayCounts={dayCounts} day={day} patient={patient} rxs={rxs} events={events} weightKg={w ? Number(w.value) : null} now={now} win={win} />
+      <Sheets catheters={catheters} anesEvents={anesEvents} outcome={outcome} locked={locked} open={open} setOpen={setOpen} onOpen={onOpen} onBack={onBack} allDays={allDays} dayCounts={dayCounts} day={day} patient={patient} rxs={rxs} events={events} weightKg={w ? Number(w.value) : null} now={now} win={win} />
       </div>
       <DayPrintView pages={printPages.pages} />
     </>
@@ -412,7 +414,7 @@ function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen, infViews, 
   );
 }
 
-function Sheets(p: { catheters: CatheterView[]; anesEvents: MarkEvent[]; outcome: Outcome | null; locked: boolean; onOpen: (id: string) => void; allDays: PatientDay[]; dayCounts: Record<string, DayCounts>; open: Open; setOpen: (o: Open) => void; day: PatientDay; patient: Patient | undefined; rxs: Prescription[]; events: MarkEvent[]; weightKg: number | null; now: Date; win: number | null }) {
+function Sheets(p: { catheters: CatheterView[]; anesEvents: MarkEvent[]; outcome: Outcome | null; locked: boolean; onOpen: (id: string) => void; onBack: () => void; allDays: PatientDay[]; dayCounts: Record<string, DayCounts>; open: Open; setOpen: (o: Open) => void; day: PatientDay; patient: Patient | undefined; rxs: Prescription[]; events: MarkEvent[]; weightKg: number | null; now: Date; win: number | null }) {
   const { open, setOpen } = p; const close = () => setOpen(null);
   if (!open) return null;
   switch (open.t) {
@@ -434,7 +436,7 @@ function Sheets(p: { catheters: CatheterView[]; anesEvents: MarkEvent[]; outcome
     case 'lab': return <LabSheet day={p.day} slot={open.slot} events={p.events} onClose={close} />;
     case 'fluids': return <FluidsSheet day={p.day} patient={p.patient} events={p.events} weightKg={p.weightKg} locked={p.locked} initialStep={open.step} onClose={close} />;
     case 'inf': return <InfusionSheet key={open.infusionId ?? 'new'} day={p.day} infusionId={open.infusionId} weightKg={p.weightKg} locked={p.locked} focusOrderId={open.focusOrderId} onClose={close} />;
-    case 'outcome': return <OutcomeSheet day={p.day} patient={p.patient} outcome={p.outcome} onClose={close} />;
+    case 'outcome': return <OutcomeSheet day={p.day} patient={p.patient} outcome={p.outcome} onArchived={p.onBack} onClose={close} />;
     case 'scalepick': return <ScalePickSheet species={p.patient?.species} only={open.only} title={open.title} onPick={id => p.setOpen({ t: 'scale', scaleId: id })} onClose={close} />;
     case 'scale': return (open.event || open.scaleId) ? <ScaleSheet day={p.day} species={p.patient?.species} scaleId={open.scaleId} existing={open.event} locked={p.locked} onClose={close} /> : null;
     case 'days': return <DaysSheet patient={p.patient} days={p.allDays} currentId={p.day.id} counts={p.dayCounts} locked={p.locked} onOpen={p.onOpen} onClose={close} />;

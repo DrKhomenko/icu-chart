@@ -33,8 +33,8 @@ function useBoardRows(now: Date) {
     if (!data) return [];
     const out: BoardPatient[] = [];
     for (const p of data.patients) {
-      if (activeOutcome(data.outcomes.filter(o => o.patientId === p.id))) continue;
-      const pdays = data.days.filter(d => d.patientId === p.id).sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));
+      if (p.archivedAt || activeOutcome(data.outcomes.filter(o => o.patientId === p.id))) continue;
+      const pdays = data.days.filter(d => d.patientId === p.id && !d.archivedAt).sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));
       const day = pdays.find(d => d.date === today) ?? pdays[0];
       if (!day) continue;
       const ev = data.events.filter(e => e.patientDayId === day.id);
@@ -273,8 +273,8 @@ export function PlanScreen({ onOpen, onList, topRight }: { onOpen: (dayId: strin
     const items: PlanItem[] = [];
     if (!data) return { m, items };
     for (const p of data.patients) {
-      if (isPlannedPatient(p) || activeOutcome(data.outcomes.filter(o => o.patientId === p.id))) continue;
-      const day = data.days.filter(d => d.patientId === p.id && d.date === today && !d.closedAt).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+      if (p.archivedAt || isPlannedPatient(p) || activeOutcome(data.outcomes.filter(o => o.patientId === p.id))) continue;
+      const day = data.days.filter(d => d.patientId === p.id && d.date === today && !d.closedAt && !d.archivedAt).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
       if (!day) continue;
       const events = data.events.filter(e => e.patientDayId === day.id);
       const rxs = rxsOnDay(day, data.rxs, data.days);

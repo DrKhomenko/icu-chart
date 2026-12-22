@@ -161,7 +161,7 @@ export function HeaderSheet({ day, patient, onClose }: { day: PatientDay; patien
     });
     setPhotoFields(cur => ({ ...cur, ...marks }));
   };
-  const otherDates = useLiveQuery(async () => (await db.days.where('patientId').equals(day.patientId).toArray()).filter(d => d.id !== day.id).map(d => d.date), [day.patientId, day.id]) ?? [];
+  const otherDates = useLiveQuery(async () => (await db.days.where('patientId').equals(day.patientId).toArray()).filter(d => d.id !== day.id && !d.archivedAt).map(d => d.date), [day.patientId, day.id]) ?? [];
   const save = async () => {
     const be = validateBirth(f.birthDate, f.date); if (be) { setErr(be); return; }
     if (otherDates.includes(f.date)) { setErr('На эту дату уже есть другой лист этого пациента. Откройте его из списка суток — дату этого листа не меняю.'); return; }

@@ -105,7 +105,7 @@ export async function ensureCoursesOnDay(day: PatientDay, freqs: readonly Freq[]
   if (day.closedAt) return created;
   await db.transaction('rw', db.days, db.prescriptions, db.edits, db.outcomes, async () => {
     const fresh = await db.days.get(day.id);
-    if (!fresh || fresh.closedAt) return;
+    if (!fresh || fresh.closedAt || fresh.archivedAt) return;
     const outcomes = await db.outcomes.where('patientId').equals(fresh.patientId).toArray();
     if (activeOutcome(outcomes)) return;
     const days = await db.days.where('patientId').equals(fresh.patientId).toArray();
@@ -249,7 +249,7 @@ export async function confirmRxByDoctor(rx: Prescription, dayId: string, author:
 
 /** Дописать снимки курса на уже существующих последующих сутках (создали курс на 5 дней, а листы уже заведены). */
 export async function ensureCoursesForPatient(patientId: string, freqs: readonly Freq[] = DEFAULT_FREQS): Promise<void> {
-  const days = (await db.days.where('patientId').equals(patientId).toArray()).slice().sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt));
+  const days = (await db.days.where('patientId').equals(patientId).toArray()).filter(d => !d.archivedAt).slice().sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt));
   for (const d of days) await ensureCoursesOnDay(d, freqs);
 }
 
