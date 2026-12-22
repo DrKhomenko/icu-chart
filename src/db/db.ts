@@ -220,6 +220,16 @@ export async function createNextDay(prev: PatientDay, date: string): Promise<Pat
   return day;
 }
 
+/** «Листы с 12:00»: следующие сутки всем активным пациентам, у кого уже есть лист текущих суток. Повторное нажатие ничего не дублирует. */
+export async function createPlannedDays(today: string, next: string): Promise<number> {
+  let n = 0;
+  for (const d of await db.days.where('date').equals(today).toArray()) {
+    if (d.closedAt || await activeOutcomeFor(d.patientId) || await dayOnDate(d.patientId, next)) continue;
+    await createNextDay(d, next); n++;
+  }
+  return n;
+}
+
 export const CLOSED_ERR = 'Карта закрыта исходом — новые отметки не добавляются';
 const HOUR = 3600_000;
 /**

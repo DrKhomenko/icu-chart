@@ -12,10 +12,12 @@ export function DaysSheet({ patient, days, currentId, counts, locked, onOpen, on
   const today = dayKeyFor(now);
   const list = sortDaysNewest(days, counts);
   const newest = list[0];
-  const canCreate = !locked && newest && newest.date < today;
+  const plan = nextDayKey(today);
+  const canCreate = !locked && newest && newest.date < plan;
   const makeNext = async () => {
     if (!newest) return;
     let k = newest.date; while (k < today) k = nextDayKey(k);
+    if (k === newest.date) k = plan; // лист текущих суток уже есть — готовим следующие заранее
     onOpen((await createNextDay(newest, k)).id); onClose();
   };
   return (
@@ -51,6 +53,7 @@ export function DayNav({ day, days, counts, onOpen, onList }: {
   onOpen: (id: string) => void; onList: () => void;
 }) {
   const { prev, next } = neighbors(days, day.id, counts);
+  const planned = day.date > dayKeyFor(useNow());
   const twins = siblingsSameDate(days, day);
   return (
     <div>
@@ -62,6 +65,7 @@ export function DayNav({ day, days, counts, onOpen, onList }: {
         </button>
         <button className="btn sec navbtn" disabled={!next} onClick={() => next && onOpen(next.id)} aria-label="Следующие сутки">{next ? ruDate(next.date) : 'следующие'} ›</button>
       </div>
+      {planned && <div className="pill amber" style={{ marginTop: 10 }}>План · с 12:00 {ruDate(day.date)}</div>}
       {twins.length > 0 && <div className="info" style={{ marginTop: 10 }}>
         На {ruDate(day.date)} есть ещё {twins.length === 1 ? 'один лист' : `листы (${twins.length})`} этого пациента
         {twins.map(t => <button key={t.id} className="link" style={{ marginLeft: 8 }} onClick={() => onOpen(t.id)}>{countsText(counts[t.id] ?? emptyCounts())}</button>)}

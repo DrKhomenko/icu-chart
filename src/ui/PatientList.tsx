@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { createNextDay, createPatientDay, db, getDefaultWindow, updateWithLog, type PatientDay } from '../db/db';
+import { createNextDay, createPatientDay, createPlannedDays, db, getDefaultWindow, updateWithLog, type PatientDay } from '../db/db';
 import { comparePatients, SEVERITIES, severityLabel, severityOf, type Severity } from '../core/severity';
 import { admitOptions, canCreateAdmit, dayKeyFor, needsAdmitChoice, nextDayKey, ruDate, ruDateShort, type AdmitChoice } from '../core/day';
 import { overdueSplit, overdueText } from '../core/compute';
@@ -27,15 +27,18 @@ export function PatientList({ onOpen, onBoard, topRight }: { onOpen: (id: string
   const [showClosed, setShowClosed] = useState(false);
   const [daysOf, setDaysOf] = useState<string | null>(null);
   const today = dayKeyFor(now);
+  const plan = nextDayKey(today);
   const win = getDefaultWindow();
   const allCounts = data ? countsByDay(data.days, data.events, data.rxs, data.infs) : {};
   const rows = (data?.patients ?? []).map(p => {
     const days = sortDaysNewest(data!.days.filter(d => d.patientId === p.id), allCounts);
-    const last = days[0];
+    // Открываем лист текущих суток; заранее созданный лист следующих — отдельной кнопкой «План».
+    const last = days.find(d => d.date <= today) ?? days[0];
+    const planned = days.find(d => d.date === plan);
     const od = last ? overdueSplit(last, rxsOnDay(last, data!.rxs, data!.days), data!.events.filter(e => e.patientDayId === last.id), now, win) : { rx: 0, mon: 0 };
     const hasW = last ? data!.events.some(e => e.patientDayId === last.id && e.kind === 'weight' && e.status !== 'void') : false;
     const outcome = activeOutcome(data!.outcomes.filter(o => o.patientId === p.id));
-    return { p, days, last, od, hasW, outcome };
+    return { p, days, last, od, hasW, outcome, planned };
   }).filter(r => r.last);
   // Закрытые исходом уходят из активного списка, но остаются доступными для просмотра.
   const closed = rows.filter(r => r.outcome).sort((a, b) => b.outcome!.time.localeCompare(a.outcome!.time));
@@ -51,12 +54,13 @@ export function PatientList({ onOpen, onBoard, topRight }: { onOpen: (id: string
           <span className="muted dayrange"><span className="full">Сутки {ruDate(today)} · <span className="nowrap">12:00–11:00</span></span><span className="short">Сутки {ruDateShort(today)} · <span className="nowrap">12–11</span></span></span>
           <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
             {onBoard && <button className="btn sec" type="button" onClick={onBoard}>Доска</button>}
+            {active.some(r => r.last!.date === today && !r.planned) && <button className="btn sec" type="button" onClick={() => void createPlannedDays(today, plan)}>Листы с 12:00</button>}
             <button className="btn pri" onClick={() => setCreating(true)}>+ Пациент</button>
           </div>
         </div>
         {data && active.length === 0 && <div className="empty">Пациентов пока нет. Нажмите «+ Пациент».</div>}
         <div className="plist">
-          {active.map(({ p, days, last, od, hasW }) => (
+          {active.map(({ p, days, last, od, hasW, planned }) => (
             <div key={p.id} className={`card pcard sev-${severityOf(last) || 'none'}`}>
               <button style={{ textAlign: 'left' }} onClick={() => onOpen(last!.id)}>
                 <div className="row1"><b>{p.name || 'Без клички'}</b><span className="muted">{p.species}</span>{od.rx + od.mon + (od.ord ?? 0) > 0 && <span className="ovd" style={{ marginLeft: 'auto' }}><b>⏱ {od.rx + od.mon + (od.ord ?? 0)} просрочено</b><small>{overdueText(od)}</small></span>}</div>
@@ -72,6 +76,8 @@ export function PatientList({ onOpen, onBoard, topRight }: { onOpen: (id: string
                 <button className={`sevbtn sev-${severityOf(last) || 'none'}`} onClick={() => setSevDay(last!.id)}>{severityOf(last) ? `Тяжесть: ${severityLabel(severityOf(last)).toLowerCase()}` : 'Тяжесть: не задана'}</button>
                 {!hasW && <span className="pill amber">Нет веса на эти сутки</span>}
                 {last!.date < today && <button className="link" onClick={async () => { let k = last!.date; while (k < today) k = nextDayKey(k); onOpen((await createNextDay(last!, k)).id); }}>Новые сутки</button>}
+                {planned ? <button className="pill amber" onClick={() => onOpen(planned.id)}>План с 12:00 ›</button>
+                  : last!.date === today && <button className="link" onClick={async () => onOpen((await createNextDay(last!, plan)).id)}>План с 12:00</button>}
                 <button className="dayslink" onClick={() => setDaysOf(p.id)}>Все сутки ({days.length})</button>
               </div>
             </div>
