@@ -569,3 +569,20 @@ label[data-from-draft]:not(.field)::after,.chipbar[data-from-draft]::after,.seg[
 .anes-ro-table tr:last-child td{border-bottom:0}
 .anes-ro-list{display:flex;flex-direction:column;gap:6px}
 .anes-ro-item{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;padding:8px 10px;border-radius:10px;background:var(--field);font-size:14px;font-variant-numeric:tabular-nums}
+
+/* масштаб сетки: меняются только переменные и шрифты, без transform (sticky и скролл iPad) */
+.zoomseg{display:inline-flex;gap:2px;padding:2px;border-radius:10px;background:var(--field);margin-left:auto;text-transform:none;letter-spacing:0}
+.zoomseg button{min-height:32px;padding:0 10px;border-radius:8px;font-size:13px;font-weight:600;color:var(--mut)}
+.zoomseg button.on{background:var(--card);color:var(--txt);box-shadow:0 1px 3px rgba(0,0,0,.15)}
+.zoomwrap[data-zoom=compact]{--cw:36px;--rh:42px;--lw:140px}
+.zoomwrap[data-zoom=compact] .gc{font-size:13px}
+.zoomwrap[data-zoom=compact] .gl .n{font-size:13px}
+.zoomwrap[data-zoom=compact] .gl .s,.zoomwrap[data-zoom=compact] .gc .sub{font-size:10px}
+.zoomwrap[data-zoom=compact] .hr .gc{min-height:32px;font-size:13px}
+.zoomwrap[data-zoom=large]{--cw:64px;--rh:68px;--lw:200px}
+.zoomwrap[data-zoom=large] .gc{font-size:19px}
+.zoomwrap[data-zoom=large] .gl .n{font-size:17px}
+.zoomwrap[data-zoom=large] .gl .s,.zoomwrap[data-zoom=large] .gc .sub{font-size:13px}
+.zoomwrap[data-zoom=large] .hr .gc{min-height:46px;font-size:17px}
+.zoomwrap[data-zoom=large] .oc{font-size:11px}
+.h:has(.zoomseg){flex-wrap:wrap;gap:6px 12px}

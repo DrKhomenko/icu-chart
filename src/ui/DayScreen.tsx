@@ -27,6 +27,7 @@ import { rxVolume } from '../core/volume';
 import { PhotoSheet } from './PhotoSheet';
 import { HourMenu, OrderCell, OrderPlaceSheet, OrderSheet, pickForCell } from './OrderSheets';
 import { infRateMarkerText, isInfRateOrder, liveOrders, orderState, orderTypeOf, ORDER_TYPES, type OrderView } from '../core/orders';
+import { GRID_ZOOMS, readGridZoom, saveGridZoom, type GridZoom } from '../core/zoom';
 import { AnesSheet, AnesStartSheet, anesButtonLabel } from './AnesthesiaSheets';
 import { activeAnes, anesForDay, anesSpanText, liveAnes, type AnesSeg } from '../core/anesthesia';
 import { matchAnesthesiaForPatient } from '../core/anesthesiaLive';
@@ -83,6 +84,7 @@ export function DayScreen({ dayId, onBack, onOpen, topRight, target }: { dayId: 
   }, [dayId]);
   const [open, setOpenRaw] = useState<Open>(null);
   const [showLog, setShowLog] = useState(false);
+  const [zoom, setZoom] = useState<GridZoom>(readGridZoom);
   const [printAt, setPrintAt] = useState(() => new Date());
   const win = getDefaultWindow();
   const syncTick = useLiveQuery(() => db.kv.get('syncTick'), []);
@@ -178,8 +180,9 @@ export function DayScreen({ dayId, onBack, onOpen, topRight, target }: { dayId: 
 
         <ShiftCommentCard day={day} />
         <CatheterCard catheters={catheters} now={now} locked={locked} onNew={() => setOpen({ t: 'cath' })} onRemove={c => setOpen({ t: 'cathRemove', id: c.id })} />
-        <div className="h"><span>Сетка суток 12:00 → 11:00</span><span className="muted" style={{ textTransform: 'none', letterSpacing: 0 }}>Сейчас {hhmm(now)}</span></div>
-        <Grid day={day} rxs={rxs} events={events} photos={photos} now={now} win={win} nowSlot={nowSlot} setOpen={setOpen} infViews={infViews} anes={anesSegs} locked={locked} weightKg={w ? Number(w.value) : null} drugs={drugs} catheters={catheters} target={target} />
+        <div className="h"><span>Сетка суток 12:00 → 11:00</span><span className="muted" style={{ textTransform: 'none', letterSpacing: 0 }}>Сейчас {hhmm(now)}</span>
+          <span className="zoomseg" role="group" aria-label="Масштаб сетки">{GRID_ZOOMS.map(([z, l]) => <button key={z} className={zoom === z ? 'on' : ''} aria-pressed={zoom === z} onClick={() => { setZoom(z); saveGridZoom(z); }}>{l}</button>)}</span></div>
+        <div className="zoomwrap" data-zoom={zoom}><Grid day={day} rxs={rxs} events={events} photos={photos} now={now} win={win} nowSlot={nowSlot} setOpen={setOpen} infViews={infViews} anes={anesSegs} locked={locked} weightKg={w ? Number(w.value) : null} drugs={drugs} catheters={catheters} target={target} /></div>
         <div className="legend">
           <span><Dot st="planned" small />запланировано</span><span><Dot st="due" small />пора</span><span><Dot st="overdue" />назначение просрочено</span><span><Dot st="overdue" mon />замер просрочен</span>
           <span><i className="lg-anes" aria-hidden="true" />анестезия</span><span><Dot st="done" small />сделано</span><span><Dot st="skipped" small />пропущено с причиной</span>
