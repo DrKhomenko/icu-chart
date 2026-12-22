@@ -394,9 +394,13 @@ export async function addPhoto(p: Omit<Photo, 'id' | 'createdAt' | 'deviceId'>):
   });
   return ph;
 }
-/** Фото не стирается: ставится пометка «удалено» и запись в журнале. */
+/** Фото очищается (thumb/full стираются), остаётся лёгкая пометка «удалено» и запись в журнале (без base64 в журнале). */
 export async function voidPhoto(ph: Photo, by: string): Promise<void> {
-  await updateWithLog(db.photos, 'фото', ph.patientDayId, ph, { voidedAt: nowIso(), voidedBy: by }, by);
+  const at = nowIso(), dev = deviceId();
+  await db.transaction('rw', db.photos, db.edits, async () => {
+    await db.photos.update(ph.id, { thumb: '', full: '', voidedAt: at, voidedBy: by });
+    await db.edits.add({ id: uuid(), entity: 'фото', entityId: ph.id, patientDayId: ph.patientDayId, field: 'voidedAt', oldValue: '', newValue: at, authorInitials: by, at, deviceId: dev });
+  });
 }
 export const livePhotos = (list: Photo[]) => list.filter(p => !p.voidedAt);
 export function getLastRoute(): string { try { return localStorage.getItem('icu.lastRoute') || ''; } catch { return ''; } }
@@ -417,7 +421,7 @@ export async function recordOutcome(patientId: string, patientDayId: string, i: 
   const out: Outcome = { id: uuid(), patientId, patientDayId, kind: i.kind, time: new Date(i.time).toISOString(), doctor: i.doctor.trim(), ownerConsent: i.kind === 'euthanized' ? i.ownerConsent : false,
     authorInitials: i.authorInitials, createdAt: at, deviceId: dev, cancelledRxIds: [], stopEventIds: [] };
   const log = (entity: string, entityId: string, dayId: string, field: string, oldValue: string, newValue: string): EditLog => ({ id: uuid(), entity, entityId, patientDayId: dayId, field, oldValue, newValue, authorInitials: i.authorInitials, at, deviceId: dev });
-  await db.transaction('rw', [db.outcomes, db.days, db.prescriptions, db.infEvents, db.edits], async () => {
+  await db.transaction('rw', [db.outcomes, db.days, db.prescriptions, db.infEvents, db.photos, db.edits], async () => {
     const days = await db.days.where('patientId').equals(patientId).toArray();
     const logs: EditLog[] = [log('исход', out.id, patientDayId, 'записан', '', `${outcomeLabel(out.kind)} · ${hhmm(out.time)} · ${out.doctor}${out.kind === 'euthanized' ? ' · согласие владельца получено' : ''}`)];
     for (const d of days) {
@@ -437,6 +441,11 @@ export async function recordOutcome(patientId: string, patientDayId: string, i: 
         solution: '', additives: '', rate: '', rateUnit: '', auto: true, authorInitials: i.authorInitials, createdAt: at, deviceId: dev };
       await db.infEvents.add(stop); out.stopEventIds.push(stop.id);
       logs.push(log('инфузия', v.infusionId, patientDayId, 'остановлена исходом', '', hhmm(stop.time)));
+    }
+    for (const ph of await db.photos.where('patientId').equals(patientId).toArray()) {
+      if (ph.voidedAt && !ph.thumb && !ph.full) continue;
+      await db.photos.update(ph.id, { thumb: '', full: '', voidedAt: ph.voidedAt ?? at, voidedBy: ph.voidedBy ?? i.authorInitials });
+      logs.push(log('фото', ph.id, ph.patientDayId || patientDayId, 'удалено исходом', '', outcomeLabel(out.kind)));
     }
     await db.outcomes.add(out);
     await db.edits.bulkAdd(logs);

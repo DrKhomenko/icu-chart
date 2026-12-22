@@ -6,6 +6,8 @@ import type { SyncClient } from './client';
 export interface SyncFail { key: string; error: string; step: 'push' | 'apply' }
 export interface SyncResult { pushed: number; pulled: number; received: number; conflicts: number; failed: SyncFail[]; cursor: string | null; cursorId: string | null }
 const BATCH = 200, PAGE = 500;
+/** Ограничение размера одной пачки отправки (~2 МБ, при серверном лимите 8 МБ), чтобы несколько фото в очереди не упёрлись в 413. */
+export const MAX_BATCH_BYTES = 2 * 1024 * 1024;
 const tbl = (d: IcuDbType, t: SyncTable) => (d as unknown as Record<string, Table<Row, string>>)[t];
 
 async function sentMap(d: IcuDbType): Promise<Map<string, number>> {
@@ -89,14 +91,22 @@ export async function syncOnce(client: SyncClient, cursor: string | null, d: Icu
   let pushed = 0, pulled = 0, received = 0, conflicts = 0;
   const failed: SyncFail[] = [];
   const pending = await pendingRows(d);
-  for (let i = 0; i < pending.length; i += BATCH) {
-    const chunk = pending.slice(i, i + BATCH);
-    const ready: { t: SyncTable; row: Row; remote: RemoteRow }[] = [];
-    for (const c of chunk) {
-      const p = prepare(c.t, c.row);
-      if ('fail' in p) failed.push(p.fail);
-      else ready.push({ ...c, remote: p.ok });
+  const allReady: { t: SyncTable; row: Row; remote: RemoteRow; bytes: number }[] = [];
+  for (const c of pending) {
+    const p = prepare(c.t, c.row);
+    if ('fail' in p) failed.push(p.fail);
+    else allReady.push({ ...c, remote: p.ok, bytes: JSON.stringify(p.ok).length });
+  }
+  const batches: typeof allReady[] = [];
+  let curBatch: typeof allReady = [], curBytes = 0;
+  for (const item of allReady) {
+    if (curBatch.length && (curBatch.length >= BATCH || curBytes + item.bytes > MAX_BATCH_BYTES)) {
+      batches.push(curBatch); curBatch = []; curBytes = 0;
     }
+    curBatch.push(item); curBytes += item.bytes;
+  }
+  if (curBatch.length) batches.push(curBatch);
+  for (const ready of batches) {
     let rejected = new Set<string>();
     try {
       const r = await pushIsolating(client, ready);

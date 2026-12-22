@@ -56,7 +56,7 @@ export function OutcomeSheet({ day, patient, outcome, onClose }: { day: PatientD
         <StaffPick value={doctor} onPick={setDoctor} />
       </div>
       {kind === 'euthanized' && <label className="check" style={{ marginTop: 12 }}><input type="checkbox" checked={consent} onChange={e => { setConsent(e.target.checked); setErr(''); }} /><span>{CONSENT_TEXT}</span></label>}
-      <div className="info" style={{ marginTop: 12 }}>После сохранения карта закроется для новых отметок. Назначения, не выполненные к времени исхода, отменятся (не будут просрочены). Пациент уйдёт из активного списка, карта останется доступной для просмотра.</div>
+      <div className="info" style={{ marginTop: 12 }}>После сохранения карта закроется для новых отметок. Назначения, не выполненные к времени исхода, отменятся (не будут просрочены). Пациент уйдёт из активного списка, фото пациента будут удалены, карта останется доступной для просмотра.</div>
       {err && <div className="err">{err}</div>}
       <MeLine />
       <div className="actions"><button className="btn pri" disabled={!me || !kind || (kind === 'euthanized' && !consent)} onClick={save}>Записать исход</button></div>
