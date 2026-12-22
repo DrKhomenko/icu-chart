@@ -125,6 +125,12 @@ describe('утверждённый справочник', () => {
     expect(await seedApprovedReference()).toBe('done');
   });
 
+  it('если справочник уже совпадает с v2 (пришёл по синхронизации), окно не всплывает и флаг ставится сам', async () => {
+    await applyReference(parseApproved(), APPROVED_BY, 'синхронизировано с другого устройства');
+    setApprovedRefFlag('');
+    expect(await seedApprovedReference()).toBe('done');
+  });
+
 });
 
 describe('сортировка пациентов и сетка часов', () => {

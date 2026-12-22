@@ -3,7 +3,7 @@ import type { MonValue } from '../core/carry';
 import type { MarkStatus } from '../core/state';
 import { DEFAULT_FREQS, type Freq, type FreqKind } from '../core/freq';
 import { APPROVED_BY, APPROVED_LOG, APPROVED_VERSION, parseApproved } from '../core/approved';
-import { diffDrugs, diffFreqs, diffMucosa, diffRoutes, diffStaff, mergeNorms, type Current, type Drug, type ParsedRef } from '../core/reference';
+import { diffDrugs, diffFreqs, diffMucosa, diffRoutes, diffStaff, mergeNorms, type Current, type Drug, type ParsedRef, previewImport } from '../core/reference';
 import { DEFAULT_MUCOSA, type Mucosa, type Staff } from '../core/lists';
 import type { OutcomeKind } from '../core/outcome';
 import type { InfKind } from '../core/infusion';
@@ -555,6 +555,7 @@ export async function applyApprovedReference(): Promise<{ normsVersion: number |
 export async function seedApprovedReference(): Promise<'seeded' | 'offered' | 'done'> {
   if (await isReferenceStoreEmpty()) { await applyApprovedReference(); return 'seeded'; }
   if (currentApprovedStatus() === 'applied' || currentApprovedStatus() === 'dismissed') return 'done';
+  if (previewImport(await currentReference(), parseApproved()).total === 0) { setApprovedRefFlag('applied'); return 'done'; }
   return 'offered';
 }
 
