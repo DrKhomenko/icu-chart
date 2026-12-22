@@ -23,6 +23,12 @@ export interface Drug {
   /** Кто и когда добавил препарат в справочник вручную (инициалы и ISO-время). Нет у старых и утверждённых записей. Хранится внутри версии списка, поэтому синхронизируется вместе с ней. */
   addedBy?: string;
   addedAt?: string;
+  /** Торговые синонимы для поиска (например, «Серения» → «Маропитант»). */
+  synonyms?: string[];
+  /** Разрешённые пути введения из справочника. */
+  allowedRoutes?: string[];
+  /** Режим дозирования: по весу (мг/мл), фиксированный объём (мл) или таблетки (мг/таб). */
+  dosingMode?: 'weight' | 'fixed_ml' | 'tab';
   /** Кто и когда последним правил карточку препарата в справочнике. */
   editedBy?: string;
   editedAt?: string;
@@ -121,6 +127,10 @@ export function parseReference(text: string): ParseResult {
         put('bolusUnit', bolusUnit); put('bolusDogMin', bDogMin); put('bolusDogMax', bDogMax); put('bolusCatMin', bCatMin); put('bolusCatMax', bCatMax); put('bolusSource', bolusSource);
         put('addedBy', str(d.addedBy)); put('addedAt', str(d.addedAt)); put('editedBy', str(d.editedBy)); put('editedAt', str(d.editedAt));
         put('criMin', cmin); put('criMax', cmax); put('criUnit', criUnit); put('criDogMin', cDogMin); put('criDogMax', cDogMax); put('criCatMin', cCatMin); put('criCatMax', cCatMax); put('criSource', criSource);
+        if (Array.isArray(d.synonyms)) { const syn = d.synonyms.map(str).filter(Boolean); if (syn.length) rec.synonyms = syn; }
+        if (Array.isArray(d.allowedRoutes)) { const ar = d.allowedRoutes.map(str).filter(Boolean); if (ar.length) rec.allowedRoutes = ar; }
+        const dm = str(d.dosingMode);
+        if (dm === 'weight' || dm === 'fixed_ml' || dm === 'tab') rec.dosingMode = dm;
         data.drugs!.push(rec);
       });
     }
@@ -199,7 +209,7 @@ export function mergeNorms(cur: NormsData, imp: ParsedRef['norms']): NormsData {
 export interface ListDiff { added: string[]; removed: string[]; changed: string[] }
 /** Пустые и отсутствующие поля доз считаем одинаковыми, чтобы старые файлы без cri* не считались изменёнными. */
 export function sameDrug(a: Drug, b: Drug): boolean {
-  const v = (d: Drug) => [d.concentration, d.concUnit, d.defaultRoute, d.doseMin || '', d.doseMax || '', d.bolusUnit && d.bolusUnit !== 'мг/кг' ? d.bolusUnit : '', d.bolusDogMin || '', d.bolusDogMax || '', d.bolusCatMin || '', d.bolusCatMax || '', d.bolusSource || '', d.criMin || '', d.criMax || '', d.criUnit || '', d.criDogMin || '', d.criDogMax || '', d.criCatMin || '', d.criCatMax || '', d.criSource || '', d.note || ''].join('\0');
+  const v = (d: Drug) => [d.concentration, d.concUnit, d.defaultRoute, d.doseMin || '', d.doseMax || '', d.bolusUnit && d.bolusUnit !== 'мг/кг' ? d.bolusUnit : '', d.bolusDogMin || '', d.bolusDogMax || '', d.bolusCatMin || '', d.bolusCatMax || '', d.bolusSource || '', d.criMin || '', d.criMax || '', d.criUnit || '', d.criDogMin || '', d.criDogMax || '', d.criCatMin || '', d.criCatMax || '', d.criSource || '', d.note || '', (d.synonyms || []).join('|'), (d.allowedRoutes || []).join('|'), d.dosingMode || ''].join('\0');
   return a.name.toLowerCase() === b.name.toLowerCase() && v(a) === v(b);
 }
 export function diffDrugs(a: Drug[], b: Drug[]): ListDiff {

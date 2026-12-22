@@ -35,7 +35,7 @@ export function ReferenceSheet({ onClose }: { onClose: () => void }) {
       <div className="actions" style={{ marginTop: 0 }}>
         <button className="btn sec" onClick={exp}>Экспорт</button>
         <button className="btn sec" onClick={() => download('icu-reference-template.json', emptyTemplate())}>Пустой шаблон</button>
-        <button className="btn sec" onClick={() => download(APPROVED_FILE, approvedText())}>Скачать справочник (утверждён 26.11.2026)</button>
+        <button className="btn sec" onClick={() => download(APPROVED_FILE, approvedText())}>Скачать справочник (утверждён 22.12.2026, v2)</button>
         <button className="btn sec" onClick={() => file.current?.click()}>Импорт…</button>
       </div>
       <input ref={file} type="file" accept="application/json,.json" style={{ display: 'none' }} onChange={e => { void pick(e.target.files?.[0]); e.target.value = ''; }} />
@@ -74,7 +74,7 @@ export function ApprovedOffer({ onClose }: { onClose: () => void }) {
   const later = () => { setApprovedRefFlag('dismissed'); onClose(); };
   return (
     <Sheet title={`Доступен ${APPROVED_TITLE}`} onClose={later}>
-      <div className="muted small" style={{ marginBottom: 10 }}>На этом устройстве уже есть справочники. Это обновление утверждённого файла от 26.11.2026 (А. Хоменко): видовые диапазоны доз, пропофол и алфаксалон оставлены как утверждены. Разделы из файла (нормы, препараты, пути, кратности, слизистые) заменят текущие; сотрудники и списки стула, рвоты и сознания, которых в файле нет, не изменятся. Нужно подтверждение.</div>
+      <div className="muted small" style={{ marginBottom: 10 }}>На этом устройстве уже есть справочники. Это обновление утверждённого справочника ОРИТ v2 от 22.12.2026 (А. Хоменко): 137 препаратов с торговыми синонимами из E-note, разрешёнными путями и формами выпуска. Разделы из файла (нормы, препараты, пути, кратности, слизистые) заменят текущие; сотрудники и списки стула, рвоты и сознания, которых в файле нет, не изменятся. Нужно подтверждение.</div>
       {!me && <div style={{ marginBottom: 12 }}><div className="err" style={{ marginBottom: 8 }}>Для импорта выберите, кто вносит</div><InitialsPicker compact /></div>}
       {err && <div className="err">{err}</div>}
       {done && <div className="info">{done}<div className="actions"><button className="btn pri" onClick={onClose}>Закрыть</button></div></div>}

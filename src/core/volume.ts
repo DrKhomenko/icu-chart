@@ -1,5 +1,5 @@
 // Объём введения: доза × вес / концентрация. Единицы не угадываем: % и таблетки в мл не переводим.
-import { isTabletUnit } from './tablets';
+import { isFixedMlUnit, isTabletUnit } from './tablets';
 
 export type VolumePer = 'dose' | 'hour';
 export type Volume =
@@ -58,6 +58,10 @@ export function doseVolume(input: {
   if (isTabletUnit(input.concUnit)) return null;
   const dose = num(input.dose);
   if (dose == null || dose <= 0) return null;
+  if (isFixedMlUnit(input.concUnit)) {
+    const ml = roundMl(dose);
+    return { ok: true, ml, per: 'dose', text: `${formatMl(ml)} мл` };
+  }
   const unit = input.doseUnit.trim();
   if (!unit) return null;
   const w = input.weightKg;

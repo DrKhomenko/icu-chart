@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
-import approved from '../reference/approved-2026-11-26-b.json';
-import previousApproved from '../reference/approved-2026-11-26.json';
+import approved from '../reference/approved-2026-12-22-v2.json';
+import previousApproved from '../reference/approved-2026-11-26-b.json';
 import { APPROVED_BY, APPROVED_LOG, APPROVED_ON, APPROVED_VERSION, parseApproved, approvedText } from './approved';
 import { parseReference, previewImport } from './reference';
 import { applyApprovedReference, applyReference, currentReference, db, isReferenceStoreEmpty, saveNorms, seedApprovedReference, setApprovedRefFlag, setApprovedRefFlagRaw } from '../db/db';
@@ -25,24 +25,23 @@ beforeEach(async () => {
 describe('утверждённый справочник', () => {
   it('встроенный файл побайтно совпадает с исходным утверждённым, парсер принимает без ошибок и предупреждений', async () => {
     // SHA-256 исходного файла /workspace/icu-ref/approved-2026-11-26-format-b.json; встроенная копия и approvedText() должны совпасть с ним побайтно.
-    expect(await sha256(approvedText())).toBe('0ae7d55fb881f9aeaef79d002de49fe8e7b7ff8ef5680c5144dd2e2dae772903');
+    expect(await sha256(approvedText())).toBe('e071af79da6fc6433e34bc9d3c483c8d33d1663f5f5bd3259d9c1afc6fde573b');
     const r = parseReference(approvedText());
     expect(r.ok).toBe(true);
     expect(r.errors).toEqual([]);
     expect(r.warnings).toEqual([]);
-    expect(approved.norms.dog.approvedOn).toBe(APPROVED_ON);
-    expect(approved.norms.cat.approvedOn).toBe(APPROVED_ON);
+    expect(approved.norms.dog.approvedOn).toBe('2026-11-26');
+    expect(approved.norms.cat.approvedOn).toBe('2026-11-26');
     expect(approved.norms.dog.limits.temp).toEqual({ min: '37.5', max: '39.2' });
     expect(approved.norms.cat.limits.temp).toEqual({ min: '38.1', max: '39.2' });
     expect(approved.norms.cat.limits.pulse).toEqual({ min: '150', max: '220' });
-    expect(approved.drugs).toHaveLength(57);
+    expect(approved.drugs).toHaveLength(137);
     expect(approved.routes).toHaveLength(13);
     expect(approved.frequencies).toHaveLength(15);
     expect(approved.mucosa).toHaveLength(5);
     expect('staff' in approved).toBe(false);
     expect('stool' in approved).toBe(false);
-    expect(approved.title).toContain('Утверждено Александром 2026-11-26');
-    expect(approved.title).toContain('пропофол и алфаксалон как есть');
+    expect(approved.title).toContain('2026-12-22');
     const data = parseApproved();
     expect(data.drugs!.map(d => d.name)).toEqual(approved.drugs.map(d => d.name));
     expect(data.routes).toEqual(approved.routes);
@@ -54,7 +53,7 @@ describe('утверждённый справочник', () => {
     expect(alfax.bolusCatMin).toBe('1'); expect(alfax.bolusCatMax).toBe('2');
     // предыдущий файл на месте, для истории
     expect(previousApproved.drugs).toHaveLength(57);
-    expect(previousApproved.approvedBy).toBe(APPROVED_BY);
+    expect(previousApproved.title).toContain('2026-11-26');
   });
 
   it('на пустом устройстве записывается сразу, журнал содержит строку импорта, значения совпадают с файлом', async () => {
@@ -69,7 +68,7 @@ describe('утверждённый справочник', () => {
     expect(cur.mucosa.map(m => m.name)).toEqual(data.mucosa!.map(m => m.name));
     expect(cur.norms.dog.limits).toEqual(data.norms!.dog!.limits);
     expect(cur.norms.cat.limits.temp).toEqual({ min: '38.1', max: '39.2' });
-    expect(cur.norms.dog.approvedOn).toBe(APPROVED_ON);
+    expect(cur.norms.dog.approvedOn).toBe('2026-11-26');
     expect(cur.staff).toEqual([]);
     expect(cur.stool).toEqual([]);
     const log = await db.edits.toArray();
@@ -95,7 +94,7 @@ describe('утверждённый справочник', () => {
     expect(res.changes).toBeGreaterThan(0);
     const cur = await (await import('../db/db')).currentReference();
     expect(cur.norms.cat.limits.pulse).toEqual({ min: '150', max: '220' });
-    expect(cur.drugs).toHaveLength(57);
+    expect(cur.drugs).toHaveLength(137);
     expect(cur.staff).toEqual([{ fullName: 'Иванов', initials: 'ИИ', role: 'врач' }]); // файл сотрудников не содержит — не трогаем
     expect(cur.stool).toEqual(['оформленный']);
     expect(await seedApprovedReference()).toBe('done');
@@ -105,7 +104,7 @@ describe('утверждённый справочник', () => {
     const prev = parseReference(JSON.stringify(previousApproved));
     expect(prev.ok).toBe(true);
     await applyReference(prev.data!, APPROVED_BY, 'предыдущий утверждённый');
-    setApprovedRefFlagRaw('applied'); // флаг старой версии, без 2026-11-26-b
+    setApprovedRefFlagRaw('2026-11-26-b:applied'); // флаг прошлой версии
     const before = await currentReference();
     expect(before.drugs).toHaveLength(57);
     expect(await seedApprovedReference()).toBe('offered');
@@ -115,9 +114,7 @@ describe('утверждённый справочник', () => {
     expect(preview.total).toBeGreaterThan(0);
     expect(preview.drugs).toBeTruthy();
     expect(preview.drugs!.changed.length).toBeGreaterThan(0);
-    expect(preview.drugs!.added).toEqual([]);
-    expect(preview.drugs!.removed).toEqual([]);
-    expect(preview.drugs!.changed).toEqual(expect.arrayContaining(['Пропофол', 'Алфаксалон']));
+    expect(preview.drugs!.added.length).toBeGreaterThan(70);
     // до подтверждения флаг новой версии не ставится
     expect(await seedApprovedReference()).toBe('offered');
     const res = await applyApprovedReference();

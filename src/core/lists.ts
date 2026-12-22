@@ -1,4 +1,4 @@
-import { isTabletUnit, tabMg } from './tablets';
+import { isFixedMlUnit, isTabletUnit, tabMg } from './tablets';
 // Мелкие справочники листа: слизистые (с цветом), стул, рвота, сознание, сотрудники. Значения вносит клиника.
 export interface Staff { fullName: string; initials: string; role: string; /** Ушёл/скрыт: не показывается в выборе, старые отметки с его инициалами не меняются. */ archived?: boolean }
 export const activeStaff = (s: readonly Staff[]) => s.filter(m => !m.archived);
@@ -44,9 +44,13 @@ export type RxLike = { doseMgKg: string; concentration: string; concUnit: string
 export function rxParts(rx: RxLike): RxPart[] {
   let dose: RxPart;
   if (isTabletUnit(rx.concUnit)) {
-    // Таблетки: «½ таб · 25 мг» (мг — введённые или таблетки × мг/таб), без мл и мг/кг.
-    const q = (rx.tabQty ?? '').trim(), mg = tabMg(rx);
+    // Таблетки: «½ таб · 25 мг» (убираем повторные «мг»/«таб», если их ввели в поле).
+    const q = (rx.tabQty ?? '').trim().replace(/\s*таб\.?$/i, '').trim();
+    const mg = tabMg(rx).replace(/\s*мг\.?$/i, '').trim();
     dose = q || mg ? { kind: 'text', text: [q ? `${q} таб` : '', mg ? `${mg} мг` : ''].filter(Boolean).join(' · ') } : { kind: 'nodose', text: 'нет дозы' };
+  } else if (isFixedMlUnit(rx.concUnit)) {
+    const ml = rx.doseMgKg.trim().replace(/\s*мл\.?$/i, '').trim();
+    dose = ml ? { kind: 'text', text: `${ml} мл` } : { kind: 'nodose', text: 'нет дозы' };
   } else dose = rx.doseMgKg.trim() ? { kind: 'text', text: `${rx.doseMgKg} мг/кг` } : { kind: 'nodose', text: 'нет дозы' };
   return [
     dose,

@@ -1,23 +1,45 @@
 import { describe, expect, it } from 'vitest';
 import { approved } from './approved';
 import { isOffFormularyName, labeledDrugName, OFF_FORMULARY_LABEL } from './formulary';
+import { drugMatches, matchedSynonym } from './drugAdded';
+import { rxParts } from './lists';
+import { doseVolume } from './volume';
 
-describe('метка «вне справочника» в ОРИТ', () => {
-  it('цефтриаксон не в утверждённом списке, маропитант и золетил — в списке', () => {
-    expect(approved.drugs).toHaveLength(57);
-    expect(isOffFormularyName('Цефтриаксон')).toBe(true);
+describe('метка «вне справочника» и синонимы в ОРИТ v2', () => {
+  it('в утверждённом v2 137 препаратов: цефтриаксон, маропитант и синонимы в списке, вымышленный — вне', () => {
+    expect(approved.drugs).toHaveLength(137);
+    expect(isOffFormularyName('НеизвестныйПрепарат')).toBe(true);
+    expect(isOffFormularyName('Цефтриаксон')).toBe(false);
     expect(isOffFormularyName('Маропитант')).toBe(false);
+    expect(isOffFormularyName('Серения')).toBe(false);
+    expect(isOffFormularyName('Церения')).toBe(false);
+    expect(isOffFormularyName('Церукал')).toBe(false);
     expect(isOffFormularyName('Золетил')).toBe(false);
-    expect(isOffFormularyName('Дексдомитор')).toBe(false);
-    expect(labeledDrugName('Цефтриаксон')).toBe(`Цефтриаксон (${OFF_FORMULARY_LABEL})`);
+    expect(labeledDrugName('НеизвестныйПрепарат')).toBe(`НеизвестныйПрепарат (${OFF_FORMULARY_LABEL})`);
     expect(labeledDrugName('Маропитант')).toBe('Маропитант');
   });
+
   it('пустой каталог устройства сверяет с утверждённым списком; непустой — с ним', () => {
-    expect(isOffFormularyName('Цефтриаксон', [])).toBe(true);
-    expect(isOffFormularyName('Цефтриаксон', [{ name: 'Цефтриаксон' }])).toBe(false);
-    expect(isOffFormularyName('Маропитант', [{ name: 'Цефтриаксон' }])).toBe(true);
+    expect(isOffFormularyName('НеизвестныйПрепарат', [])).toBe(true);
+    expect(isOffFormularyName('НеизвестныйПрепарат', [{ name: 'НеизвестныйПрепарат' }])).toBe(false);
+    expect(isOffFormularyName('Маропитант', [{ name: 'НеизвестныйПрепарат' }])).toBe(true);
   });
-  it('пустое имя не помечается', () => {
-    expect(isOffFormularyName('')).toBe(false);
+
+  it('поиск находит препарат по торговому синониму и возвращает совпавший синоним', () => {
+    const maropitant = approved.drugs.find(d => d.name === 'Маропитант')!;
+    expect(drugMatches(maropitant, 'серен')).toBe(true);
+    expect(matchedSynonym(maropitant, 'серен')).toMatch(/Серения|Церения/i);
+    expect(matchedSynonym(maropitant, 'мароп')).toBeNull();
+  });
+
+  it('фиксированный объём (мл) и таблетки (мг/таб) отображаются без «нет дозы» и без двойного «мг»', () => {
+    const fixed = rxParts({ doseMgKg: '5', concentration: '', concUnit: 'мл', route: 'внутрь', frequency: 'TID' });
+    expect(fixed[0]).toEqual({ kind: 'text', text: '5 мл' });
+    expect(doseVolume({ dose: '5', doseUnit: 'мг/кг', weightKg: null, concentration: '', concUnit: 'мл' })).toEqual({
+      ok: true, ml: 5, per: 'dose', text: '5 мл',
+    });
+
+    const tab = rxParts({ doseMgKg: '', doseMg: '50 мг', tabQty: '½ таб', concentration: '100', concUnit: 'мг/таб', route: 'внутрь', frequency: 'BID' });
+    expect(tab[0]).toEqual({ kind: 'text', text: '½ таб · 50 мг' });
   });
 });

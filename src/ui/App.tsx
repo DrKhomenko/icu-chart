@@ -82,7 +82,7 @@ export function App() {
             <button className="btn sec" onClick={() => {
               const url = URL.createObjectURL(new Blob([approvedText()], { type: 'application/json' }));
               const a = document.createElement('a'); a.href = url; a.download = APPROVED_FILE; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000);
-            }}>Скачать справочник (утверждён 26.11.2026)</button>
+            }}>Скачать справочник (утверждён 22.12.2026, v2)</button>
             <BackupSection />
             <SyncSection />
             <PushSection />

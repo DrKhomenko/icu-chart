@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { getLastRoute, latestNorms, setLastRoute } from '../db/db';
+import { applyReference, latestNorms, setLastRoute } from '../db/db';
 import { CRT_OPTIONS, doseWithUnit, formatMucosa, infusionMlPerHour, INFUSION_UNITS, initialRoute, isPmNo, isPmYes, parseMucosa, PM_NO, PM_YES, showPm, visibleRoutes } from '../core/lists';
 import { FREQ_KIND_LABEL, freqByLabel, freqMaxSlots, freqSlots, tapHour, type Freq } from '../core/freq';
 import { flagsFor, groupLabel, groupOf, NORM_GROUPS, defaultGroup, type NormGroup } from '../core/norms';
@@ -17,9 +17,10 @@ import { monSlots, nextRxInHour, stateOf, type Task } from '../core/compute';
 import { STATE_LABEL } from '../core/state';
 import { clockIso, clockNow } from '../core/clock';
 import { validateBirth } from '../core/age';
-import { drugDoseHint } from '../core/reference';
+import { drugDoseHint, type Drug } from '../core/reference';
+import { drugMatches, matchedSynonym } from '../core/drugAdded';
 import { isOffFormularyName, OFF_FORMULARY_LABEL } from '../core/formulary';
-import { CONC_UNITS, formatTabQty, isTabletUnit, parseTabQty, TAB_FRACTIONS, tabMg, tabMismatch } from '../core/tablets';
+import { CONC_UNITS, FIXED_ML_UNIT, formatTabQty, isFixedMlUnit, isTabletUnit, parseTabQty, TAB_FRACTIONS, TABLET_UNIT, tabMg, tabMismatch } from '../core/tablets';
 import { doseVolume, formatMl, givenVolume, rxVolume, type Volume } from '../core/volume';
 import { Field, InitialsPicker, Sheet, StaffPick, Toast, useInitials, useRefList } from './common';
 import { Dot, RxLine } from './DayScreen';
@@ -306,7 +307,6 @@ export function RxSheet({ day, rx, species, weightKg, onClose }: { day: PatientD
   const [courseOther, setCourseOther] = useState(typeof initCourse === 'number' || initCourse === 'until' ? '' : String(rx?.courseLen ?? ''));
   const [f, setF] = useState({ drug: rx?.drug ?? '', concentration: rx?.concentration ?? '', concUnit: rx?.concUnit ?? 'мг/мл', doseMgKg: rx?.doseMgKg ?? '', doseMg: rx?.doseMg ?? '', tabQty: rx?.tabQty ?? '', route: rx?.route ?? '',
     frequency: rx?.frequency ?? '', windowMin: rx?.windowMin ? String(rx.windowMin) : '', prescribedBy: rx?.prescribedBy ?? '' });
-  useEffect(() => { if (!rx && !routeTouched.current && routes.length) setF(x => (x.route ? x : { ...x, route: initialRoute(routes, getLastRoute()) })); }, [routes, rx]);
   const [slots, setSlots] = useState<number[]>(rx?.slots ?? []);
   const [firstHour, setFirstHour] = useState<number | null>(rx?.courseFirstHour ?? (rx?.slots.length ? HOURS[rx.slots[0]] : null));
   const [kind, setKind] = useState(rx?.freqKind ?? 'timed');
@@ -315,6 +315,8 @@ export function RxSheet({ day, rx, species, weightKg, onClose }: { day: PatientD
   const [requireDoctorConfirm, setRequireDoctorConfirm] = useState(!!rx?.courseRequireDoctorConfirm);
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [moreRoutes, setMoreRoutes] = useState(false);
+  const [addedToRef, setAddedToRef] = useState('');
+  const [drugFocus, setDrugFocus] = useState(false);
   const s = (k: keyof typeof f) => (v: string) => setF({ ...f, [k]: v });
   const noSlots = kind === 'prn' || kind === 'cri';
   const curFreq = freqByLabel(freqs, f.frequency);
@@ -327,7 +329,8 @@ export function RxSheet({ day, rx, species, weightKg, onClose }: { day: PatientD
     setLastRoute(f.route);
     const tab = isTabletUnit(f.concUnit);
     // Таблетки: мг и число таблеток вместо мг/кг; остальные препараты — как раньше.
-    const data = { ...f, drug: f.drug.trim(), windowMin: Number(f.windowMin) || null, freqKind: kind, slots,
+    const fixedMl = isFixedMlUnit(f.concUnit);
+    const data = { ...f, drug: f.drug.trim(), concentration: fixedMl ? '' : f.concentration, windowMin: Number(f.windowMin) || null, freqKind: kind, slots,
       doseMgKg: tab ? '' : f.doseMgKg, doseMg: tab ? f.doseMg.trim() : '', tabQty: tab ? f.tabQty.trim() : '' };
     const course = parseCourseInput({ preset: coursePreset, other: courseOther });
     const isMulti = !!(course.courseUntilCancel || (course.courseLen ?? 1) > 1);
@@ -386,49 +389,122 @@ export function RxSheet({ day, rx, species, weightKg, onClose }: { day: PatientD
       )}
       <NeedInitials />
       <div className="fields">
-        <div className="field w"><label>Препарат{drugs.length ? ' (можно выбрать из справочника)' : ''}</label>
-          <input list="drug-ref" value={f.drug} autoFocus={!rx} onChange={e => {
-            const v = e.target.value, d = drugs.find(x => x.name.toLowerCase() === v.trim().toLowerCase());
-            if (!d) { setF({ ...f, drug: v }); return; }
+        {(() => {
+          const pickedDrug = drugs.find(x => x.name.toLowerCase() === f.drug.trim().toLowerCase());
+          const suggestions = drugFocus && f.drug.trim() && !pickedDrug
+            ? drugs.filter(d => drugMatches(d, f.drug)).slice(0, 8)
+            : [];
+          const selectDrug = (d: Drug) => {
             const changed = d.name !== f.drug;
+            const nextUnit = d.dosingMode === 'fixed_ml' ? FIXED_ML_UNIT : d.dosingMode === 'tab' ? TABLET_UNIT : (d.concUnit || 'мг/мл');
+            const nextRoute = !routeTouched.current ? (d.defaultRoute ? initialRoute(routes, '', d.defaultRoute) : '') : f.route;
             setF({
               ...f, drug: d.name,
               concentration: changed ? d.concentration : f.concentration,
-              concUnit: changed && d.concUnit ? d.concUnit : f.concUnit,
-              route: !routeTouched.current ? (initialRoute(routes, getLastRoute(), d.defaultRoute) || f.route) : f.route,
+              concUnit: changed ? nextUnit : f.concUnit,
+              route: nextRoute,
             });
-          }} />
-          <datalist id="drug-ref">{drugs.map(d => <option key={d.name} value={d.name} />)}</datalist>
-          {isOffFormularyName(f.drug, drugs) ? <div className="info w" style={{ marginTop: 6 }}>Запись сохранится с меткой «{OFF_FORMULARY_LABEL}». В справочник препарат не попадёт.</div> : null}</div>
-        <Field label="Концентрация" value={f.concentration} inputMode="decimal" onChange={s('concentration')} />
-        <div className="field"><label>Единица</label><select value={f.concUnit} onChange={e => s('concUnit')(e.target.value)}>{[...CONC_UNITS, ...(f.concUnit && !(CONC_UNITS as readonly string[]).includes(f.concUnit) ? [f.concUnit] : [])].map(u => <option key={u}>{u}</option>)}</select></div>
-        {(() => {
-          const d = drugs.find(x => x.name.toLowerCase() === f.drug.trim().toLowerCase());
+            setDrugFocus(false);
+            setAddedToRef('');
+          };
+          const addOffFormularyToRef = async () => {
+            const name = f.drug.trim();
+            if (!name || !me || drugs.some(d => d.name.toLowerCase() === name.toLowerCase())) return;
+            const dm: Drug['dosingMode'] = isTabletUnit(f.concUnit) ? 'tab' : isFixedMlUnit(f.concUnit) ? 'fixed_ml' : 'weight';
+            const next: Drug = {
+              name,
+              concentration: dm === 'fixed_ml' ? '' : f.concentration.trim(),
+              concUnit: f.concUnit || 'мг/мл',
+              defaultRoute: f.route.trim(),
+              doseMin: '', doseMax: '', note: '',
+              dosingMode: dm,
+              addedBy: me, addedAt: clockIso(),
+            };
+            await applyReference({ drugs: [...drugs, next] }, me, `Добавлен препарат из назначения: ${name}`);
+            setAddedToRef(`«${name}» добавлен в справочник (${me})`);
+          };
+          const dosingTab = isTabletUnit(f.concUnit);
+          const dosingFixedMl = isFixedMlUnit(f.concUnit);
+          const allowed = pickedDrug?.allowedRoutes?.filter(r => routes.some(x => x.toLowerCase() === r.toLowerCase())) ?? [];
+          const orderedRoutes = allowed.length
+            ? [...allowed, ...routes.filter(r => !allowed.some(a => a.toLowerCase() === r.toLowerCase()))]
+            : routes;
+          const routeTop = allowed.length ? Math.max(allowed.length, 4) : 4;
+          const vis = visibleRoutes(orderedRoutes, f.route, moreRoutes, routeTop);
           const mode = kind === 'cri' ? 'cri' as const : 'bolus' as const;
-          const unit = mode === 'cri' ? (d?.criUnit || '') : (d?.bolusUnit || 'мг/кг');
-          const hint = d ? drugDoseHint(d, mode, species, day.normGroup) : null;
-          if (isTabletUnit(f.concUnit)) {
-            const q = parseTabQty(f.tabQty), calc = tabMg(f);
-            return <>
-              <Field label="Доза, мг на приём" value={f.doseMg} inputMode="decimal" onChange={s('doseMg')} placeholder={!f.doseMg && calc ? `${calc} (по таблеткам)` : ''} />
-              <Field label="Таблеток на приём" value={f.tabQty} onChange={s('tabQty')} placeholder="½, 1, 1½…" />
-              <div className="w"><div className="seg">{TAB_FRACTIONS.map(t => <button key={t} className={q != null && formatTabQty(q) === t ? 'on' : ''} onClick={() => s('tabQty')(f.tabQty === t ? '' : t)}>{t}</button>)}</div></div>
-              {f.tabQty.trim() && q == null ? <div className="err w">Таблеток — число или доля: ½, 1½, 0,5</div> : null}
-              {tabMismatch(f) ? <div className="info w">Мг и число таблеток не сходятся с {f.concentration} мг/таб — проверьте.</div> : null}
-              {hint ? <div className="info w" style={{ alignSelf: 'center' }}>{hint}</div> : null}
-            </>;
-          }
-          const vol = doseVolume({ dose: f.doseMgKg, doseUnit: unit, weightKg, concentration: f.concentration, concUnit: f.concUnit });
+          const unit = mode === 'cri' ? (pickedDrug?.criUnit || '') : (pickedDrug?.bolusUnit || 'мг/кг');
+          const hint = pickedDrug ? drugDoseHint(pickedDrug, mode, species, day.normGroup) : null;
           return <>
-            <Field label={unit ? `Доза, ${unit}` : 'Доза'} value={f.doseMgKg} inputMode="decimal" onChange={s('doseMgKg')} />
-            <VolumeLine vol={vol} emptyUnit={kind === 'cri' && !unit && !!f.doseMgKg.trim()} />
-            {hint ? <div className="info w" style={{ alignSelf: 'center' }}>{hint}</div> : null}
+            <div className="field w"><label>Препарат{drugs.length ? ' (поиск по названию и торговому имени)' : ''}</label>
+              <input value={f.drug} autoFocus={!rx} onFocus={() => setDrugFocus(true)} onBlur={() => setTimeout(() => setDrugFocus(false), 150)} onChange={e => {
+                const v = e.target.value;
+                setAddedToRef('');
+                setDrugFocus(true);
+                const exact = drugs.find(x => x.name.toLowerCase() === v.trim().toLowerCase());
+                if (exact) { selectDrug(exact); return; }
+                setF({ ...f, drug: v, route: !routeTouched.current ? '' : f.route });
+              }} placeholder="например, Маропитант или Серения" />
+              {suggestions.length > 0 && (
+                <div className="ref-suggest" style={{ marginTop: 4, border: '1px solid var(--line)', borderRadius: 8, overflow: 'hidden', background: 'var(--bg)' }}>
+                  {suggestions.map(d => {
+                    const syn = matchedSynonym(d, f.drug);
+                    return (
+                      <button key={d.name} type="button" onMouseDown={e => { e.preventDefault(); selectDrug(d); }}
+                        style={{ display: 'flex', justifyContent: 'space-between', width: '100%', padding: '8px 10px', border: 'none', borderBottom: '1px solid var(--line)', background: 'transparent', color: 'inherit', textAlign: 'left', cursor: 'pointer' }}>
+                        <span><b>{d.name}</b>{syn ? <span className="muted small"> · {syn}</span> : null}</span>
+                        <span className="muted small">{[d.concentration ? `${d.concentration} ${d.concUnit}` : d.concUnit, d.defaultRoute].filter(Boolean).join(' · ')}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              {addedToRef ? <div className="info w" style={{ marginTop: 6 }}>{addedToRef}</div> : null}
+              {!addedToRef && isOffFormularyName(f.drug, drugs) ? (
+                <div className="info w" style={{ marginTop: 6, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                  <span>Нет в справочнике (сохранится с меткой «{OFF_FORMULARY_LABEL}»).</span>
+                  <button type="button" className="btn sec sm" disabled={!me} onClick={addOffFormularyToRef}>+ Добавить в справочник</button>
+                </div>
+              ) : null}
+            </div>
+            <div className="w">
+              <div className="muted small" style={{ margin: '0 2px 6px' }}>Форма дозирования</div>
+              <div className="seg">
+                <button type="button" className={!dosingTab && !dosingFixedMl ? 'on' : ''} onClick={() => setF({ ...f, concUnit: dosingTab || dosingFixedMl ? 'мг/мл' : f.concUnit })}>По весу (мг/мл)</button>
+                <button type="button" className={dosingTab ? 'on' : ''} onClick={() => setF({ ...f, concUnit: TABLET_UNIT })}>Таблетки (мг/таб)</button>
+                <button type="button" className={dosingFixedMl ? 'on' : ''} onClick={() => setF({ ...f, concUnit: FIXED_ML_UNIT })}>Фикс. объём (мл)</button>
+              </div>
+            </div>
+            {!dosingFixedMl && <>
+              <Field label="Концентрация" value={f.concentration} inputMode="decimal" onChange={s('concentration')} />
+              <div className="field"><label>Единица</label><select value={f.concUnit} onChange={e => s('concUnit')(e.target.value)}>{[...CONC_UNITS, ...(f.concUnit && !(CONC_UNITS as readonly string[]).includes(f.concUnit) ? [f.concUnit] : [])].map(u => <option key={u}>{u}</option>)}</select></div>
+            </>}
+            {dosingTab ? (() => {
+              const q = parseTabQty(f.tabQty), calc = tabMg(f);
+              return <>
+                <Field label="Доза, мг на приём" value={f.doseMg} inputMode="decimal" onChange={s('doseMg')} placeholder={!f.doseMg && calc ? `${calc} (по таблеткам)` : ''} />
+                <Field label="Таблеток на приём" value={f.tabQty} onChange={s('tabQty')} placeholder="½, 1, 1½…" />
+                <div className="w"><div className="seg">{TAB_FRACTIONS.map(t => <button key={t} className={q != null && formatTabQty(q) === t ? 'on' : ''} onClick={() => s('tabQty')(f.tabQty === t ? '' : t)}>{t}</button>)}</div></div>
+                {f.tabQty.trim() && q == null ? <div className="err w">Таблеток — число или доля: ½, 1½, 0,5</div> : null}
+                {tabMismatch(f) ? <div className="info w">Мг и число таблеток не сходятся с {f.concentration} мг/таб — проверьте.</div> : null}
+                {hint ? <div className="info w" style={{ alignSelf: 'center' }}>{hint}</div> : null}
+              </>;
+            })() : dosingFixedMl ? <>
+              <Field label="Объём на приём, мл" value={f.doseMgKg} inputMode="decimal" onChange={s('doseMgKg')} placeholder="например, 5" />
+              {hint ? <div className="info w" style={{ alignSelf: 'center' }}>{hint}</div> : null}
+            </> : (() => {
+              const vol = doseVolume({ dose: f.doseMgKg, doseUnit: unit, weightKg, concentration: f.concentration, concUnit: f.concUnit });
+              return <>
+                <Field label={unit ? `Доза, ${unit}` : 'Доза'} value={f.doseMgKg} inputMode="decimal" onChange={s('doseMgKg')} />
+                <VolumeLine vol={vol} emptyUnit={kind === 'cri' && !unit && !!f.doseMgKg.trim()} />
+                {hint ? <div className="info w" style={{ alignSelf: 'center' }}>{hint}</div> : null}
+              </>;
+            })()}
+            {routes.length > 0
+              ? <div className="w"><div className="muted small" style={{ margin: '4px 2px 6px' }}>Путь введения{allowed.length ? ' (сначала разрешённые для препарата)' : ''}</div><div className="seg">{vis.shown.map(r => <button key={r} className={f.route === r ? 'on' : ''} onClick={() => { routeTouched.current = true; s('route')(f.route === r ? '' : r); }}>{r}</button>)}
+                {vis.hasMore && !moreRoutes && <button onClick={() => setMoreRoutes(true)}>ещё…</button>}</div></div>
+              : <Field label="Путь" value={f.route} onChange={s('route')} placeholder="список путей — Настройки → Справочники" />}
           </>;
         })()}
-        {routes.length > 0
-          ? <div className="w"><div className="muted small" style={{ margin: '4px 2px 6px' }}>Путь введения</div><div className="seg">{visibleRoutes(routes, f.route, moreRoutes).shown.map(r => <button key={r} className={f.route === r ? 'on' : ''} onClick={() => { routeTouched.current = true; s('route')(f.route === r ? '' : r); }}>{r}</button>)}
-            {visibleRoutes(routes, f.route, moreRoutes).hasMore && !moreRoutes && <button onClick={() => setMoreRoutes(true)}>ещё…</button>}</div></div>
-          : <Field label="Путь" value={f.route} onChange={s('route')} placeholder="список путей — Настройки → Справочники" />}
         <Field label="Окно, ± мин" value={f.windowMin} inputMode="numeric" onChange={x => s('windowMin')(x.replace(/\D/g, ''))} placeholder="из настроек" />
         <Field label="Кто назначил" value={f.prescribedBy} onChange={s('prescribedBy')} wide />
         <StaffPick value={f.prescribedBy} onPick={s('prescribedBy')} />

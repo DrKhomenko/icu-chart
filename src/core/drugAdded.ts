@@ -64,8 +64,18 @@ export function stampEditedDrugs(next: Drug[], edited: ReadonlySet<string>, by: 
   return { drugs: next.map(d => edited.has(drugKey(d.name)) ? { ...d, editedBy: who, editedAt: at } : d), missing: [] };
 }
 
-/** Поиск в справочнике по названию (без учёта регистра и ё/е). */
-export function drugMatches(d: { name: string }, q: string): boolean {
+/** Поиск в справочнике по названию и торговым синонимам (без учёта регистра и ё/е). */
+export function drugMatches(d: { name: string; synonyms?: readonly string[] }, q: string): boolean {
   const n = (s: string) => s.trim().toLowerCase().replace(/ё/g, 'е');
-  return n(d.name).includes(n(q));
+  const needle = n(q);
+  if (!needle) return true;
+  if (n(d.name).includes(needle)) return true;
+  return !!d.synonyms?.some(s => n(s).includes(needle));
+}
+/** Если совпадение нашлось по торговому синониму (а не по основному названию) — вернуть этот синоним. */
+export function matchedSynonym(d: { name: string; synonyms?: readonly string[] }, q: string): string | null {
+  const n = (s: string) => s.trim().toLowerCase().replace(/ё/g, 'е');
+  const needle = n(q);
+  if (!needle || n(d.name).includes(needle)) return null;
+  return d.synonyms?.find(s => n(s).includes(needle)) ?? null;
 }

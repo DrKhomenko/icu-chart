@@ -276,11 +276,11 @@ describe('печатный лист суток', () => {
   it('назначение вне справочника в PDF несёт метку, справочный препарат — нет', () => {
     const model = buildPrintSheet({
       day: day(), patient: patient(),
-      rxs: [rx({ id: 'rx1', drug: 'Маропитант' }), rx({ id: 'rx2', drug: 'Цефтриаксон' })],
+      rxs: [rx({ id: 'rx1', drug: 'Маропитант' }), rx({ id: 'rx2', drug: 'НеизвестныйПрепарат' })],
       events: [], infEvents: [], outcome: null, now: NOW, generatedAt: NOW, defaultWindow: null,
     });
     const rows = model.gridRows.filter(r => r.kind === 'rx');
-    expect(rows.map(r => r.label)).toEqual(['Маропитант', `Цефтриаксон (${OFF_FORMULARY_LABEL})`]);
+    expect(rows.map(r => r.label)).toEqual(['Маропитант', `НеизвестныйПрепарат (${OFF_FORMULARY_LABEL})`]);
   });
 });
 

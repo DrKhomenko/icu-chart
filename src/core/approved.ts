@@ -1,14 +1,14 @@
-// Утверждённый справочник клиники от 26.11.2026 (А. Хоменко), формат б: видовые диапазоны, пропофол и алфаксалон как утверждены. Цифры — как в утверждённом файле, без правок. Предыдущий файл approved-2026-11-26.json оставлен для истории.
-import approved from '../reference/approved-2026-11-26-b.json';
-import approvedRaw from '../reference/approved-2026-11-26-b.json?raw';
+// Утверждённый справочник клиники ОРИТ v2 от 22.12.2026 (А. Хоменко): 137 препаратов (ядро ОРИТ по E-note + синонимы + разрешённые пути + режимы дозирования). Предыдущие файлы оставлены для истории.
+import approved from '../reference/approved-2026-12-22-v2.json';
+import approvedRaw from '../reference/approved-2026-12-22-v2.json?raw';
 import { parseReference, type ParsedRef } from './reference';
 
-export const APPROVED_ON = '2026-11-26';
+export const APPROVED_ON = '2026-12-22';
 export const APPROVED_BY = 'А. Хоменко';
-export const APPROVED_VERSION = '2026-11-26-b';
-export const APPROVED_TITLE = 'утверждённый справочник от 26.11.2026 (формат б)';
-export const APPROVED_LOG = 'Импорт утверждённого справочника 26.11.2026 (формат б)';
-export const APPROVED_FILE = 'icu-reference-approved-2026-11-26-b.json';
+export const APPROVED_VERSION = '2026-12-22-v2';
+export const APPROVED_TITLE = 'утверждённый справочник ОРИТ v2 от 22.12.2026 (137 препаратов)';
+export const APPROVED_LOG = 'Импорт утверждённого справочника ОРИТ v2 от 22.12.2026';
+export const APPROVED_FILE = 'icu-reference-approved-2026-12-22-v2.json';
 
 /** Точный текст встроенного файла (для скачивания и сверки). */
 export function approvedText(): string {
