@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { getLastRoute, latestNorms, setLastRoute } from '../db/db';
 import { CRT_OPTIONS, doseWithUnit, formatMucosa, infusionMlPerHour, INFUSION_UNITS, initialRoute, isPmNo, isPmYes, parseMucosa, PM_NO, PM_YES, showPm, visibleRoutes } from '../core/lists';
-import { FREQ_KIND_LABEL, freqByLabel, freqSlots, tapHour, type Freq } from '../core/freq';
+import { FREQ_KIND_LABEL, freqByLabel, freqMaxSlots, freqSlots, tapHour, type Freq } from '../core/freq';
 import { flagsFor, groupLabel, groupOf, NORM_GROUPS, defaultGroup, type NormGroup } from '../core/norms';
 import { addEvent, db, nowIso, updateWithLog, uuid, deviceId, type MarkEvent, type Patient, type PatientDay, type Prescription } from '../db/db';
 import { applyCourseEdit, cancelCourseFrom, ensureCoursesForPatient } from '../db/courseApply';
@@ -246,15 +246,17 @@ export function RxSheet({ day, rx, species, weightKg, onClose }: { day: PatientD
     frequency: rx?.frequency ?? '', windowMin: rx?.windowMin ? String(rx.windowMin) : '', prescribedBy: rx?.prescribedBy ?? '' });
   useEffect(() => { if (!rx && !routeTouched.current && routes.length) setF(x => (x.route ? x : { ...x, route: initialRoute(routes, getLastRoute()) })); }, [routes, rx]);
   const [slots, setSlots] = useState<number[]>(rx?.slots ?? []);
-  const [firstHour, setFirstHour] = useState<number | null>(rx?.slots.length ? HOURS[rx.slots[0]] : null);
+  const [firstHour, setFirstHour] = useState<number | null>(rx?.courseFirstHour ?? (rx?.slots.length ? HOURS[rx.slots[0]] : null));
   const [kind, setKind] = useState(rx?.freqKind ?? 'timed');
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [moreRoutes, setMoreRoutes] = useState(false);
   const s = (k: keyof typeof f) => (v: string) => setF({ ...f, [k]: v });
   const noSlots = kind === 'prn' || kind === 'cri';
-  const ok = f.drug.trim() && f.prescribedBy.trim() && (slots.length > 0 || noSlots) && me;
-  const pickFreq = (fr: Freq, hour: number | null) => { setKind(fr.kind); setF(x => ({ ...x, frequency: fr.label })); setSlots(freqSlots(fr, hour)); };
   const curFreq = freqByLabel(freqs, f.frequency);
+  const maxSlots = curFreq ? freqMaxSlots(curFreq) : null;
+  const tooManySlots = !noSlots && maxSlots != null && maxSlots > 0 && slots.length > maxSlots;
+  const ok = f.drug.trim() && f.prescribedBy.trim() && (slots.length > 0 || noSlots) && !tooManySlots && me;
+  const pickFreq = (fr: Freq, hour: number | null) => { setKind(fr.kind); setF(x => ({ ...x, frequency: fr.label })); setSlots(freqSlots(fr, hour)); };
   const toggle = (i: number) => setSlots(slots.includes(i) ? slots.filter(x => x !== i) : [...slots, i].sort((a, b) => a - b));
   const save = async () => {
     setLastRoute(f.route);
@@ -271,7 +273,15 @@ export function RxSheet({ day, rx, species, weightKg, onClose }: { day: PatientD
       courseCustomHours: custom,
     };
     if (rx) {
-      await applyCourseEdit(rx, day, { ...data, ...courseFields }, me, freqs);
+      const editCourse = {
+        ...courseFields,
+        courseUntilCancel: !!course.courseUntilCancel,
+        courseCustomHours: custom ?? [],
+        courseOriginId: rx.courseOriginId ?? rx.id,
+        courseStartDate: rx.courseStartDate ?? rx.courseDate ?? day.date,
+        courseDate: rx.courseDate ?? day.date,
+      };
+      await applyCourseEdit(rx, day, { ...data, ...editCourse }, me, freqs);
       if ((course.courseUntilCancel || (course.courseLen ?? 1) > 1)) await ensureCoursesForPatient(day.patientId, freqs);
     } else {
       const rec: Prescription = {
@@ -350,11 +360,12 @@ export function RxSheet({ day, rx, species, weightKg, onClose }: { day: PatientD
       <div className="seg">{freqs.filter(fr => fr.kind !== 'timed').map(fr => <button key={fr.label} className={f.frequency === fr.label ? 'on' : ''} onClick={() => pickFreq(fr, firstHour)}>{fr.label}</button>)}</div>
       {curFreq && <div className="muted small" style={{ marginTop: 6 }}>{FREQ_KIND_LABEL[curFreq.kind]}{curFreq.fixedHours.length ? ` · часы клиники: ${curFreq.fixedHours.join(', ')}` : ''}</div>}
       {!noSlots && <>
-        <div className="muted small" style={{ margin: '12px 2px 6px' }}>{curFreq?.fixedHours.length ? 'Часы клиники уже расставлены. Касанием можно добавить или убрать час.' : 'Касание первого часа расставит остальные. Повторным касанием можно добавить или убрать час.'}</div>
+        <div className="muted small" style={{ margin: '12px 2px 6px' }}>{maxSlots === 1 ? 'Выберите один час введения (касание другого часа заменит текущий).' : curFreq?.fixedHours.length ? 'Часы клиники уже расставлены. Чтобы сдвинуть час, сначала снимите лишний.' : 'Касание первого часа расставит остальные. Чтобы сдвинуть один час, сначала снимите лишний.'}</div>
         <div className="seg">{HOURS.map((h, i) => <button key={h} className={slots.includes(i) ? 'on' : ''} onClick={() => {
           if (curFreq) { const r = tapHour(slots, curFreq, h); setFirstHour(r.firstHour); setSlots(r.slots); }
           else toggle(i);
         }}>{hourLabel(i)}</button>)}</div>
+        {tooManySlots && <div className="err">Для {curFreq!.label} — не более {maxSlots} введений в сутки. Уберите лишние часы.</div>}
       </>}
       {noSlots && <div className="info" style={{ marginTop: 10 }}>{kind === 'prn' ? 'По требованию: кружков нет, каждое введение отмечается в сетке с временем.' : 'Постоянная инфузия: кружков нет, строка показывает полосу «CRI — см. инфузию».'}</div>}
       <div className="muted small" style={{ margin: '14px 2px 6px' }}>Курс</div>

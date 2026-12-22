@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_FREQS, freqByLabel, freqHours, freqSlots, type Freq } from './freq';
+import { DEFAULT_FREQS, freqByLabel, freqHours, freqMaxSlots, freqSlots, tapHour, type Freq } from './freq';
 import { HOURS } from './day';
 import { parseReference } from './reference';
 
@@ -44,5 +44,39 @@ describe('кратности', () => {
     expect(bad({ label: 'X', perDay: 2, fixedHours: [25] })).toBe(false);
     expect(bad({ label: 'X', kind: 'foo' })).toBe(false);
     expect(bad({ perDay: 2 })).toBe(false);
+  });
+});
+
+describe('tapHour: согласованность кратности и выбранных часов', () => {
+  it('SID / Разово / q24h: касание другого часа заменяет единственный час, а не добавляет второй кружок', () => {
+    const r1 = tapHour([], F('SID'), 12);
+    expect(r1.slots).toEqual([HOURS.indexOf(12)]);
+    const r2 = tapHour(r1.slots, F('SID'), 14);
+    expect(r2.slots).toEqual([HOURS.indexOf(14)]);
+    expect(r2.firstHour).toBe(14);
+    expect(tapHour([HOURS.indexOf(8)], F('Разово'), 20).slots).toEqual([HOURS.indexOf(20)]);
+    expect(tapHour([HOURS.indexOf(8)], F('q24h'), 20).slots).toEqual([HOURS.indexOf(20)]);
+  });
+  it('BID / TID / QID не накапливают лишние кружки; ручная правка в пределах кратности работает', () => {
+    const bid1 = tapHour([], F('BID'), 8);
+    expect(bid1.slots).toEqual(freqSlots(F('BID'), 8));
+    // При 2 выбранных часах касание нового часа переставляет ритм, не делает 3 кружка
+    const bidReset = tapHour(bid1.slots, F('BID'), 10);
+    expect(bidReset.slots).toHaveLength(2);
+    expect(bidReset.slots).toEqual(freqSlots(F('BID'), 10));
+    // Снять один час и выбрать другой вручную — остаётся 2 ручных часа
+    const bidRemoved = tapHour(bid1.slots, F('BID'), 20);
+    expect(bidRemoved.slots).toEqual([HOURS.indexOf(8)]);
+    const bidCustom = tapHour(bidRemoved.slots, F('BID'), 22);
+    expect(bidCustom.slots).toEqual([HOURS.indexOf(8), HOURS.indexOf(22)].sort((a, b) => a - b));
+    expect(freqMaxSlots(F('TID'))).toBe(3);
+    expect(freqMaxSlots(F('QID'))).toBe(4);
+  });
+  it('произвольная кратность без perDay/intervalH допускает свободный выбор часов', () => {
+    const manual: Freq = { label: 'Своя', kind: 'timed', perDay: null, intervalH: null, fixedHours: [] };
+    expect(freqMaxSlots(manual)).toBeNull();
+    const a = tapHour([HOURS.indexOf(12)], manual, 15);
+    const b = tapHour(a.slots, manual, 21);
+    expect(b.slots).toHaveLength(3);
   });
 });

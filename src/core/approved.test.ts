@@ -136,14 +136,14 @@ describe('сортировка пациентов и сетка часов', () 
     const list = [row('Честер', '', 0), row('Бакс', 'green', 0), row('Мурка', 'yellow', 2), row('Рекс', 'red', 0), row('Альфа', 'red', 3)].sort(comparePatients);
     expect(list.map(x => x.name)).toEqual(['Альфа', 'Рекс', 'Мурка', 'Бакс', 'Честер']);
   });
-  it('первое касание расставляет кратность, следующее — добавляет или убирает час', () => {
+  it('первое касание расставляет кратность, лишние кружки сверх кратности не накапливаются', () => {
     const bid = DEFAULT_FREQS.find(x => x.label === 'BID')!;
     const first = tapHour([], bid, 8);
     expect(first.slots).toEqual(freqSlots(bid, 8));
     expect(first.slots.map(i => HOURS[i]).sort((a, b) => a - b)).toEqual([8, 20]);
-    const add = tapHour(first.slots, bid, 14);
-    expect(add.slots.map(i => HOURS[i]).sort((a, b) => a - b)).toEqual([8, 14, 20]);
-    const rm = tapHour(add.slots, bid, 8);
-    expect(rm.slots.map(i => HOURS[i]).sort((a, b) => a - b)).toEqual([14, 20]);
+    const rm = tapHour(first.slots, bid, 8);
+    expect(rm.slots.map(i => HOURS[i]).sort((a, b) => a - b)).toEqual([20]);
+    const add = tapHour(rm.slots, bid, 14);
+    expect(add.slots.map(i => HOURS[i]).sort((a, b) => a - b)).toEqual([14, 20]);
   });
 });

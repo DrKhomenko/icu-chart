@@ -258,7 +258,7 @@ describe('обмен между двумя устройствами через �
   });
 });
 
-import { syncStatus } from '../ui/SyncSection';
+import { syncLamp, syncStatus } from '../ui/SyncSection';
 describe('статус в Настройках говорит правду', () => {
   const on = { enabled: true, refreshToken: 't', email: 'c@x.ru' };
   it('выключена, нужен вход, идёт, ошибка, нет сети, ещё не было, работает', () => {
@@ -420,3 +420,18 @@ describe('скорость и надёжность забора (страниц�
   });
 });
 
+
+describe('лампочка синхронизации в шапке (syncLamp)', () => {
+  const now = Date.parse('2026-12-22T10:00:00.000Z');
+  const base = { enabled: true, refreshToken: 'tok', lastOkAt: new Date(now - 20_000).toISOString(), lastError: null, needsLogin: false };
+  it('зелёная < 1 мин, жёлтая 1–5 мин, красная > 5 мин / ошибка / офлайн / не настроена', () => {
+    expect(syncLamp(base, true, now).color).toBe('green');
+    expect(syncLamp({ ...base, lastOkAt: new Date(now - 60_000).toISOString() }, true, now).color).toBe('amber');
+    expect(syncLamp({ ...base, lastOkAt: new Date(now - 5 * 60_000).toISOString() }, true, now).color).toBe('amber');
+    expect(syncLamp({ ...base, lastOkAt: new Date(now - 5 * 60_000 - 1).toISOString() }, true, now).color).toBe('red');
+    expect(syncLamp({ ...base, lastOkAt: null }, true, now).color).toBe('red');
+    expect(syncLamp({ ...base, lastError: 'таймаут' }, true, now).color).toBe('red');
+    expect(syncLamp(base, false, now).color).toBe('red');
+    expect(syncLamp({ ...base, enabled: false }, true, now).color).toBe('red');
+  });
+});

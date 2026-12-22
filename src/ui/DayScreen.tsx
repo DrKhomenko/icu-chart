@@ -82,6 +82,7 @@ export function DayScreen({ dayId, onBack, onOpen, topRight, target }: { dayId: 
   const [showLog, setShowLog] = useState(false);
   const [printAt, setPrintAt] = useState(() => new Date());
   const win = getDefaultWindow();
+  const syncTick = useLiveQuery(() => db.kv.get('syncTick'), []);
   useEffect(() => {
     let alive = true;
     void (async () => {
@@ -89,7 +90,7 @@ export function DayScreen({ dayId, onBack, onOpen, topRight, target }: { dayId: 
       if (d && alive) await ensureCoursesOnDay(d);
     })();
     return () => { alive = false; };
-  }, [dayId]);
+  }, [dayId, syncTick?.value]);
   if (data === undefined) return null;
   if (data === null) return <div className="main"><button className="back" onClick={onBack}>‹ Пациенты</button><div className="empty">Лист не найден</div></div>;
   const { day, patient, rxs, events, edits, photos, outcomes, infEvents, allDays, allEvents, allRxs } = data;

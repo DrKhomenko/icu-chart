@@ -15,6 +15,16 @@ export const DEFAULT_FREQS: readonly Freq[] = [
 ];
 export const FREQ_KIND_LABEL: Record<FreqKind, string> = { timed: 'по часам', once: 'разово', prn: 'по требованию', cri: 'постоянная инфузия' };
 
+/** Максимум введений в сутки, который допускает кратность (null — без ограничения, ручной выбор). */
+export function freqMaxSlots(fr: Freq): number | null {
+  if (fr.kind === 'prn' || fr.kind === 'cri') return 0;
+  if (fr.kind === 'once') return 1;
+  if (fr.perDay != null && fr.perDay > 0) return Math.floor(fr.perDay);
+  if (fr.intervalH != null && fr.intervalH > 0) return Math.max(1, Math.floor(24 / fr.intervalH));
+  if (fr.fixedHours.length > 0) return fr.fixedHours.length;
+  return null;
+}
+
 /** Часы суток (0–23) введений для кратности от первого часа. */
 export function freqHours(fr: Freq, firstHour: number | null): number[] {
   if (fr.kind === 'prn' || fr.kind === 'cri') return [];
@@ -34,11 +44,22 @@ export function freqSlots(fr: Freq, firstHour: number | null): number[] {
 }
 export function freqByLabel(list: readonly Freq[], label: string): Freq | undefined { return list.find(x => x.label.toLowerCase() === label.trim().toLowerCase()); }
 
-/** Одна сетка часов: первое касание расставляет кратность, следующие — включают или выключают час. */
+/** Одна сетка часов: соблюдает потолок кратности (SID заменяет час, BID/TID/QID не накапливают лишние кружки). */
 export function tapHour(slots: number[], fr: Freq, hour: number): { slots: number[]; firstHour: number | null } {
   const i = HOURS.indexOf(hour);
   if (i < 0) return { slots: [...slots], firstHour: hour };
+  const max = freqMaxSlots(fr);
+  if (max === 0) return { slots: [], firstHour: null };
   if (slots.length === 0) return { slots: freqSlots(fr, hour), firstHour: hour };
-  const next = slots.includes(i) ? slots.filter(x => x !== i) : [...slots, i].sort((a, b) => a - b);
-  return { slots: next, firstHour: hour };
+  if (slots.includes(i)) {
+    const next = slots.filter(x => x !== i);
+    return { slots: next, firstHour: next.length ? HOURS[next[0]] : null };
+  }
+  if (max === 1) return { slots: [i], firstHour: hour };
+  if (max != null && slots.length >= max) {
+    const reset = freqSlots(fr, hour);
+    return { slots: reset, firstHour: hour };
+  }
+  const next = [...slots, i].sort((a, b) => a - b);
+  return { slots: next, firstHour: HOURS[next[0]] };
 }

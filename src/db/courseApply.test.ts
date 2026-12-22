@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { freqByLabel, freqSlots, DEFAULT_FREQS } from '../core/freq';
 import { courseCopyId, courseCounterText, courseSlotsOnDay, isLastCourseDay, originIdOf, weightChanged } from '../core/course';
 import { rxSlots } from '../core/compute';
-import { applyCourseEdit, cancelCourseFrom, ensureCoursesOnDay, rxsOnDay } from './courseApply';
+import { applyCourseEdit, cancelCourseFrom, ensureCoursesForActiveDays, ensureCoursesOnDay, rxsOnDay } from './courseApply';
 import { addEvent, createNextDay, createPatientDay, db, recordOutcome, uuid, type Prescription } from './db';
 
 const F = (l: string) => freqByLabel(DEFAULT_FREQS, l)!;
@@ -168,5 +168,71 @@ describe('курс: перенос, без дублей, BID через гран
     const copy = (await db.prescriptions.get(courseCopyId(origin.id, D1)))!;
     const seen = rxsOnDay(twin, [origin, copy], [d0, d1, twin]);
     expect(seen.map(r => r.id)).toContain(copy.id);
+  });
+});
+
+describe('перенос курсов: правка 1→N дней, продление на 2-е сутки, приход по синку и чистка customHours', () => {
+  it('назначение, созданное на 1 сутки без courseStartDate, после продления до 5 суток переносится на следующие сутки', async () => {
+    const d0 = await patient('Продл1в5');
+    const rx: Prescription = {
+      id: uuid(), patientDayId: d0.id, drug: 'Марфлоксин', concentration: '20', concUnit: 'мг/мл',
+      doseMgKg: '2', route: 'п/к', frequency: 'SID', freqKind: 'timed',
+      slots: freqSlots(F('SID'), 12), windowMin: null, prescribedBy: 'АК',
+      createdAt: new Date().toISOString(), deviceId: 'd', cancelledAt: null, cancelledBy: null,
+    };
+    await db.prescriptions.add(rx);
+    await applyCourseEdit(rx, d0, { courseLen: 5, courseFirstHour: 12 }, 'АК');
+    const d1 = await createNextDay(d0, D1);
+    const copy = await db.prescriptions.get(courseCopyId(rx.id, D1));
+    expect(copy).toBeTruthy();
+    expect(copy!.courseStartDate).toBe(D0);
+    expect(copy!.slots).toHaveLength(1);
+  });
+
+  it('продление 3-суточного курса на 2-е сутки до 5 суток переносит его на 4-е сутки', async () => {
+    const d0 = await patient('Продл3в5');
+    const origin = courseRx(d0, { courseLen: 3 });
+    await db.prescriptions.add(origin);
+    const d1 = await createNextDay(d0, D1);
+    const c1 = (await db.prescriptions.get(courseCopyId(origin.id, D1)))!;
+    await applyCourseEdit(c1, d1, { courseLen: 5 }, 'АК');
+    const d2 = await createNextDay(d1, D2);
+    const d3 = await createNextDay(d2, D3);
+    const c3 = await db.prescriptions.get(courseCopyId(origin.id, D3));
+    expect(c3).toBeTruthy();
+    expect(c3!.courseLen).toBe(5);
+    expect(d3.id).toBeTruthy();
+  });
+
+  it('ensureCoursesForActiveDays переносит курс на уже открытый сегодняшний лист после прихода вчерашнего назначения по синку', async () => {
+    const d0 = await patient('СинкПозже');
+    const d1 = await createNextDay(d0, D1); // сегодня открыли до синка — назначений нет
+    expect(await db.prescriptions.where('patientDayId').equals(d1.id).count()).toBe(0);
+    // Прилетело вчерашнее назначение по синхронизации
+    const syncedOrigin = courseRx(d0, { drug: 'Маропитант', frequency: 'SID', slots: freqSlots(F('SID'), 14), courseFirstHour: 14, courseLen: 5 });
+    await db.prescriptions.add(syncedOrigin);
+    await ensureCoursesForActiveDays();
+    const copy = await db.prescriptions.get(courseCopyId(syncedOrigin.id, D1));
+    expect(copy).toBeTruthy();
+    expect(copy!.patientDayId).toBe(d1.id);
+    expect(copy!.slots).toHaveLength(1);
+    // Повторный вызов идемпотентен
+    await ensureCoursesForActiveDays();
+    expect((await db.prescriptions.toArray()).filter(r => originIdOf(r) === syncedOrigin.id)).toHaveLength(2);
+  });
+
+  it('сломанный SID с двумя courseCustomHours при переносе сбрасывает лишний час, а правка с courseCustomHours: [] очищает поле', async () => {
+    const d0 = await patient('МарфлоксинSID');
+    const broken = courseRx(d0, {
+      drug: 'Марфлоксин', frequency: 'SID', freqKind: 'timed',
+      slots: [0, 2], courseFirstHour: 12, courseCustomHours: [12, 14], courseLen: 5,
+    });
+    await db.prescriptions.add(broken);
+    const d1 = await createNextDay(d0, D1);
+    const copy = (await db.prescriptions.get(courseCopyId(broken.id, D1)))!;
+    expect(copy.slots).toHaveLength(1);
+    expect(copy.courseCustomHours).toBeUndefined();
+    await applyCourseEdit(broken, d0, { slots: [0], courseFirstHour: 12, courseCustomHours: [] }, 'АК');
+    expect((await db.prescriptions.get(broken.id))!.courseCustomHours).toEqual([]);
   });
 });

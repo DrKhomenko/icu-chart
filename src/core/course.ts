@@ -2,7 +2,7 @@
 // На каждых сутках — своя запись-снимок с детерминированным id (от исходного id и даты суток),
 // чтобы два устройства не создали дубль, прошлые отметки не затирались, а правка шла со следующего введения.
 // Старые записи без полей курса ведут себя как курс на 1 сутки.
-import { DEFAULT_FREQS, freqByLabel, freqSlots, type Freq } from './freq';
+import { DEFAULT_FREQS, freqByLabel, freqMaxSlots, freqSlots, type Freq } from './freq';
 import { HOURS, dayStart, nextDayKey, slotStart } from './day';
 
 export const COURSE_PRESETS = [1, 3, 5, 7] as const;
@@ -142,13 +142,17 @@ export function courseSlotsOnDay(opts: {
     if (customHours?.length) return clockHoursToSlots(customHours);
     return freqSlots(freq, firstHour);
   }
-  if (customHours?.length && intervalOf(freq) !== 48 && (freq.intervalH == null || freq.intervalH <= 24)) {
-    return clockHoursToSlots(customHours);
+  const max = freqMaxSlots(freq);
+  const customSlots = customHours?.length ? clockHoursToSlots(customHours) : [];
+  // Не переносим ручные часы, если их больше, чем допускает кратность (защита от 2 кружков при SID).
+  const validCustom = customSlots.length > 0 && (max == null || customSlots.length <= max);
+  if (validCustom && intervalOf(freq) !== 48 && (freq.intervalH == null || freq.intervalH <= 24)) {
+    return customSlots;
   }
   if (freq.fixedHours.length) return clockHoursToSlots(freq.fixedHours);
   const step = intervalOf(freq);
   if (!step || firstHour == null) {
-    if (customHours?.length) return clockHoursToSlots(customHours);
+    if (customSlots.length) return max != null ? customSlots.slice(0, max) : customSlots;
     // Нет интервала — те же часы, что на первых сутках.
     const base = originSlots?.length ? originSlots : freqSlots(freq, firstHour);
     return base.slice();

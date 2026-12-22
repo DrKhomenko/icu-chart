@@ -5,6 +5,7 @@ import { transport } from './transport';
 import { syncOnce, type SyncResult } from './engine';
 import { explainSyncError, needsRelogin, normalizeUrl, validServerUrl, ruRecords, serverKeyOf, DEFAULT_ICU_URL, SyncStepError, UserInputError } from './core';
 import { notifyLocalChange, onLocalChange } from './bus';
+import { ensureCoursesForActiveDays } from '../db/courseApply';
 
 let session: Session | null = null;
 let running: Promise<SyncResult | null> | null = null;
@@ -99,6 +100,7 @@ export function runSync(opts: { manual?: boolean } = {}): Promise<SyncResult | n
         lastFailedCount: r.failed.length, lastFailedDetail: r.failed[0] ? `${r.failed[0].key}: ${r.failed[0].error}` : null,
         localSaveFailed: false,
       });
+      if (r.pulled > 0) await ensureCoursesForActiveDays();
       // Экран обновляется по syncTick. notifyLocalChange здесь не зовём: он означает «локальная правка» и запускал бы новую синхронизацию через 8 с — бесконечный цикл pull.
       await db.kv.put({ key: 'syncTick', value: Date.now() });
       return r;

@@ -11,7 +11,7 @@ import { ListsSheet } from './ListsSheet';
 import { AuditSheet } from './AuditSheet';
 import { BackupSection } from './BackupSection';
 import { BackupBanner } from './BackupBanner';
-import { SyncSection } from './SyncSection';
+import { SyncIndicator, SyncSection } from './SyncSection';
 import { startAutoSync } from '../sync/run';
 import { BrandAbout } from './brand';
 import { AnesReturnSheet } from './AnesthesiaSheets';
@@ -49,16 +49,17 @@ export function App() {
 
   const meChip = <button className={`chip ${me ? '' : 'warn'}`} onClick={() => setSheet('me')}>{me || 'Инициалы'}</button>;
   const gear = <button className="icon" aria-label="Настройки" onClick={() => setSheet('settings')}>⚙︎</button>;
+  const topRight = <><SyncIndicator />{meChip}{gear}</>;
   return (
     <>
       <BackupBanner />
       {dayId
-        ? <DayScreen target={target && target.dayId === dayId ? target : null} dayId={dayId} onBack={() => { setDayId(null); setTarget(null); }} onOpen={setDayId} topRight={<>{meChip}{gear}</>} />
+        ? <DayScreen target={target && target.dayId === dayId ? target : null} dayId={dayId} onBack={() => { setDayId(null); setTarget(null); }} onOpen={setDayId} topRight={topRight} />
         : home === 'board'
-          ? <BoardScreen onOpen={setDayId} onList={() => setHome('list')} onHandover={() => setHome('handover')} topRight={<>{meChip}{gear}</>} />
+          ? <BoardScreen onOpen={setDayId} onList={() => setHome('list')} onHandover={() => setHome('handover')} topRight={topRight} />
           : home === 'handover'
-            ? <HandoverScreen onOpen={setDayId} onBoard={() => setHome('board')} topRight={<>{meChip}{gear}</>} />
-            : <PatientList onOpen={setDayId} onBoard={() => setHome('board')} topRight={<>{meChip}{gear}</>} />}
+            ? <HandoverScreen onOpen={setDayId} onBoard={() => setHome('board')} topRight={topRight} />
+            : <PatientList onOpen={setDayId} onBoard={() => setHome('board')} topRight={topRight} />}
       {ret && <AnesReturnSheet r={ret} onClose={closeRet} />}
       {sheet === 'me' && <Sheet title="Кто отмечает" onClose={() => setSheet('')}><InitialsPicker /></Sheet>}
       {sheet === 'ref' && <ReferenceSheet onClose={() => setSheet('')} />}

@@ -126,3 +126,75 @@ export function SyncSection() {
     </section>
   );
 }
+
+export type LampColor = 'green' | 'amber' | 'red';
+
+/** Цвет индикатора в шапке: зелёный < 1 мин, жёлтый 1–5 мин, красный > 5 мин / не синхронизировано / ошибка. */
+export function syncLamp(s: SyncSettings | null, online: boolean, nowMs: number): { color: LampColor; label: string } {
+  if (!s || !s.refreshToken?.trim() || !s.enabled) return { color: 'red', label: 'Синхронизация не настроена' };
+  if (s.needsLogin) return { color: 'red', label: 'Нужен повторный вход' };
+  if (s.lastError) return { color: 'red', label: 'Ошибка синхронизации' };
+  if (!online) return { color: 'red', label: 'Нет сети' };
+  if (!s.lastOkAt) return { color: 'red', label: 'Ещё не синхронизировано' };
+  const age = nowMs - Date.parse(s.lastOkAt);
+  if (!Number.isFinite(age) || age > 5 * 60_000) return { color: 'red', label: 'Более 5 мин без обмена' };
+  if (age >= 60_000) return { color: 'amber', label: 'Более 1 мин назад' };
+  return { color: 'green', label: 'Синхронизировано' };
+}
+
+function fmtSyncTime(iso: string | null | undefined, nowMs: number): string {
+  if (!iso) return 'ещё не было';
+  const d = new Date(iso);
+  if (!Number.isFinite(d.getTime())) return 'ещё не было';
+  const t = d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+  const today = new Date(nowMs).toDateString() === d.toDateString();
+  return today ? t : `${d.toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' })} ${t}`;
+}
+
+/** Компактная лампочка синхронизации в шапке рабочего окна + поповер с последним обменом и кнопкой «Синхронизировать сейчас». */
+export function SyncIndicator() {
+  const s = useLiveQuery(() => getSyncSettings(), []) ?? null;
+  const [open, setOpen] = useState(false);
+  const [running, setRunning] = useState(isSyncRunning());
+  const [online, setOnline] = useState(navigator.onLine);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const tick = () => setNowMs(Date.now());
+    const iv = setInterval(tick, 15_000);
+    const off = onSyncChange(() => { setRunning(isSyncRunning()); tick(); });
+    const on = () => { setOnline(true); tick(); }, offl = () => { setOnline(false); tick(); };
+    window.addEventListener('online', on); window.addEventListener('offline', offl);
+    return () => { clearInterval(iv); off(); window.removeEventListener('online', on); window.removeEventListener('offline', offl); };
+  }, []);
+
+  const lamp = syncLamp(s, online, nowMs);
+  const canSync = !!s?.enabled && !!s?.refreshToken?.trim();
+
+  return (
+    <>
+      <button type="button" className="icon sync-btn" aria-label={`Синхронизация: ${lamp.label}`} title={lamp.label} onClick={() => { setNowMs(Date.now()); setOpen(v => !v); }}>
+        <span className={`sync-lamp ${lamp.color}${running ? ' busy' : ''}`} />
+      </button>
+      {open && (
+        <>
+          <div className="sync-pop-bg" onClick={() => setOpen(false)} />
+          <div className="sync-pop" role="dialog" aria-label="Статус синхронизации">
+            <div className="sync-pop-h">
+              <span className={`sync-lamp ${lamp.color}${running ? ' busy' : ''}`} />
+              <b>{running ? 'Идёт синхронизация…' : lamp.label}</b>
+            </div>
+            <div className="muted small" style={{ marginTop: 6 }}>
+              Последний обмен: <b>{fmtSyncTime(s?.lastOkAt, nowMs)}</b>
+            </div>
+            {s?.lastError && <div className="err" style={{ marginTop: 6 }}>{s.lastError}</div>}
+            {!canSync && <div className="muted small" style={{ marginTop: 6 }}>Вход — в Настройках → Синхронизация.</div>}
+            <button type="button" className="btn pri full" style={{ marginTop: 12, minHeight: 44 }} disabled={running || !canSync} onClick={() => void runSync({ manual: true })}>
+              {running ? 'Синхронизирую…' : 'Синхронизировать сейчас'}
+            </button>
+          </div>
+        </>
+      )}
+    </>
+  );
+}

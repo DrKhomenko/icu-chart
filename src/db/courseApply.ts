@@ -4,7 +4,7 @@ import {
   courseCopyId, courseCovers, courseSlotsOnDay, freqOf, isMultiDayCourse,
   originIdOf, slotsToClockHours, startDateOf,
 } from '../core/course';
-import { DEFAULT_FREQS, type Freq } from '../core/freq';
+import { DEFAULT_FREQS, freqMaxSlots, type Freq } from '../core/freq';
 import { activeOutcome } from '../core/outcome';
 import { db, deviceId, nowIso, uuid, type EditLog, type PatientDay, type Prescription } from './db';
 
@@ -12,8 +12,8 @@ function log(entityId: string, dayId: string, field: string, oldValue: string, n
   return { id: uuid(), entity: 'назначение', entityId, patientDayId: dayId, field, oldValue, newValue, authorInitials: author, at: nowIso(), deviceId: deviceId() };
 }
 
-function slotsFor(src: Prescription, dayDate: string, freqs: readonly Freq[]): number[] {
-  const start = startDateOf(src, dayDate);
+function slotsFor(src: Prescription, dayDate: string, freqs: readonly Freq[], startOverride?: string): number[] {
+  const start = startOverride ?? startDateOf(src, dayDate);
   return courseSlotsOnDay({
     freq: freqOf(src, freqs),
     startDate: start,
@@ -24,22 +24,28 @@ function slotsFor(src: Prescription, dayDate: string, freqs: readonly Freq[]): n
   });
 }
 
-function copyOnDay(src: Prescription, day: PatientDay, freqs: readonly Freq[]): Prescription {
+function sanitizeCustomHours(src: Prescription, freqs: readonly Freq[]): number[] | undefined {
+  if (!src.courseCustomHours?.length) return undefined;
+  const max = freqMaxSlots(freqOf(src, freqs));
+  if (max != null && src.courseCustomHours.length > max) return undefined;
+  return src.courseCustomHours;
+}
+
+function copyOnDay(src: Prescription, day: PatientDay, freqs: readonly Freq[], start: string): Prescription {
   const origin = originIdOf(src);
-  const start = startDateOf(src, day.date);
   return {
     id: day.date === start ? origin : courseCopyId(origin, day.date),
     patientDayId: day.id,
     drug: src.drug, concentration: src.concentration, concUnit: src.concUnit,
     doseMgKg: src.doseMgKg, doseMg: src.doseMg, tabQty: src.tabQty,
     route: src.route, frequency: src.frequency, freqKind: src.freqKind,
-    slots: slotsFor(src, day.date, freqs),
+    slots: slotsFor(src, day.date, freqs, start),
     windowMin: src.windowMin, prescribedBy: src.prescribedBy,
     createdAt: nowIso(), deviceId: deviceId(), cancelledAt: null, cancelledBy: null,
     courseLen: src.courseLen, courseUntilCancel: src.courseUntilCancel,
     courseOriginId: origin, courseStartDate: start, courseDate: day.date,
     courseFirstHour: src.courseFirstHour ?? (src.slots.length ? slotsToClockHours(src.slots)[0] ?? null : null),
-    courseCustomHours: src.courseCustomHours, weightKgAtStart: src.weightKgAtStart,
+    courseCustomHours: sanitizeCustomHours(src, freqs), weightKgAtStart: src.weightKgAtStart,
   };
 }
 
@@ -62,6 +68,10 @@ function dateOf(r: Prescription, dayById: Map<string, PatientDay>, fallback: str
   return r.courseDate || dayById.get(r.patientDayId)?.date || startDateOf(r, fallback);
 }
 
+function originStartOf(origin: Prescription, dayById: Map<string, PatientDay>, fallback: string): string {
+  return origin.courseStartDate || origin.courseDate || dayById.get(origin.patientDayId)?.date || fallback;
+}
+
 async function rxsOfPatient(patientId: string, days: PatientDay[]): Promise<{ days: PatientDay[]; rxs: Prescription[]; dayById: Map<string, PatientDay> }> {
   const dayById = new Map(days.map(d => [d.id, d]));
   const ids = new Set(days.map(d => d.id));
@@ -69,21 +79,21 @@ async function rxsOfPatient(patientId: string, days: PatientDay[]): Promise<{ da
   return { days, rxs, dayById };
 }
 
-/** Источник для переноса на targetDate: последний снимок курса строго раньше этих суток, если он не отменён. */
-function sourceForDate(list: Prescription[], targetDate: string, dayById: Map<string, PatientDay>): Prescription | null {
+/** Источник для переноса на targetDate: последний снимок курса строго раньше этих суток, если он активен и покрывает targetDate. */
+function sourceForDate(list: Prescription[], targetDate: string, dayById: Map<string, PatientDay>): { src: Prescription; start: string } | null {
   if (!list.length) return null;
   const origin = list.find(r => r.id === originIdOf(r)) ?? list[0];
-  const start = startDateOf(origin, targetDate);
+  const start = originStartOf(origin, dayById, targetDate);
   const dated = (r: Prescription) => dateOf(r, dayById, start);
   const prev = list
     .filter(r => dated(r) < targetDate)
     .sort((a, b) => dated(b).localeCompare(dated(a)) || b.createdAt.localeCompare(a.createdAt))[0];
-  const src = prev ?? origin;
-  if (!isMultiDayCourse(origin) && !isMultiDayCourse(src)) return null;
-  const coverRx = isMultiDayCourse(origin) ? origin : src;
-  if (!courseCovers(coverRx, targetDate, start)) return null;
-  if ((prev ?? origin).cancelledAt) return null;
-  return src;
+  if (!prev) return null;
+  // Опираемся на последний снимок (prev): если врач продлил или укоротил курс на 2-е сутки, решает актуальная длина.
+  if (!isMultiDayCourse(prev)) return null;
+  if (!courseCovers(prev, targetDate, start)) return null;
+  if (prev.cancelledAt) return null;
+  return { src: prev, start };
 }
 
 /** Создать недостающие снимки курса на этих сутках. Существующие записи с тем же id не переписывает. */
@@ -105,11 +115,11 @@ export async function ensureCoursesOnDay(day: PatientDay, freqs: readonly Freq[]
     }
     const logs: EditLog[] = [];
     for (const [, list] of byOrigin) {
-      const src = sourceForDate(list, fresh.date, dayById);
-      if (!src) continue;
-      const start = startDateOf(src, fresh.date);
+      const found = sourceForDate(list, fresh.date, dayById);
+      if (!found) continue;
+      const { src, start } = found;
       if (fresh.date === start) continue; // исходная запись уже на первых сутках
-      const rec = copyOnDay(src, fresh, freqs);
+      const rec = copyOnDay(src, fresh, freqs, start);
       if (await db.prescriptions.get(rec.id)) continue;
       await db.prescriptions.add(rec);
       created.push(rec);
@@ -123,7 +133,8 @@ export async function ensureCoursesOnDay(day: PatientDay, freqs: readonly Freq[]
 export type RxClinicalPatch = Partial<Pick<Prescription,
   'drug' | 'concentration' | 'concUnit' | 'doseMgKg' | 'doseMg' | 'tabQty' | 'route' |
   'frequency' | 'freqKind' | 'slots' | 'windowMin' | 'prescribedBy' |
-  'courseLen' | 'courseUntilCancel' | 'courseFirstHour' | 'courseCustomHours' |
+  'courseLen' | 'courseUntilCancel' | 'courseOriginId' | 'courseStartDate' | 'courseDate' |
+  'courseFirstHour' | 'courseCustomHours' |
   'cancelledAt' | 'cancelledBy'
 >>;
 
@@ -144,7 +155,7 @@ export async function applyCourseEdit(rx: Prescription, day: PatientDay, patch: 
       const next: RxClinicalPatch = { ...p };
       const merged = { ...rec, ...next } as Prescription;
       // На будущих сутках слоты считаем заново, если менялась кратность/час/курс, и врач не задал slots явно для ЭТОЙ записи.
-      if (rec.id !== rx.id && (p.frequency != null || p.freqKind != null || p.courseFirstHour != null || p.courseCustomHours != null || p.slots != null || p.courseLen != null || p.courseUntilCancel != null)) {
+      if (rec.id !== rx.id && (p.frequency != null || p.freqKind != null || p.courseFirstHour != null || p.courseCustomHours !== undefined || p.slots != null || p.courseLen != null || p.courseUntilCancel !== undefined)) {
         const date = merged.courseDate || day.date;
         next.slots = slotsFor({ ...merged, slots: rec.slots }, date, freqs);
       }
@@ -182,7 +193,7 @@ export async function applyCourseEdit(rx: Prescription, day: PatientDay, patch: 
       if (fut.cancelledAt && !patch.cancelledAt && still && courseCovers(cur, futDate, startDateOf(cur, day.date)) === false) {
         // был вне курса, стал внутри — не снимаем чужую отмену автоматически
       }
-      const { cancelledAt: _c, cancelledBy: _b, slots: _s, ...rest } = patch;
+      const { cancelledAt: _c, cancelledBy: _b, slots: _s, courseDate: _d, ...rest } = patch;
       await apply(fut, rest, fut.patientDayId);
     }
     if (logs.length) await db.edits.bulkAdd(logs);
@@ -198,4 +209,23 @@ export async function cancelCourseFrom(rx: Prescription, day: PatientDay, author
 export async function ensureCoursesForPatient(patientId: string, freqs: readonly Freq[] = DEFAULT_FREQS): Promise<void> {
   const days = (await db.days.where('patientId').equals(patientId).toArray()).slice().sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt));
   for (const d of days) await ensureCoursesOnDay(d, freqs);
+}
+
+/** После получения данных по синхронизации: досоздать недостающие переносы курсов на последних открытых сутках активных пациентов. */
+export async function ensureCoursesForActiveDays(freqs: readonly Freq[] = DEFAULT_FREQS): Promise<void> {
+  const [days, outcomes] = await Promise.all([db.days.toArray(), db.outcomes.toArray()]);
+  const outcomesByPatient = new Map<string, typeof outcomes>();
+  for (const o of outcomes) {
+    const arr = outcomesByPatient.get(o.patientId) ?? [];
+    arr.push(o);
+    outcomesByPatient.set(o.patientId, arr);
+  }
+  const latestByPatient = new Map<string, PatientDay>();
+  for (const d of days) {
+    if (d.closedAt) continue;
+    if (activeOutcome(outcomesByPatient.get(d.patientId) ?? [])) continue;
+    const prev = latestByPatient.get(d.patientId);
+    if (!prev || d.date > prev.date || (d.date === prev.date && d.createdAt > prev.createdAt)) latestByPatient.set(d.patientId, d);
+  }
+  for (const d of latestByPatient.values()) await ensureCoursesOnDay(d, freqs);
 }

@@ -109,3 +109,16 @@ describe('вес: не пересчитываем, только сравнива
     expect(formatWeightKg(12.5)).toBe('12,5');
   });
 });
+
+describe('защита от лишних часов при переносе курса (Bug A)', () => {
+  it('SID с двумя ошибочными customHours не переносит 2 кружка на следующие сутки', () => {
+    const next = courseSlotsOnDay({ freq: F('SID'), startDate: D0, dayDate: D1, firstHour: 12, customHours: [12, 14] });
+    expect(next).toHaveLength(1);
+    expect(next).toEqual([h(12)]);
+  });
+  it('BID с 3 ошибочными customHours не переносит 3 кружка на следующие сутки', () => {
+    const next = courseSlotsOnDay({ freq: F('BID'), startDate: D0, dayDate: D1, firstHour: 8, customHours: [8, 14, 20] });
+    expect(next).toHaveLength(2);
+    expect(next).toEqual(freqSlots(F('BID'), 8));
+  });
+});
