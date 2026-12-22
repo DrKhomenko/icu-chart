@@ -86,7 +86,9 @@ export function runSync(opts: { manual?: boolean } = {}): Promise<SyncResult | n
         } catch (e) { throw e instanceof SyncStepError ? e : new SyncStepError('refresh', e); }
         await updateSyncSettings({ refreshToken: session.refreshToken });
       }
-      const r = await syncOnce(transport.client(st.url!, session.accessToken), st.cursor ?? null, db, st.cursorId ?? null);
+      // Курсор сохраняется после каждой страницы: оборванная загрузка продолжится с места, а не с начала.
+      const r = await syncOnce(transport.client(st.url!, session.accessToken), st.cursor ?? null, db, st.cursorId ?? null,
+        (cursor, cursorId) => updateSyncSettings({ cursor, cursorId }).then(() => undefined));
       const part = partialNote(r);
       await updateSyncSettings({
         cursor: r.cursor, cursorId: r.cursorId,
@@ -97,8 +99,8 @@ export function runSync(opts: { manual?: boolean } = {}): Promise<SyncResult | n
         lastFailedCount: r.failed.length, lastFailedDetail: r.failed[0] ? `${r.failed[0].key}: ${r.failed[0].error}` : null,
         localSaveFailed: false,
       });
+      // Экран обновляется по syncTick. notifyLocalChange здесь не зовём: он означает «локальная правка» и запускал бы новую синхронизацию через 8 с — бесконечный цикл pull.
       await db.kv.put({ key: 'syncTick', value: Date.now() });
-      notifyLocalChange();
       return r;
     } catch (e) {
       session = null;

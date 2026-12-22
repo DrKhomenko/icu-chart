@@ -381,3 +381,42 @@ describe('одна плохая запись не блокирует остал�
     expect((await B.patients.get('p1'))!.name).toBe('Честер');
   });
 });
+
+describe('скорость и надёжность забора (страницы)', () => {
+  it('курсор отдаётся после каждой страницы; после обрыва забор продолжается с места, без повторов', async () => {
+    const s = fakeServer();
+    for (let i = 0; i < 1100; i++) await B.patients.add(mkPatient('p' + String(i).padStart(4, '0'), 'К' + i, 'devB'));
+    await syncOnce(s.client, null, B);
+    const pages: string[] = [];
+    const orig = s.client.pull.bind(s.client); let calls = 0;
+    s.client.pull = async (q) => { if (++calls === 3) throw new Error('обрыв'); return orig(q); };
+    await expect(syncOnce(s.client, null, A, null, async (c) => { pages.push(c); })).rejects.toBeTruthy();
+    expect(pages.length).toBe(2);
+    expect(await A.patients.count()).toBe(1000);
+    s.client.pull = orig; const seen: (string | null)[] = [];
+    s.client.pull = async (q) => { seen.push(q.since); return orig(q); };
+    const r = await syncOnce(s.client, pages[1], A);
+    expect(await A.patients.count()).toBe(1100);
+    expect(r.received).toBeLessThan(1100);
+    expect(new Set(seen).size).toBe(seen.length); // ни один since не повторяется
+  });
+  it('входящие записи не считаются локальной правкой и не перезапускают синхронизацию', async () => {
+    const s = fakeServer();
+    await B.patients.add(mkPatient('p1', 'С сервера', 'devB')); await syncOnce(s.client, null, B);
+    const { onLocalChange } = await import('./bus');
+    let n = 0; const off = onLocalChange(() => { n++; });
+    await syncOnce(s.client, null, A); off();
+    expect(await A.patients.count()).toBe(1);
+    expect(n).toBe(0);
+  });
+  it('плохая запись в странице не мешает остальным', async () => {
+    const s = fakeServer();
+    await B.patients.add(mkPatient('p1', 'Один', 'devB')); await B.patients.add(mkPatient('p2', 'Два', 'devB')); await syncOnce(s.client, null, B);
+    const orig = s.client.pull.bind(s.client);
+    s.client.pull = async (q) => (await orig(q)).map(r => r.id === 'p1' ? { ...r, data: { ...r.data, id: { bad: 1 } as never } } : r);
+    const r = await syncOnce(s.client, null, A);
+    expect(await A.patients.get('p2')).toBeTruthy();
+    expect(r.pulled).toBeGreaterThanOrEqual(1);
+  });
+});
+

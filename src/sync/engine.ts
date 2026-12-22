@@ -63,8 +63,29 @@ async function pushIsolating(client: SyncClient, items: { t: SyncTable; row: Row
   return { rejected, failed };
 }
 
+/** Применить одну строку с сервера внутри уже открытой транзакции синхронизации. Конфликт: локальная версия уходит в журнал правок. */
+async function applyRow(d: IcuDbType, r: RemoteRow): Promise<{ pulled: number; conflict: number }> {
+  const table = tbl(d, r.tbl);
+  const local = await table.get(r.id);
+  const sent = (await d.syncSent.get(keyOf(r.tbl, r.id)))?.ms;
+  const dec = decideMerge(local, remoteVersion(r), sent);
+  let pulled = 0, conflict = 0;
+  if (dec === 'insert' || dec === 'apply' || dec === 'conflict') {
+    await table.put(fromRemote(r));
+    if (dec === 'conflict') {
+      conflict = 1;
+      const at = nowIso();
+      await tbl(d, 'edits').put({ id: uuid(), entity: r.tbl, entityId: r.id, patientDayId: String((local as Row).patientDayId ?? ''), field: '*', oldValue: JSON.stringify(local), newValue: JSON.stringify(r.data),
+        authorInitials: 'синхронизация', at, deviceId: deviceId(), updatedAt: at, reason: 'Конфликт: на другом устройстве правка позже — взята она, локальная версия сохранена здесь' } as Row);
+    }
+    pulled = 1;
+  }
+  if (dec !== 'keepLocal') await d.syncSent.put({ key: keyOf(r.tbl, r.id), ms: Date.parse(r.updated_at) || 0 });
+  return { pulled, conflict };
+}
+
 /** Один проход: отправить всё неотправленное, затем забрать новое с сервера. Ничего не удаляется. Одна плохая запись не блокирует остальные. */
-export async function syncOnce(client: SyncClient, cursor: string | null, d: IcuDbType = defaultDb, cursorId: string | null = null): Promise<SyncResult> {
+export async function syncOnce(client: SyncClient, cursor: string | null, d: IcuDbType = defaultDb, cursorId: string | null = null, onPage?: (cursor: string, cursorId: string | null) => Promise<void>): Promise<SyncResult> {
   let pushed = 0, pulled = 0, received = 0, conflicts = 0;
   const failed: SyncFail[] = [];
   const pending = await pendingRows(d);
@@ -100,39 +121,29 @@ export async function syncOnce(client: SyncClient, cursor: string | null, d: Icu
     catch (e) { throw e instanceof SyncStepError || e instanceof SyncHttpError ? e : new SyncStepError('pull', e); }
     if (!rows.length) break;
     received += rows.length;
+    // Вся страница — одна транзакция (быстро на iPad); если она не прошла, та же страница по одной записи, чтобы одна плохая запись не блокировала остальные.
+    const good: RemoteRow[] = [];
     for (const raw of rows) {
       const r = normalizeRemote(raw);
-      if (!r) {
-        failed.push(failOf(String((raw as RemoteRow)?.tbl ?? '?') + ':' + String((raw as RemoteRow)?.id ?? '?'), new Error('запись с сервера пропущена: неизвестная таблица или нет id'), 'apply'));
-        continue;
-      }
-      try {
-        await d.transaction('rw', [...SYNC_TABLES.map(t => tbl(d, t)), d.syncSent], async () => {
-          markRaw();
-          const table = tbl(d, r.tbl);
-          const local = await table.get(r.id);
-          const sent = (await d.syncSent.get(keyOf(r.tbl, r.id)))?.ms;
-          const dec = decideMerge(local, remoteVersion(r), sent);
-          const remote = fromRemote(r);
-          if (dec === 'insert' || dec === 'apply' || dec === 'conflict') {
-            await table.put(remote);
-            if (dec === 'conflict') {
-              conflicts++;
-              const at = nowIso();
-              await tbl(d, 'edits').put({ id: uuid(), entity: r.tbl, entityId: r.id, patientDayId: String((local as Row).patientDayId ?? ''), field: '*', oldValue: JSON.stringify(local), newValue: JSON.stringify(r.data),
-                authorInitials: 'синхронизация', at, deviceId: deviceId(), updatedAt: at, reason: 'Конфликт: на другом устройстве правка позже — взята она, локальная версия сохранена здесь' } as Row);
-            }
-            pulled++;
-          }
-          if (dec !== 'keepLocal') await d.syncSent.put({ key: keyOf(r.tbl, r.id), ms: Date.parse(r.updated_at) || 0 });
-        });
-      } catch (e) {
-        failed.push(failOf(keyOf(r.tbl, r.id), e, 'apply'));
+      if (r) good.push(r);
+      else failed.push(failOf(String((raw as RemoteRow)?.tbl ?? '?') + ':' + String((raw as RemoteRow)?.id ?? '?'), new Error('запись с сервера пропущена: неизвестная таблица или нет id'), 'apply'));
+    }
+    const applyTx = (list: RemoteRow[]) => d.transaction('rw', [...SYNC_TABLES.map(t => tbl(d, t)), d.syncSent], async () => {
+      markRaw();
+      let p = 0, c = 0;
+      for (const r of list) { const x = await applyRow(d, r); p += x.pulled; c += x.conflict; }
+      return { p, c };
+    });
+    try { const x = await applyTx(good); pulled += x.p; conflicts += x.c; }
+    catch {
+      for (const r of good) {
+        try { const x = await applyTx([r]); pulled += x.p; conflicts += x.c; }
+        catch (e) { failed.push(failOf(keyOf(r.tbl, r.id), e, 'apply')); }
       }
     }
     const last = rows[rows.length - 1];
     const lastAt = last.server_updated_at ?? null;
-    if (lastAt && (!newest || Date.parse(lastAt) >= Date.parse(newest))) { newest = lastAt; newestId = last.id ?? newestId; }
+    if (lastAt && (!newest || Date.parse(lastAt) >= Date.parse(newest))) { newest = lastAt; newestId = last.id ?? newestId; await onPage?.(newest, newestId ?? null); }
     if (rows.length < PAGE || !lastAt || (lastAt === since && last.id === afterId)) break;
     since = lastAt;
     afterId = last.id ?? null;
