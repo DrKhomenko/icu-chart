@@ -1,3 +1,4 @@
+import { clockNow } from '../core/clock';
 import { useMemo, useState, type ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db, getDefaultWindow, type MarkEvent, type PatientDay, type Prescription } from '../db/db';
@@ -138,9 +139,9 @@ export function HandoverScreen({ onOpen, onBoard, topRight }: {
   const now = useNow();
   const { rows, today, loading } = useBoardRows(now);
   const [me] = useInitials();
-  const [printAt, setPrintAt] = useState(() => new Date());
+  const [printAt, setPrintAt] = useState(() => clockNow());
   const onPrint = () => {
-    setPrintAt(new Date());
+    setPrintAt(clockNow());
     requestAnimationFrame(() => requestAnimationFrame(() => window.print()));
   };
 

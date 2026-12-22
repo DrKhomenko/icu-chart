@@ -1,3 +1,4 @@
+import { clockIso } from '../core/clock';
 import { useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { applyReference, currentReference, refList } from '../db/db';
@@ -69,10 +70,10 @@ function Editor({ k, saved, onDone }: { k: Key; saved: unknown[]; onDone: (msg: 
     if (k === 'drugs' && r.data.drugs) {
       const byName = new Map<string, string>();
       for (const x of cleaned) if (isNewRow(x)) byName.set(drugKey((x as Drug).name), newBy.current.get(x as object) ?? '');
-      const st = stampNewDrugs(r.data.drugs, saved as Drug[], byName, new Date().toISOString());
+      const st = stampNewDrugs(r.data.drugs, saved as Drug[], byName, clockIso());
       if (st.missing.length) { setErrs(st.missing.map(n => `Препарат «${n}»: ${INITIALS_REQUIRED.toLowerCase()}`)); return; }
       const edited = new Set(cleaned.filter(x => !isNewRow(x) && touched.current.has(x as object)).map(x => drugKey((x as Drug).name)));
-      const ed = stampEditedDrugs(st.drugs, edited, me, new Date().toISOString());
+      const ed = stampEditedDrugs(st.drugs, edited, me, clockIso());
       if (ed.missing.length) { setErrs([`Для правки препаратов ${INITIALS_REQUIRED.toLowerCase()}`]); return; }
       r.data.drugs = ed.drugs;
     }

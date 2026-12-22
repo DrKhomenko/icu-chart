@@ -1,3 +1,4 @@
+import { clockNow } from '../core/clock';
 import { useRef, useState } from 'react';
 import { addEvent, type MarkEvent, type PatientDay } from '../db/db';
 import { ANALYZERS, blankItem, labItemProblem, mergeLabCell, parseLabText, stampToIso, type LabAnalyzer, type LabItem, type LabPanel, type LabParse } from '../core/lab';
@@ -7,7 +8,7 @@ import { MeLine, NeedInitials } from './sheets';
 import { labOcrAvailable, labOcrErrorText, recognizeFile } from './labOcr';
 
 const pad = (n: number) => String(n).padStart(2, '0');
-const localNow = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+const localNow = () => { const d = clockNow(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 const ruStamp = (s: string) => `${s.slice(8, 10)}.${s.slice(5, 7)}.${s.slice(0, 4)} ${s.slice(11, 16)}`;
 
 type Step = { t: 'pick' } | { t: 'busy'; stage: string } | { t: 'review' };

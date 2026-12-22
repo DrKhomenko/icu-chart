@@ -24,6 +24,7 @@ import { ScaleListCard, ScalePickSheet, ScaleSheet } from './scales';
 import { countsByDay, type DayCounts } from '../core/audit';
 import { buildPages, DayPrintView } from './print';
 import { useInitials, useNow, useRefList } from './common';
+import { clockNow, clockNowMs } from '../core/clock';
 import { isOffFormularyName, OFF_FORMULARY_LABEL } from '../core/formulary';
 import { rxVolume } from '../core/volume';
 import { PhotoSheet } from './PhotoSheet';
@@ -92,7 +93,7 @@ export function DayScreen({ dayId, onBack, onOpen, topRight, target }: { dayId: 
   const [zoom, setZoom] = useState<GridZoom>(readGridZoom);
   const { cases: anesLiveCases } = useAnesthesiaLive();
   const [viewLiveAnes, setViewLiveAnes] = useState(false);
-  const [printAt, setPrintAt] = useState(() => new Date());
+  const [printAt, setPrintAt] = useState(() => clockNow());
   const [enote, setEnote] = useState(false);
   const win = getDefaultWindow();
   const syncTick = useLiveQuery(() => db.kv.get('syncTick'), []);
@@ -130,7 +131,7 @@ export function DayScreen({ dayId, onBack, onOpen, topRight, target }: { dayId: 
   const nowSlot = slotIndexOf(day.date, now);
   const printPages = buildPages({ day, patient, rxs, events, infEvents, outcome, now, generatedAt: printAt, defaultWindow: win, drugs, edits, catheterEvents: allEvents.filter(e => e.kind === 'catheter' && patientDayIds.has(e.patientDayId)), anesEvents: allEvents.filter(e => e.kind === 'anesthesia' && allDays.some(d => d.id === e.patientDayId)) });
   const onPrint = () => {
-    setPrintAt(new Date());
+    setPrintAt(clockNow());
     requestAnimationFrame(() => requestAnimationFrame(() => window.print()));
   };
 
@@ -592,7 +593,7 @@ function InfusionsCard({ day, views, events, now, weightKg, locked, setOpen }: {
   const hasLegacy = !!(legacy.solution || legacy.rate || legacy.additives);
   const togglePause = async (v: InfusionView) => {
     if (!me) { setOpen({ t: 'inf', infusionId: v.infusionId }); return; }
-    const t = new Date(Math.max(Date.now(), v.lastEventMs)).toISOString();
+    const t = new Date(Math.max(clockNowMs(), v.lastEventMs)).toISOString();
     if (v.pausedMs != null) {
       const base = v.lastRunning ?? v.segments[v.segments.length - 1];
       await addInfEvent({

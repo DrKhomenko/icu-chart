@@ -1,3 +1,4 @@
+import { clockNow } from '../core/clock';
 import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../db/db';
@@ -13,7 +14,7 @@ export function BackupBanner() {
   useEffect(() => { const i = setInterval(() => setTick(t => t + 1), 60_000); const v = () => setTick(t => t + 1); document.addEventListener('visibilitychange', v); return () => { clearInterval(i); document.removeEventListener('visibilitychange', v); }; }, []);
   void tick;
   const last = getLastBackupAt();
-  if (!bannerVisible({ last, now: new Date(), dismissedShift: getDismissedShift(), hasData: patients > 0 })) return null;
+  if (!bannerVisible({ last, now: clockNow(), dismissedShift: getDismissedShift(), hasData: patients > 0 })) return null;
   const since = last ? `Последняя копия: ${last.toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' })}` : 'На этом устройстве копии ещё не было';
   return (
     <div className="backupbar" role="alert">

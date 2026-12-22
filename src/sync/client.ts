@@ -1,4 +1,5 @@
 import { normalizeUrl, REMOTE_TABLE, SyncHttpError, SyncStepError, type RemoteRow, type SyncStep } from './core';
+import { syncClockFromHeader } from '../core/clock';
 
 export interface Session { accessToken: string; refreshToken: string; expiresAt: number }
 export interface PullOpts { since: string | null; limit: number; afterId?: string | null }
@@ -24,6 +25,7 @@ async function send(url: string, init: RequestInit, step: SyncStep): Promise<any
   let res: Response;
   try { res = await fetch(url, init); }
   catch (e) { throw new SyncStepError(step, e); }
+  syncClockFromHeader(res.headers.get('date'));
   return j(res, step);
 }
 

@@ -1,3 +1,4 @@
+import { clockNow } from '../core/clock';
 // Запись шагов мастера жидкостной терапии: каждое «Сохранить» — новое событие kind:'fluid' (ничего не стирается).
 import { addEvent, addInfEvent, db, uuid, type MarkEvent, type PatientDay } from './db';
 import type { ControlData, FluidData, FluidMeta, FluidOp, ReassessData } from '../core/fluids';
@@ -6,7 +7,7 @@ import { hhmm, slotIndexOf } from '../core/day';
 import { cancelOrder, completeOrder, placeOrder } from './orders';
 import { FLUID_SOURCE } from '../core/fluids';
 
-export async function addFluidStep(day: PatientDay, planId: string, op: FluidOp, data: FluidData, by: string, time = new Date()): Promise<MarkEvent> {
+export async function addFluidStep(day: PatientDay, planId: string, op: FluidOp, data: FluidData, by: string, time = clockNow()): Promise<MarkEvent> {
   const fluid: FluidMeta = { v: 1, op, data, src: FLUID_SOURCE };
   const ev = await addEvent({ patientDayId: day.id, kind: 'fluid', rowId: planId, slot: 0, time: time.toISOString(), value: null, status: 'done', authorInitials: by, fluid });
   if (op === 'control' || op === 'reassess') await syncReassessOrder(day, op, op === 'control' ? (data as ControlData).dueAt : (data as ReassessData).nextDueAt, by, time);

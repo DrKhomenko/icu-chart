@@ -1,3 +1,4 @@
+import { clockNow } from '../core/clock';
 // Анестезия в листе ОРИТ: кнопка «Анестезия», окно анестезии (время, процедура, ссылки на наркозную карту, правка и убрать), подтверждение возврата по ссылке.
 import { useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -72,7 +73,7 @@ export function AnesSheet({ day, events, anesId, onClose }: { day: PatientDay; e
   const b = base();
   const reopenUrl = startUrl(b, { linkId: v.id, patientId: v.patientId ?? day.patientId, dayId: v.dayId, dayDate: v.dayDate ?? day.date, patient: v.patient });
   const run = async (f: () => Promise<unknown>, done = true) => { try { await f(); setErr(''); setMode(''); setReason(''); if (done) onClose(); } catch (e) { setErr(e instanceof Error ? e.message : String(e)); } };
-  const ref = v.startAt ?? v.planAt ?? new Date();
+  const ref = v.startAt ?? v.planAt ?? clockNow();
   return (
     <Sheet title="Анестезия" onClose={onClose}>
       <div style={{ marginBottom: 12 }}><b style={{ fontSize: 20 }}>{STATE_LABEL[v.state][0].toUpperCase() + STATE_LABEL[v.state].slice(1)}</b></div>

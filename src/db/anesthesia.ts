@@ -1,3 +1,4 @@
+import { clockNow } from '../core/clock';
 // Запись связи с наркозной картой. Каждое действие — новое событие (ничего не стирается); запрос, правка, снятие и возврат полосы — ещё и в журнале правок.
 import { addEvent, db, deviceId, nowIso, uuid, type EditLog, type MarkEvent, type PatientDay, type Patient } from './db';
 import { ageText } from '../core/age';
@@ -30,7 +31,7 @@ function push(dayId: string, linkId: string, time: Date, by: string, meta: AnesM
 }
 
 /** «Анестезия»: врач ОРИТ явно начинает связь. Возвращает событие и linkId для ссылки. */
-export async function planAnesthesia(day: PatientDay, patient: Patient | undefined, events: readonly MarkEvent[], by: string, now = new Date()): Promise<{ ev: MarkEvent; linkId: string; snapshot: AnesPatient }> {
+export async function planAnesthesia(day: PatientDay, patient: Patient | undefined, events: readonly MarkEvent[], by: string, now = clockNow()): Promise<{ ev: MarkEvent; linkId: string; snapshot: AnesPatient }> {
   if (!by.trim()) throw new Error('Выберите инициалы');
   const linkId = uuid();
   const snapshot = patientSnapshot(patient, day, events);
@@ -41,7 +42,7 @@ export async function planAnesthesia(day: PatientDay, patient: Patient | undefin
 
 const atNear = (hh: string, ref: Date) => timeNear(ref, hh);
 /** Исправить время в ОРИТ (с причиной). Конец раньше начала — ошибка. */
-export async function fixAnesthesia(v: AnesView, i: { start: string; end: string; reason: string; by: string }, now = new Date()): Promise<MarkEvent> {
+export async function fixAnesthesia(v: AnesView, i: { start: string; end: string; reason: string; by: string }, now = clockNow()): Promise<MarkEvent> {
   const err = validateAnesFix({ by: i.by, start: i.start, end: i.end, reason: i.reason });
   if (err) throw new Error(err);
   const ref = v.startAt ?? v.planAt ?? (v.dayId ? dayStart((await db.days.get(v.dayId))?.date ?? '1970-01-01') : now);
@@ -60,14 +61,14 @@ export async function cancelAnesthesia(v: AnesView, i: { reason: string; by: str
   if (!i.by.trim()) throw new Error('Выберите инициалы');
   if (!i.reason.trim()) throw new Error('Напишите причину');
   const day = await db.days.get(v.dayId); if (!day) throw new Error('Лист не найден');
-  const ev = await push(v.dayId, v.id, new Date(), i.by, { v: 1, op: 'cancel', src: 'icu' }, i.reason.trim());
+  const ev = await push(v.dayId, v.id, clockNow(), i.by, { v: 1, op: 'cancel', src: 'icu' }, i.reason.trim());
   await db.edits.add(log(day, v.id, 'полоса анестезии', anesSpanText(v), 'убрана', i.by, i.reason.trim()));
   return ev;
 }
 export async function restoreAnesthesia(v: AnesView, i: { by: string }): Promise<MarkEvent> {
   if (!i.by.trim()) throw new Error('Выберите инициалы');
   const day = await db.days.get(v.dayId); if (!day) throw new Error('Лист не найден');
-  const ev = await push(v.dayId, v.id, new Date(), i.by, { v: 1, op: 'restore', src: 'icu' });
+  const ev = await push(v.dayId, v.id, clockNow(), i.by, { v: 1, op: 'restore', src: 'icu' });
   await db.edits.add(log(day, v.id, 'полоса анестезии', 'убрана', 'возвращена', i.by));
   return ev;
 }

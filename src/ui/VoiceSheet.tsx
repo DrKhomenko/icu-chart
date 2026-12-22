@@ -1,3 +1,4 @@
+import { clockNow } from '../core/clock';
 import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { addEvent, latestNorms, type MarkEvent, type PatientDay } from '../db/db';
@@ -188,7 +189,7 @@ export function VoiceSheet({ day, slot, events, species, onClose, onBack }: { da
     if (!canConfirm) return;
     setSaving(true);
     try {
-      const at = new Date(); const group = groupOf(day, species);
+      const at = clockNow(); const group = groupOf(day, species);
       for (const id of toSave) {
         const value = vals[id]; const flags = norms && group ? flagsFor(id, value, norms.data, group) : {};
         await addEvent({ patientDayId: day.id, kind: 'mon', rowId: id, slot, time: at.toISOString(), value, status: 'done', authorInitials: me,
@@ -269,7 +270,7 @@ export function VoiceSheet({ day, slot, events, species, onClose, onBack }: { da
         <div className="info" style={{ marginBottom: 10 }}>В карту ничего не записано, пока не нажмёте „Подтвердить“.</div>
         <div className="muted small" style={{ margin: '0 2px 4px' }}>Распознанная фраза</div>
         <Phrase r={res} bad={bad} />
-        <div className="muted small vwhen">Запись пойдёт в {hourLabel(slot)}:00, сейчас {hm(new Date())}</div>
+        <div className="muted small vwhen">Запись пойдёт в {hourLabel(slot)}:00, сейчас {hm(clockNow())}</div>
         <div className="vrows">
           {(() => {
             const liveScales = scales.map((s, i) => ({ s, i })).filter(({ i }) => !dropped.has(i));

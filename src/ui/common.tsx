@@ -1,4 +1,5 @@
 import { activeStaff } from '../core/lists';
+import { clockNow, onClockChange } from '../core/clock';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { DraftBar, useBackGuard, useSheetDraft } from './draftUi';
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -9,8 +10,13 @@ const FALLBACK = Object.fromEntries((Object.keys(REF_FALLBACK) as RefKind[]).map
 export function useRefList<K extends RefKind>(kind: K): RefMap[K] { return (useLiveQuery(() => refList(kind), [kind]) ?? FALLBACK[kind]) as RefMap[K]; }
 
 export function useNow(ms = 20000): Date {
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => { const t = setInterval(() => setNow(new Date()), ms); return () => clearInterval(t); }, [ms]);
+  const [now, setNow] = useState(() => clockNow());
+  useEffect(() => {
+    const tick = () => setNow(clockNow());
+    const t = setInterval(tick, ms);
+    const off = onClockChange(tick);
+    return () => { clearInterval(t); off(); };
+  }, [ms]);
   return now;
 }
 

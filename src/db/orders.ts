@@ -1,3 +1,4 @@
+import { clockNow } from '../core/clock';
 // Запись разовых назначений. Каждое действие — новое событие (ничего не стирается); отмена и снятие отметки ещё и в журнале правок.
 import { addEvent, addInfEvent, db, deviceId, nowIso, uuid, type EditLog, type MarkEvent, type PatientDay } from './db';
 import { INF_RATE_ORDER_TYPE, liveOrders, orderTypeOf, timeNear, validateOrderOp, type OrderOp, type OrderView } from '../core/orders';
@@ -48,7 +49,7 @@ export async function skipOrder(day: PatientDay, o: OrderView, i: { reason: stri
   if (o.status !== 'open') throw new Error('Назначение уже закрыто');
   const err = validateOrderOp({ op: 'notdone', authorInitials: i.by, reason: i.reason });
   if (err) throw new Error(err);
-  return push(day, o.id, o.slot, 'notdone', { by: i.by, time: new Date(), status: 'skipped', reason: i.reason.trim() });
+  return push(day, o.id, o.slot, 'notdone', { by: i.by, time: clockNow(), status: 'skipped', reason: i.reason.trim() });
 }
 /** Отмена назначения (ошибка ввода): запись остаётся, в журнале правок — кто и когда. Закрытое сначала нужно вернуть («снять отметку»). */
 export async function cancelOrder(day: PatientDay, o: OrderView, i: { by: string; reason?: string }): Promise<MarkEvent> {
@@ -56,7 +57,7 @@ export async function cancelOrder(day: PatientDay, o: OrderView, i: { by: string
   const err = validateOrderOp({ op: 'cancel', authorInitials: i.by });
   if (err) throw new Error(err);
   const reason = i.reason?.trim() || undefined;
-  const ev = await push(day, o.id, o.slot, 'cancel', { by: i.by, time: new Date(), status: 'void', reason });
+  const ev = await push(day, o.id, o.slot, 'cancel', { by: i.by, time: clockNow(), status: 'void', reason });
   await db.edits.add(log(day, o.id, 'отмена', `${orderTypeOf(o.type).label} ${hhmmOf(o.plannedAt)} · назначил ${o.orderedBy}`, 'отменено', i.by, reason));
   return ev;
 }
@@ -66,7 +67,7 @@ export async function reopenOrder(day: PatientDay, o: OrderView, i: { by: string
   const err = validateOrderOp({ op: 'reopen', authorInitials: i.by });
   if (err) throw new Error(err);
   const was = o.status === 'done' ? `выполнено ${hhmmOf(o.doneAt!)} · ${o.doneBy}` : `не выполнено, заметка: ${o.reason ?? ''}`;
-  const ev = await push(day, o.id, o.slot, 'reopen', { by: i.by, time: new Date(), status: 'done' });
+  const ev = await push(day, o.id, o.slot, 'reopen', { by: i.by, time: clockNow(), status: 'done' });
   await db.edits.add(log(day, o.id, 'отметка', was, 'снята', i.by));
   return ev;
 }
@@ -97,7 +98,7 @@ export async function applyScheduledInfusionRate(day: PatientDay, o: OrderView, 
   if (view.stoppedMs != null) throw new Error('Инфузия уже остановлена');
   const base = view.current ?? view.lastRunning ?? view.segments[view.segments.length - 1];
   if (!base) throw new Error('Нет данных инфузии');
-  const t = new Date(Math.max((i.time ?? new Date()).getTime(), view.lastEventMs));
+  const t = new Date(Math.max((i.time ?? clockNow()).getTime(), view.lastEventMs));
   await addInfEvent({
     patientId: day.patientId, patientDayId: day.id, infusionId: view.infusionId, kind: 'change',
     time: t.toISOString(), authorInitials: i.by,

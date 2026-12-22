@@ -10,6 +10,7 @@ import type { InfKind } from '../core/infusion';
 import { activeOutcome, outcomeLabel, validateOutcome } from '../core/outcome';
 import { buildInfusions } from '../core/infusion';
 import { hhmm } from '../core/day';
+import { clockIso, clockNow, clockNowMs } from '../core/clock';
 import { diffNorms, emptyNorms, type Flag, type NormSet, type NormsData } from '../core/norms';
 import { SYNC_TABLES, stampMs } from '../sync/core';
 import { notifyLocalChange } from '../sync/bus';
@@ -189,14 +190,14 @@ export function installStampHooks(d: IcuDb) {
     t.hook('updating', (_mods, _pk, obj, trans) => {
       if ((trans as unknown as RawTrans)?.icuRaw) return undefined;
       notifyLocalChange();
-      return { updatedAt: new Date(Math.max(Date.now(), stampMs(obj as never) + 1)).toISOString() };
+      return { updatedAt: new Date(Math.max(clockNowMs(), stampMs(obj as never) + 1)).toISOString() };
     });
   }
 }
 installStampHooks(db);
 
 export const uuid = () => (globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(16).slice(2)}`);
-export const nowIso = () => new Date().toISOString();
+export const nowIso = () => clockIso();
 export function deviceId(): string {
   try { let d = localStorage.getItem('icu.deviceId'); if (!d) { d = uuid(); localStorage.setItem('icu.deviceId', d); } return d; } catch { return 'test-device'; }
 }
@@ -389,7 +390,7 @@ export async function saveSingleMon(input: {
     kind: 'mon',
     rowId: input.rowId,
     slot: input.slot,
-    time: (input.time ?? new Date()).toISOString(),
+    time: (input.time ?? clockNow()).toISOString(),
     value: input.value,
     status: 'done',
     carried: false,
@@ -400,7 +401,7 @@ export async function saveSingleMon(input: {
 }
 
 /** Заметка по состоянию — новое событие, прошлые не трогаются. */
-export async function addStatusNote(day: PatientDay, text: string, by: string, at = new Date()): Promise<MarkEvent> {
+export async function addStatusNote(day: PatientDay, text: string, by: string, at = clockNow()): Promise<MarkEvent> {
   const { slotIndexOf } = await import('../core/day');
   return addEvent({ patientDayId: day.id, kind: 'note', rowId: 'status', slot: slotIndexOf(day.date, at) ?? 0, time: at.toISOString(), value: null, status: 'done', authorInitials: by, note: text.trim() });
 }

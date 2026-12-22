@@ -1,3 +1,4 @@
+import { clockIso } from '../core/clock';
 import { useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { addPhoto, db, livePhotos, voidPhoto, type Patient, type PatientDay, type Photo } from '../db/db';
@@ -46,7 +47,7 @@ export function PhotoSheet({ day, patient, scope, slot: slot0, caption: caption0
   const ok = !!me && !!pending && (scope === 'patient' || !!caption.trim());
   const save = async () => {
     if (!pending || !patient) return;
-    await addPhoto({ patientId: day.patientId, patientDayId: day.id, scope, caption: scope === 'row' ? caption.trim() : '', slot: scope === 'row' ? slot : 0, time: new Date().toISOString(), authorInitials: me, thumb: pending.thumb, full: pending.full });
+    await addPhoto({ patientId: day.patientId, patientDayId: day.id, scope, caption: scope === 'row' ? caption.trim() : '', slot: scope === 'row' ? slot : 0, time: clockIso(), authorInitials: me, thumb: pending.thumb, full: pending.full });
     setPending(null);
   };
   return (

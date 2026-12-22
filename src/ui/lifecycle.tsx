@@ -1,3 +1,4 @@
+import { clockNow, clockNowMs } from '../core/clock';
 import { useEffect, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { addInfEvent, archiveDuplicatePatient, db, recordOutcome, uuid, voidInfEvent, voidOutcome, type InfEvent, type Outcome, type Patient, type PatientDay } from '../db/db';
@@ -20,7 +21,7 @@ const fmtDT = (iso: string | number) => { const d = new Date(iso); return `${Str
 export function OutcomeSheet({ day, patient, outcome, onArchived, onClose }: { day: PatientDay; patient?: Patient; outcome: Outcome | null; onArchived?: () => void; onClose: () => void }) {
   const [me] = useInitials();
   const [kind, setKind] = useState<OutcomeKind | ''>('');
-  const [time, setTime] = useState(() => toLocalInput(new Date()));
+  const [time, setTime] = useState(() => toLocalInput(clockNow()));
   const [doctor, setDoctor] = useState(day.doctor);
   const [consent, setConsent] = useState(false);
   const [reason, setReason] = useState('');
@@ -163,9 +164,9 @@ export function InfusionSheet({ day, infusionId, weightKg, locked, focusOrderId,
   const [f, setF] = useState({ solution: lastRun?.solution ?? '', additives: lastRun?.additives ?? '', rate: lastRun?.rate ?? '', rateUnit: lastRun?.rateUnit ?? '' });
   const seeded = useRef(!!lastRun);
   useEffect(() => { if (lastRun && !seeded.current) { seeded.current = true; setF({ solution: lastRun.solution, additives: lastRun.additives, rate: lastRun.rate, rateUnit: lastRun.rateUnit }); } }, [lastRun]);
-  const [time, setTime] = useState(() => toLocalInput(new Date()));
+  const [time, setTime] = useState(() => toLocalInput(clockNow()));
   const [planSlot, setPlanSlot] = useState<number>(() => {
-    const s = slotIndexOf(day.date, new Date());
+    const s = slotIndexOf(day.date, clockNow());
     return s != null ? Math.min(SLOTS - 1, s + 1) : 0;
   });
   const [planRate, setPlanRate] = useState('');
@@ -177,8 +178,8 @@ export function InfusionSheet({ day, infusionId, weightKg, locked, focusOrderId,
 
   const quickPause = async () => {
     if (!view || !cur) return;
-    const t = new Date(Math.max(Date.now(), view.lastEventMs)).toISOString();
-    const e = validateStep({ kind: 'pause', time: t, solution: '', rate: '', rateUnit: '', authorInitials: me }, view, Date.now(), win);
+    const t = new Date(Math.max(clockNowMs(), view.lastEventMs)).toISOString();
+    const e = validateStep({ kind: 'pause', time: t, solution: '', rate: '', rateUnit: '', authorInitials: me }, view, clockNowMs(), win);
     if (e) { setErr(e); return; }
     try {
       await addInfEvent({ patientId: day.patientId, patientDayId: day.id, infusionId: view.infusionId, kind: 'pause', time: t, authorInitials: me, solution: '', additives: '', rate: '', rateUnit: '' });
@@ -188,8 +189,8 @@ export function InfusionSheet({ day, infusionId, weightKg, locked, focusOrderId,
 
   const quickResume = async () => {
     if (!view || !paused || !lastRun) return;
-    const t = new Date(Math.max(Date.now(), view.lastEventMs)).toISOString();
-    const e = validateStep({ kind: 'resume', time: t, solution: lastRun.solution, additives: lastRun.additives, rate: lastRun.rate, rateUnit: lastRun.rateUnit, authorInitials: me }, view, Date.now(), win);
+    const t = new Date(Math.max(clockNowMs(), view.lastEventMs)).toISOString();
+    const e = validateStep({ kind: 'resume', time: t, solution: lastRun.solution, additives: lastRun.additives, rate: lastRun.rate, rateUnit: lastRun.rateUnit, authorInitials: me }, view, clockNowMs(), win);
     if (e) { setErr(e); return; }
     try {
       await addInfEvent({
@@ -214,7 +215,7 @@ export function InfusionSheet({ day, infusionId, weightKg, locked, focusOrderId,
   const applyPlan = async (o: OrderView) => {
     if (!view) return;
     try {
-      await applyScheduledInfusionRate(day, o, view, { time: new Date(), by: me });
+      await applyScheduledInfusionRate(day, o, view, { time: clockNow(), by: me });
       onClose();
     } catch (x) { setErr((x as Error).message); }
   };
@@ -229,7 +230,7 @@ export function InfusionSheet({ day, infusionId, weightKg, locked, focusOrderId,
   const save = async () => {
     const t = fromLocalInput(time)?.toISOString() ?? '';
     const step = { kind, time: t, ...f, authorInitials: me };
-    const e = validateStep(step, view, Date.now(), win);
+    const e = validateStep(step, view, clockNowMs(), win);
     if (e) { setErr(e); return; }
     try {
       await addInfEvent({ patientId: day.patientId, patientDayId: day.id, infusionId: infusionId ?? uuid(), kind, time: t, authorInitials: me,
@@ -242,7 +243,7 @@ export function InfusionSheet({ day, infusionId, weightKg, locked, focusOrderId,
   const live = mine.filter(e => !e.voidedAt).sort((a, b) => new Date(a.time).getTime() - new Date(b.time).getTime() || a.createdAt.localeCompare(b.createdAt));
   const last: InfEvent | undefined = live[live.length - 1];
   const undoLast = async () => { if (!last) return; try { await voidInfEvent(last, me); setErr(''); } catch (x) { setErr((x as Error).message); } };
-  const total = view ? infusionTotal(view, from, to, Date.now(), weightKg) : null;
+  const total = view ? infusionTotal(view, from, to, clockNowMs(), weightKg) : null;
   const ml = mode !== 'stop' && mode !== 'plan' ? infusionMlPerHour(f.rate, f.rateUnit, weightKg) : null;
   const criHints = [...new Set(rxs.filter(r => !r.cancelledAt && (r.freqKind === 'cri' || r.frequency.toLowerCase() === 'cri')).map(r => {
     const d = drugs.find(x => x.name.toLowerCase() === r.drug.trim().toLowerCase());

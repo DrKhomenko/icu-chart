@@ -1,3 +1,4 @@
+import { clockIso, clockNow } from '../core/clock';
 // Мастер жидкостной терапии листа ОРИТ: Оценка ОЦК → Дегидратация → Расчёт → Инфузия → Контроль.
 // Источник: AAHA 2024 Fluid Therapy Guidelines. В лист попадает только то, что врач сохранил кнопкой.
 import { useEffect, useMemo, useState } from 'react';
@@ -80,7 +81,7 @@ function BccStep({ sp, plan, weightKg, me, locked, save, recheck, setRecheck, go
   const showForm = !bcc || recheck;
   const confirm = async () => {
     if (!stage) { setErr('Выберите стадию или «признаков гиповолемии нет»'); return; }
-    const now = new Date().toISOString();
+    const now = clockIso();
     if (await save('bcc', { species: sp, weightKg, picks, t1, suggested: sug.stage, confirmed: stage, confirmedBy: me, confirmedAt: now, recheck } satisfies BccData)) { setRecheck(false); setPicks({}); setT1([]); setStage(''); }
   };
   return <div>
@@ -129,13 +130,13 @@ function BolusBlock({ sp, plan, weightKg, me, locked, save, goDehyd, setErr }: {
   const [bSolution, setBSolution] = useState('');
   const [bMl, setBMl] = useState('');
   const [bMin, setBMin] = useState(String(BOLUS_MINUTES));
-  const [bStart, setBStart] = useState(() => toLocalInput(new Date()));
+  const [bStart, setBStart] = useState(() => toLocalInput(clockNow()));
   const [perfRes, setPerfRes] = useState<PerfResult | ''>('');
   const [perfNote, setPerfNote] = useState('');
   const repeat = !!perf && (perf.data as PerfData).result !== 'normal';
   const doAccept = async () => {
     if (!range || !weightKg) { setErr('Нужен вес дня'); return; }
-    await save('bolusAccept', { species: sp, weightKg, rangeMl: range, acceptedBy: me, acceptedAt: new Date().toISOString() } satisfies BolusAcceptData);
+    await save('bolusAccept', { species: sp, weightKg, rangeMl: range, acceptedBy: me, acceptedAt: clockIso() } satisfies BolusAcceptData);
   };
   const doBolus = async () => {
     const ml = num(bMl), mi = num(bMin), st = fromLocalInput(bStart);
@@ -147,7 +148,7 @@ function BolusBlock({ sp, plan, weightKg, me, locked, save, goDehyd, setErr }: {
   };
   const doPerf = async () => {
     if (!perfRes || !lastBolus) { setErr('Выберите результат переоценки'); return; }
-    if (await save('perf', { result: perfRes, note: perfNote.trim(), by: me, at: new Date().toISOString(), bolusId: lastBolus.id } satisfies PerfData)) { setPerfRes(''); setPerfNote(''); }
+    if (await save('perf', { result: perfRes, note: perfNote.trim(), by: me, at: clockIso(), bolusId: lastBolus.id } satisfies PerfData)) { setPerfRes(''); setPerfNote(''); }
   };
   const bolusForm = !locked && <div className="info" style={{ marginTop: 10 }}>
     <div className="fields">
@@ -202,7 +203,7 @@ function DehydStep({ plan, me, locked, save, recheck, setRecheck, next, setErr }
   const confirm = async () => {
     const v = num(pct);
     if (v == null || v < 0) { setErr('Укажите % дегидратации'); return; }
-    if (await save('dehyd', { checked, suggested, pct: v, pctLabel: fmt(v) + '%', confirmedBy: me, confirmedAt: new Date().toISOString(), recheck } satisfies DehydData)) { setRecheck(false); setChecked([]); setPct(''); }
+    if (await save('dehyd', { checked, suggested, pct: v, pctLabel: fmt(v) + '%', confirmedBy: me, confirmedAt: clockIso(), recheck } satisfies DehydData)) { setRecheck(false); setChecked([]); setPct(''); }
   };
   return <div>
     <div className="muted small">Оценка интерстициальной дегидратации по осмотру, табл. 3, с. 137 · {DEHYD_ESTIMATE_NOTE}.</div>
@@ -241,7 +242,7 @@ function CalcStep({ sp, plan, weightKg, locked, save, next, setErr, bcc, dehyd }
     if (!res || !weightKg || pct == null || !hours || !formula || maint == null) { setErr('Нужны вес, подтверждённый % дегидратации, срок восполнения и формула'); return; }
     if (lossMl > 0 && !(lossHours > 0)) { setErr('Укажите, за сколько часов учитывать потери'); return; }
     try { localStorage.setItem(fkey(sp), formula); } catch { /* нет хранилища */ }
-    if (await save('calc', { weightKg, dehydPct: pct, rehydHours: hours, lossesMl: lossMl, lossesHours: lossMl > 0 ? lossHours : hours, species: sp, formula, formulaLabel: FORMULA_LABEL[sp][formula] + (ped ? (sp === 'dog' ? ' × 3' : ' × 2,5') : ''), pediatric: ped, maintMlDay: maint, result: res, by: '', at: new Date().toISOString() } satisfies CalcData)) next();
+    if (await save('calc', { weightKg, dehydPct: pct, rehydHours: hours, lossesMl: lossMl, lossesHours: lossMl > 0 ? lossHours : hours, species: sp, formula, formulaLabel: FORMULA_LABEL[sp][formula] + (ped ? (sp === 'dog' ? ' × 3' : ' × 2,5') : ''), pediatric: ped, maintMlDay: maint, result: res, by: '', at: clockIso() } satisfies CalcData)) next();
   };
   return <div>
     <div className="flrow"><span>1. Ресусцитация</span><b>{bcc ? (bcc.confirmed === 'none' ? 'признаков гиповолемии нет' : 'стадия — ' + STAGE_LABEL[bcc.confirmed]) : 'оценка ОЦК не сохранена'}{boluses.length ? ' · болюсов: ' + boluses.length : ''}</b></div>
@@ -274,7 +275,7 @@ function InfusionStep({ day, planId, plan, me, locked, next, setErr }: { day: Pa
   const calcMlH = calc ? Math.round(calc.data.result.totalMlH * 10) / 10 : null;
   const [solution, setSolution] = useState('');
   const [rate, setRate] = useState(calcMlH != null ? String(calcMlH).replace('.', ',') : '');
-  const [start, setStart] = useState(() => toLocalInput(new Date()));
+  const [start, setStart] = useState(() => toLocalInput(clockNow()));
   useEffect(() => { if (calcMlH != null && !rate) setRate(String(calcMlH).replace('.', ',')); }, [calcMlH]);
   const doAssign = async () => {
     const r = num(rate), st = fromLocalInput(start);
@@ -310,11 +311,11 @@ function ControlStep({ plan, me, locked, save, setErr, recheckBcc, recheckDehyd 
   const [params, setParams] = useState<Record<string, string>>({});
   const [note, setNote] = useState('');
   const [nextDue, setNextDue] = useState('');
-  const saveDue = async () => { const d = fromLocalInput(due); if (!d) { setErr('Укажите время переоценки'); return; } await save('control', { dueAt: d.toISOString(), by: me, at: new Date().toISOString() } satisfies ControlData); };
+  const saveDue = async () => { const d = fromLocalInput(due); if (!d) { setErr('Укажите время переоценки'); return; } await save('control', { dueAt: d.toISOString(), by: me, at: clockIso() } satisfies ControlData); };
   const saveRe = async () => {
     const n = nextDue ? fromLocalInput(nextDue) : null;
     if (nextDue && !n) { setErr('Проверьте время следующей переоценки'); return; }
-    if (await save('reassess', { params, note: note.trim(), by: me, at: new Date().toISOString(), nextDueAt: n ? n.toISOString() : null } satisfies ReassessData)) { setParams({}); setNote(''); setNextDue(''); }
+    if (await save('reassess', { params, note: note.trim(), by: me, at: clockIso(), nextDueAt: n ? n.toISOString() : null } satisfies ReassessData)) { setParams({}); setNote(''); setNextDue(''); }
   };
   return <div>
     <div className={'flsug ' + (dueIso ? '' : 'amber')}>

@@ -15,6 +15,7 @@ import { calcMap, makeBp } from '../core/vitals';
 import { parseWeight, validateMark } from '../core/validate';
 import { monSlots, nextRxInHour, stateOf, type Task } from '../core/compute';
 import { STATE_LABEL } from '../core/state';
+import { clockIso, clockNow } from '../core/clock';
 import { validateBirth } from '../core/age';
 import { drugDoseHint } from '../core/reference';
 import { isOffFormularyName, OFF_FORMULARY_LABEL } from '../core/formulary';
@@ -235,7 +236,7 @@ export function WeightSheet({ day, onClose }: { day: PatientDay; onClose: () => 
   const save = async () => {
     const r = parseWeight(v); if (!r.ok) { setErr(r.error); return; }
     if (!me) { setErr('Выберите инициалы'); return; }
-    const at = new Date();
+    const at = clockNow();
     await addEvent({ patientDayId: day.id, kind: 'weight', rowId: 'dayWeight', slot: slotIndexOf(day.date, at) ?? 0, time: at.toISOString(), value: String(r.kg), status: 'done', authorInitials: me });
     onClose();
   };
@@ -656,7 +657,7 @@ export function QuickEntry({ day, slot, events, species, weightKg, onClose, onSl
   const clear = (id: string) => { const n = new Set(cleared); n.add(id); setCleared(n); };
   const save = async (next: boolean) => {
     const results = applyCarryForward(rows.map(r => r.id).filter(id => !current[id] || current[id].carried || current[id].status === 'void' || !isEmptyValue(draft[id])), draft, prev, cleared);
-    const at = new Date();
+    const at = clockNow();
     let wrote = 0;
     for (const r of results) {
       const c = current[r.rowId];
@@ -769,13 +770,21 @@ export function MarkSheet({ day, task, rxs, events, weightKg, now, win, onClose,
   const confirm = async () => {
     const e = validateMark({ status: mode, reason, authorInitials: me, dose: doseWithUnit(dose, unit) }); if (e) { setErr(e); return; }
     if (mode === 'done' && !/^([01]?\d|2[0-3]):[0-5]\d$/.test(time)) { setErr('Время в формате ЧЧ:ММ'); return; }
-    const ev = await addEvent({ patientDayId: day.id, kind: 'rx', rowId: rx.id, slot: task.slot, time: timeNearSlot(day.date, task.slot, time).toISOString(),
-      value: mode === 'done' ? doseWithUnit(dose, unit) : null, status: mode, reason: mode === 'skipped' ? reason.trim() : undefined, authorInitials: me });
-    const next = nextRxInHour(task, day, rxs, [...events, ev], now, win);
-    if (next) { setToast(`Дальше: ${rxs.find(r => r.id === next.rowId)?.drug}`); setDose(''); setReason(''); setMode('done'); setErr(''); onNext(next); }
-    else onClose();
+    try {
+      const ev = await addEvent({ patientDayId: day.id, kind: 'rx', rowId: rx.id, slot: task.slot, time: timeNearSlot(day.date, task.slot, time).toISOString(),
+        value: mode === 'done' ? doseWithUnit(dose, unit) : null, status: mode, reason: mode === 'skipped' ? reason.trim() : undefined, authorInitials: me });
+      const next = nextRxInHour(task, day, rxs, [...events, ev], now, win);
+      if (next) { setToast(`Дальше: ${rxs.find(r => r.id === next.rowId)?.drug}`); setDose(''); setReason(''); setMode('done'); setErr(''); onNext(next); }
+      else onClose();
+    } catch (er) {
+      setErr(er instanceof Error ? er.message : String(er));
+    }
   };
-  const voidMark = async () => { if (!me) { setErr('Выберите инициалы'); return; } await addEvent({ patientDayId: day.id, kind: 'rx', rowId: rx.id, slot: task.slot, time: new Date().toISOString(), value: null, status: 'void', authorInitials: me }); };
+  const voidMark = async () => {
+    if (!me) { setErr('Выберите инициалы'); return; }
+    try { await addEvent({ patientDayId: day.id, kind: 'rx', rowId: rx.id, slot: task.slot, time: clockIso(), value: null, status: 'void', authorInitials: me }); }
+    catch (er) { setErr(er instanceof Error ? er.message : String(er)); }
+  };
   return (
     <Sheet key={task.rowId + task.slot} title={`${rx.drug} · ${hourLabel(task.slot)}:00`} onClose={onClose}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}><Dot st={st} /><b style={{ fontSize: 17 }}>{STATE_LABEL[st] || 'не запланировано'}</b></div>
@@ -833,7 +842,7 @@ export function LabSheet({ day, slot, events, onClose }: { day: PatientDay; slot
   const [photo, setPhoto] = useState(false);
   const panels = cur && cur.status !== 'void' ? cur.labs ?? [] : [];
   const patient = useLiveQuery(() => db.patients.get(day.patientId), [day.patientId]);
-  const save = async () => { await addEvent({ patientDayId: day.id, kind: 'lab', rowId: 'labs', slot, time: new Date().toISOString(), value: v.trim(), status: v.trim() ? 'done' : 'void', authorInitials: me, ...(v.trim() && panels.length ? { labs: panels } : {}) }); onClose(); };
+  const save = async () => { await addEvent({ patientDayId: day.id, kind: 'lab', rowId: 'labs', slot, time: clockIso(), value: v.trim(), status: v.trim() ? 'done' : 'void', authorInitials: me, ...(v.trim() && panels.length ? { labs: panels } : {}) }); onClose(); };
   if (photo) return <LabPhotoSheet day={day} slot={slot} cur={cur} onClose={() => setPhoto(false)} onSaved={onClose} />;
   return (
     <Sheet title={`Анализы · ${hourLabel(slot)}:00`} onClose={onClose} wide={panels.length > 0}>

@@ -1,3 +1,4 @@
+import { clockNowMs } from '../core/clock';
 import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { db } from '../db/db';
@@ -157,10 +158,10 @@ export function SyncIndicator() {
   const [open, setOpen] = useState(false);
   const [running, setRunning] = useState(isSyncRunning());
   const [online, setOnline] = useState(navigator.onLine);
-  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [nowMs, setNowMs] = useState(() => clockNowMs());
 
   useEffect(() => {
-    const tick = () => setNowMs(Date.now());
+    const tick = () => setNowMs(clockNowMs());
     const iv = setInterval(tick, 15_000);
     const off = onSyncChange(() => { setRunning(isSyncRunning()); tick(); });
     const on = () => { setOnline(true); tick(); }, offl = () => { setOnline(false); tick(); };
@@ -173,7 +174,7 @@ export function SyncIndicator() {
 
   return (
     <>
-      <button type="button" className="icon sync-btn" aria-label={`Синхронизация: ${lamp.label}`} title={lamp.label} onClick={() => { setNowMs(Date.now()); setOpen(v => !v); }}>
+      <button type="button" className="icon sync-btn" aria-label={`Синхронизация: ${lamp.label}`} title={lamp.label} onClick={() => { setNowMs(clockNowMs()); setOpen(v => !v); }}>
         <span className={`sync-lamp ${lamp.color}${running ? ' busy' : ''}`} />
       </button>
       {open && (

@@ -6,6 +6,7 @@ import { syncOnce, type SyncResult } from './engine';
 import { explainSyncError, needsRelogin, normalizeUrl, validServerUrl, ruRecords, serverKeyOf, DEFAULT_ICU_URL, SyncStepError, UserInputError } from './core';
 import { notifyLocalChange, onLocalChange } from './bus';
 import { ensureCoursesForActiveDays } from '../db/courseApply';
+import { clockIso, syncClockFromHeader } from '../core/clock';
 
 let session: Session | null = null;
 let running: Promise<SyncResult | null> | null = null;
@@ -78,8 +79,8 @@ export function runSync(opts: { manual?: boolean } = {}): Promise<SyncResult | n
   const p: Promise<SyncResult | null> = (async () => {
     const st = await migrateSyncSettings();
     const skip = syncSkipReason(st, navigator.onLine);
-    if (skip) { if (opts.manual && st.enabled) await updateSyncSettings({ lastError: `Не выполнено: ${skip}`, lastErrorTech: null, lastAttemptAt: new Date().toISOString() }); return null; }
-    await updateSyncSettings({ lastAttemptAt: new Date().toISOString() });
+    if (skip) { if (opts.manual && st.enabled) await updateSyncSettings({ lastError: `Не выполнено: ${skip}`, lastErrorTech: null, lastAttemptAt: clockIso() }); return null; }
+    await updateSyncSettings({ lastAttemptAt: clockIso() });
     try {
       if (!session || session.expiresAt - Date.now() < 60_000) {
         try {
@@ -93,7 +94,7 @@ export function runSync(opts: { manual?: boolean } = {}): Promise<SyncResult | n
       const part = partialNote(r);
       await updateSyncSettings({
         cursor: r.cursor, cursorId: r.cursorId,
-        lastOkAt: new Date().toISOString(),
+        lastOkAt: clockIso(),
         lastError: part, lastErrorTech: part ? r.failed.map(f => `${f.step} ${f.key}: ${f.error}`).join(' · ').slice(0, 400) : null,
         needsLogin: false,
         lastPushed: r.pushed, lastPulled: r.pulled, lastReceived: r.received, lastConflicts: r.conflicts,
@@ -126,6 +127,7 @@ export function startAutoSync(): () => void {
   window.addEventListener('online', kick);
   document.addEventListener('visibilitychange', vis);
   const off = onLocalChange(later);
+  if (typeof fetch === 'function' && typeof location !== 'undefined') void fetch(location.href, { method: 'HEAD', cache: 'no-store' }).then(r => syncClockFromHeader(r.headers.get('date'))).catch(() => {});
   void migrateSyncSettings().then(kick, kick);
   return () => { clearInterval(iv); if (timer) clearTimeout(timer); window.removeEventListener('online', kick); document.removeEventListener('visibilitychange', vis); off(); };
 }

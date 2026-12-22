@@ -1,3 +1,4 @@
+import { clockNow } from '../core/clock';
 import { useMemo, useState } from 'react';
 import { addEvent, type MarkEvent, type PatientDay } from '../db/db';
 import { slotIndexOf } from '../core/day';
@@ -143,7 +144,7 @@ export function ScaleSheet({ day, species, scaleId, existing, locked, onClose }:
 
   const save = async () => {
     if (!ok || !me) return;
-    const at = new Date();
+    const at = clockNow();
     await addEvent({
       patientDayId: day.id, kind: 'scale', rowId: scale.id,
       slot: slotIndexOf(day.date, at) ?? 0, time: at.toISOString(),

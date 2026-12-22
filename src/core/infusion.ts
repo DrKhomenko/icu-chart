@@ -1,3 +1,4 @@
+import { clockNowMs } from './clock';
 // Инфузии: несколько одновременно. Запись — только добавление: start, change (новая скорость или состав), pause, resume, stop.
 // Отрезок — от start/change/resume до следующего change/pause/stop. Пауза не входит в отрезки и даёт 0 мл к объёму.
 export type InfKind = 'start' | 'change' | 'pause' | 'resume' | 'stop';
@@ -120,7 +121,7 @@ export function stepVisibleOnDay(kind: InfKind, tMs: number, w: { fromMs: number
   return kind === 'stop' ? tMs > w.fromMs : tMs < w.toMs;
 }
 export const outsideDayText = (w: DayWindow): string => `Время вне суток этого листа (${w.label}) — запись не будет видна здесь. Откройте лист за нужные сутки («Новые сутки»).`;
-export function validateStep(i: StepInput, prev: { current: Segment | null; pausedMs?: number | null; lastEventMs: number } | null, nowMs = Date.now(), win?: DayWindow): string | null {
+export function validateStep(i: StepInput, prev: { current: Segment | null; pausedMs?: number | null; lastEventMs: number } | null, nowMs = clockNowMs(), win?: DayWindow): string | null {
   const t = new Date(i.time).getTime();
   if (!i.time || !isFinite(t)) return 'Укажите время';
   if (t > nowMs + 5 * 60000) return 'Время не может быть в будущем';
