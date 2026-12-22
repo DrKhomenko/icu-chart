@@ -1,3 +1,4 @@
+import { EnoteExportSheet } from './EnoteExportSheet';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { labCellText } from '../core/print';
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -90,6 +91,7 @@ export function DayScreen({ dayId, onBack, onOpen, topRight, target }: { dayId: 
   const { cases: anesLiveCases } = useAnesthesiaLive();
   const [viewLiveAnes, setViewLiveAnes] = useState(false);
   const [printAt, setPrintAt] = useState(() => new Date());
+  const [enote, setEnote] = useState(false);
   const win = getDefaultWindow();
   const syncTick = useLiveQuery(() => db.kv.get('syncTick'), []);
   useEffect(() => {
@@ -133,6 +135,7 @@ export function DayScreen({ dayId, onBack, onOpen, topRight, target }: { dayId: 
   return (
     <>
       <div className="no-print">
+      {enote && <EnoteExportSheet model={printPages.model} date={day.date} rxs={rxs} onClose={() => setEnote(false)} onPrint={onPrint} />}
       <div className="top">
         <button className="back" onClick={onBack}>‹ Пациенты</button>
         <h1>{patient?.name || 'Без клички'} <span className="muted" style={{ fontWeight: 500, fontSize: 17 }}>{patient?.species}</span></h1>
@@ -187,6 +190,7 @@ export function DayScreen({ dayId, onBack, onOpen, topRight, target }: { dayId: 
             {!locked && <button className="link" type="button" onClick={() => setOpen({ t: 'cath' })}>Катетер</button>}
             {(!locked || anesActive) && <button className="link" type="button" onClick={() => setOpen(anesActive ? { t: 'anes', id: anesActive.id } : { t: 'anesStart' })}>{anesButtonLabel(anesActive)}</button>}
             <button className="link" type="button" onClick={onPrint} aria-label="Печать или сохранить как PDF">PDF</button>
+            <button className="link" type="button" onClick={() => setEnote(true)}>Для E-note</button>
             {!outcome && <button className="link" style={{ color: 'var(--red)' }} onClick={() => setOpen({ t: 'outcome' })}>Исход…</button>}</div>
         </div>
         {outcome && <button className="closedbar" onClick={() => setOpen({ t: 'outcome' })}>
