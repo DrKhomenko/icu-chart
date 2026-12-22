@@ -18,7 +18,7 @@ import { labeledDrugName } from './formulary';
 import { rxVolume } from './volume';
 import { anesForDay, anesSpanText } from './anesthesia';
 import { buildFluidPlans, fluidStepLines } from './fluids';
-import { liveOrders, orderCellText, orderState, orderTypeOf, ORDER_TYPES, type OrderView } from './orders';
+import { infRateMarkerText, isInfRateOrder, liveOrders, orderCellText, orderState, orderTypeOf, ORDER_TYPES, type OrderView } from './orders';
 import type { CellState } from './state';
 import { wardMoves, wardMoveText } from './ward';
 import { painBySlot } from './pain';
@@ -417,7 +417,7 @@ export function buildPrintSheet(input: {
     gridRows.push({ id: 'cath-row', kind: 'lab', label: 'Катетер', cells: emptyCells().map((c, i) => { const v = cc.get(i); if (!v) return c; const [a, ...b] = v.split(' '); return { ...c, text: a, sub: b.join(' ') || undefined, kind: 'value' as const }; }) });
   }
   {
-    const ords = liveOrders(events);
+    const ords = liveOrders(events).filter(o => !isInfRateOrder(o));
     const types = [...ORDER_TYPES.filter(t => ords.some(o => o.type === t.id)), ...[...new Set(ords.map(o => o.type))].filter(id => !ORDER_TYPES.some(t => t.id === id)).map(orderTypeOf)];
     if (types.length) gridRows.push({ id: 'sec-ord', kind: 'section', label: 'Разовые назначения', cells: emptyCells() });
     for (const t of types) {
@@ -462,14 +462,25 @@ export function buildPrintSheet(input: {
   });
   const totals = views.map(v => infusionTotal(v, dayFrom, dayTo, now.getTime(), Number.isFinite(weightKg as number) ? weightKg : null));
   const sum = sumTotals(totals);
+  const openRatePlans = liveOrders(events).filter(o => isInfRateOrder(o) && o.status === 'open');
   const infusions: PrintInfusionRow[] = views.map((v, i) => {
-    const cur = v.current ?? v.segments[v.segments.length - 1];
+    const cur = v.current ?? v.lastRunning ?? v.segments[v.segments.length - 1];
     const t = totals[i];
-    const stopped = v.stoppedMs ? `остановлена ${hhmm(new Date(v.stoppedMs))}` : `${rateText(cur)}${cur.additives ? ' · ' + cur.additives : ''}`;
+    const status = v.stoppedMs
+      ? `остановлена ${hhmm(new Date(v.stoppedMs))}`
+      : v.pausedMs != null
+        ? `на паузе с ${hhmm(new Date(v.pausedMs))} (было ${rateText(cur)})`
+        : `${rateText(cur)}${cur.additives ? ' · ' + cur.additives : ''}`;
     const segs = v.segments.length > 1 ? ` · отрезков: ${v.segments.length}` : '';
+    const pauseNote = v.pauses.length > 0 && v.pausedMs == null ? ` · пауз: ${v.pauses.length}` : '';
+    const plans = openRatePlans
+      .filter(o => o.infusionId === v.infusionId)
+      .map(o => `план ${hhmm(o.plannedAt)} ${infRateMarkerText(o)}`)
+      .join(', ');
+    const planNote = plans ? ` · ${plans}` : '';
     const ml = t.ml != null ? `${fmtMl(t.ml)} мл` : '—';
     const extra = t.needsWeight ? ' (нужен вес)' : t.notVolume && t.ml == null ? ` (${cur.rateUnit})` : '';
-    return { solution: v.segments[0].solution, detail: stopped + segs, mlText: ml + extra };
+    return { solution: v.segments[0].solution, detail: status + segs + pauseNote + planNote, mlText: ml + extra };
   });
   const legacy = day.infusion;
   const hasLegacy = !!(legacy.solution || legacy.rate || legacy.additives);

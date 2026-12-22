@@ -500,3 +500,24 @@ label[data-from-draft]:not(.field)::after,.chipbar[data-from-draft]::after,.seg[
 .urine-ml{display:grid;grid-template-columns:1fr 110px;gap:8px;margin-top:8px}
 .note-row{padding:6px 0;border-top:1px solid var(--line2);white-space:pre-wrap;line-height:1.35}
 .note-row:first-of-type{border-top:0}
+
+/* Пауза ИПС и плановая смена скорости (без красного: тёмно-синий для просрочки/напоминания, нейтральный для паузы) */
+.ibar.paused{background:color-mix(in srgb,var(--mut) 14%,var(--card));border-color:var(--mut);border-style:dashed;color:var(--mut)}
+.inf-badge-paused{display:inline-block;margin-left:6px;padding:1px 6px;border-radius:6px;font-size:11px;font-weight:600;background:color-mix(in srgb,var(--mut) 16%,var(--card));color:var(--mut);vertical-align:middle}
+.inf-plan-cell{position:relative;display:flex;align-items:center;justify-content:center;padding:2px}
+.inf-plan{position:relative;z-index:2;max-width:100%;padding:2px 4px;border-radius:6px;font-size:10px;font-weight:700;line-height:1.15;text-align:center;border:1.5px dashed #1e40af;background:color-mix(in srgb,#1e40af 12%,var(--card));color:#1e3a8a;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+:root.dark .inf-plan{border-color:#60a5fa;background:color-mix(in srgb,#1e40af 35%,var(--card));color:#dbeafe}
+.inf-plan.due{border-style:solid;border-color:#1e40af;background:color-mix(in srgb,#1e40af 20%,var(--card));color:#1e3a8a}
+:root.dark .inf-plan.due{border-color:#3b82f6;background:color-mix(in srgb,#1d4ed8 50%,var(--card));color:#eff6ff}
+.inf-plan.overdue{border-style:solid;border-color:#1e3a8a;background:#1e3a8a;color:#fff}
+:root.dark .inf-plan.overdue{border-color:#1d4ed8;background:#1d4ed8;color:#fff}
+.infrow-wrap{display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--line)}
+.infrow-wrap .infrow{border-bottom:0;flex:1;min-width:0}
+.inf-quick{flex:none;min-height:36px;padding:0 12px;border-radius:10px;font-size:13px;font-weight:600;background:var(--field);color:var(--txt);white-space:nowrap}
+.inf-quick.resume{background:var(--blue);color:#fff}
+.inf-plan-card{margin-top:12px;padding:10px 12px;border-radius:12px;background:var(--field);display:grid;gap:8px}
+.inf-plan-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:10px;background:var(--card);border:1px solid var(--line)}
+.inf-plan-row.focus{border-color:#1e40af;box-shadow:0 0 0 1px #1e40af}
+.inf-plan-btns{display:flex;gap:6px;flex:none}
+.btn.sm{min-height:36px;padding:0 12px;font-size:14px;border-radius:10px}
+.segrow.paused{border-left:3px dashed var(--mut)}

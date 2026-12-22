@@ -25,6 +25,12 @@ export function orderTypeOf(id: string): OrderType {
 }
 
 /** Больше стольких минут между назначенным и фактическим временем — время выполнения показывается в клетке. */
+/** Тип разового назначения для плановой смены скорости ИПС (сервер icu-sync шлёт push с этим текстом). */
+export const INF_RATE_ORDER_TYPE = 'смена скорости ИПС';
+export const isInfRateOrder = (o: { type: string }): boolean => o.type === INF_RATE_ORDER_TYPE;
+export const infRateMarkerText = (o: { rate?: string; rateUnit?: string }): string =>
+  `→ ${(o.rate ?? '').trim()} ${o.rateUnit || 'мл/ч'}`.trim();
+
 export const ORDER_LATE_MIN = 15;
 
 export type OrderOp = 'place' | 'done' | 'notdone' | 'cancel' | 'reopen';
@@ -34,6 +40,10 @@ export interface OrderMeta {
   type?: string;
   /** Что именно (например, какие анализы) — свободный текст врача, необязательно (у place). */
   note?: string;
+  /** Для плановой смены скорости ИПС (у place). */
+  infusionId?: string;
+  rate?: string;
+  rateUnit?: string;
 }
 
 export type OrderStatus = 'open' | 'done' | 'skipped' | 'cancelled';
@@ -47,6 +57,9 @@ export interface OrderView {
   orderedBy: string;
   orderedAt: Date;
   status: OrderStatus;
+  infusionId?: string;
+  rate?: string;
+  rateUnit?: string;
   /** Фактическое время выполнения (для done) и кто выполнил. */
   doneAt?: Date; doneBy?: string;
   /** Для «не выполнено» и для отмены. */
@@ -68,6 +81,9 @@ export function buildOrders(events: readonly MarkEvent[]): OrderView[] {
     const v: OrderView = {
       id: place.rowId, type: place.order!.type ?? '', slot: place.slot, plannedAt: new Date(place.time), note: place.order!.note ?? '',
       orderedBy: place.authorInitials, orderedAt: new Date(place.createdAt), status: 'open', steps: [],
+      ...(place.order!.infusionId ? { infusionId: place.order!.infusionId } : {}),
+      ...(place.order!.rate ? { rate: place.order!.rate } : {}),
+      ...(place.order!.rateUnit ? { rateUnit: place.order!.rateUnit } : {}),
     };
     for (const { e } of list) {
       const op = e.order!.op;

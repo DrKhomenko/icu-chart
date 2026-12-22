@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { labCellText } from '../core/print';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { db, getDefaultWindow, livePhotos, lateEntryText, type MarkEvent, type Outcome, type Patient, type PatientDay, type Photo, type Prescription } from '../db/db';
+import { addInfEvent, db, getDefaultWindow, livePhotos, lateEntryText, type MarkEvent, type Outcome, type Patient, type PatientDay, type Photo, type Prescription } from '../db/db';
 import { ensureCoursesOnDay, rxsOnDay } from '../db/courseApply';
 import { courseCounterText, isLastCourseDay, isMultiDayCourse, weightChanged } from '../core/course';
 import { catheterDay, catheterPlaceLabel, dayStart, hhmm, hourLabel, isNightSlot, isThirdHour, minutesIntoDay, ruDate, SLOTS, slotIndexOf } from '../core/day';
@@ -21,12 +21,12 @@ import { DayNav, DaysSheet } from './DaysSheet';
 import { ScaleListCard, ScalePickSheet, ScaleSheet } from './scales';
 import { countsByDay, type DayCounts } from '../core/audit';
 import { buildPages, DayPrintView } from './print';
-import { useNow, useRefList } from './common';
+import { useInitials, useNow, useRefList } from './common';
 import { isOffFormularyName, OFF_FORMULARY_LABEL } from '../core/formulary';
 import { rxVolume } from '../core/volume';
 import { PhotoSheet } from './PhotoSheet';
 import { HourMenu, OrderCell, OrderPlaceSheet, OrderSheet, pickForCell } from './OrderSheets';
-import { liveOrders, orderTypeOf, ORDER_TYPES } from '../core/orders';
+import { infRateMarkerText, isInfRateOrder, liveOrders, orderState, orderTypeOf, ORDER_TYPES, type OrderView } from '../core/orders';
 import { AnesSheet, AnesStartSheet, anesButtonLabel } from './AnesthesiaSheets';
 import { activeAnes, anesForDay, anesSpanText, liveAnes, type AnesSeg } from '../core/anesthesia';
 import { FreqSheet, HeaderSheet, LabSheet, MarkSheet, MonCellSheet, QuickEntry, RxSheet, BlockSheet, ShiftCommentCard, WeightSheet } from './sheets';
@@ -40,7 +40,7 @@ import { FluidsCard, FluidsSheet } from './FluidsSheet';
 export type Open =
   | { t: 'header' } | { t: 'weight' } | { t: 'freq'; rowId: string } | { t: 'rx'; rx?: Prescription }
   | { t: 'hour'; slot: number } | { t: 'orderNew'; slot: number; type?: string } | { t: 'order'; id: string }
-  | { t: 'quick'; slot: number } | { t: 'mon'; rowId: string; slot: number } | { t: 'mark'; task: Task } | { t: 'lab'; slot: number } | { t: 'inf'; infusionId: string | null } | { t: 'outcome' } | { t: 'diet' } | { t: 'days' }
+  | { t: 'quick'; slot: number } | { t: 'mon'; rowId: string; slot: number } | { t: 'mark'; task: Task } | { t: 'lab'; slot: number } | { t: 'inf'; infusionId: string | null; focusOrderId?: string } | { t: 'outcome' } | { t: 'diet' } | { t: 'days' }
   | { t: 'photo'; scope: 'patient' | 'row'; slot?: number; caption?: string }
   | { t: 'anesStart' } | { t: 'anes'; id: string }
   | { t: 'scalepick'; only?: string[]; title?: string } | { t: 'scale'; scaleId?: string; event?: MarkEvent }
@@ -181,7 +181,7 @@ export function DayScreen({ dayId, onBack, onOpen, topRight, target }: { dayId: 
         </div>
 
         <div className="blocks">
-          <InfusionsCard day={day} views={infViews} now={now} weightKg={w ? Number(w.value) : null} locked={locked} setOpen={setOpen} />
+          <InfusionsCard day={day} views={infViews} events={events} now={now} weightKg={w ? Number(w.value) : null} locked={locked} setOpen={setOpen} />
           <FluidsCard day={day} events={events} now={now} locked={locked} setOpen={setOpen} />
           <button className="card" style={{ textAlign: 'left' }} onClick={() => setOpen({ t: 'diet' })}>
             <div className="h" style={{ margin: '0 0 8px' }}><span>Диета</span><span className="link">Изменить</span></div>
@@ -220,17 +220,19 @@ function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen, infViews, 
   const orders = useMemo(() => liveOrders(events), [events]);
   const pains = useMemo(() => painBySlot(events), [events]);
   const cathCells = useMemo(() => catheterCells(catheters, day.date), [catheters, day.date]);
+  const nonInfOrders = useMemo(() => orders.filter(o => !isInfRateOrder(o)), [orders]);
+  const infRateOrders = useMemo(() => orders.filter(o => isInfRateOrder(o) && o.status === 'open'), [orders]);
   const orderTypes = useMemo(() => {
-    const known = ORDER_TYPES.filter(t => orders.some(o => o.type === t.id));
-    const extra = [...new Set(orders.map(o => o.type))].filter(id => !ORDER_TYPES.some(t => t.id === id)).map(id => orderTypeOf(id));
+    const known = ORDER_TYPES.filter(t => nonInfOrders.some(o => o.type === t.id));
+    const extra = [...new Set(nonInfOrders.map(o => o.type))].filter(id => !ORDER_TYPES.some(t => t.id === id)).map(id => orderTypeOf(id));
     return [...known, ...extra];
-  }, [orders]);
+  }, [nonInfOrders]);
   const wrap = useRef<HTMLDivElement>(null);
   const scrolled = useRef(false);
   // Переход из уведомления: прокрутить к нужному часу и строке и ненадолго подсветить клетку.
   const targeted = useRef<unknown>(null);
   // Строки разовых назначений появляются только когда такие назначения есть — ждём их.
-  const waiting = !!target?.row?.startsWith('order:') && orderTypes.length === 0;
+  const waiting = !!target?.row?.startsWith('order:') && orders.length === 0;
   useEffect(() => {
     const el = wrap.current;
     if (!el || !target || targeted.current === target || waiting) return;
@@ -238,7 +240,9 @@ function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen, infViews, 
     if (target.row?.startsWith('order:')) {
       const id = target.row.slice(6);
       const o = orders.find(x => x.id === id);
-      row = el.querySelector<HTMLElement>(`[data-row="order:${o?.type ?? ''}"]`);
+      row = o && isInfRateOrder(o) && o.infusionId
+        ? el.querySelector<HTMLElement>(`[data-row="inf:${CSS.escape(o.infusionId)}"]`)
+        : el.querySelector<HTMLElement>(`[data-row="order:${o?.type ?? ''}"]`);
     } else if (target.row) row = el.querySelector<HTMLElement>(`[data-row="${CSS.escape(target.row)}"]`);
     if (target.row?.startsWith('order:') && !orders.length) return;
     targeted.current = target;
@@ -333,7 +337,7 @@ function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen, infViews, 
         );})}
         <div className="gr sec"><div className="gl" style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>Инфузии<button className="add" disabled={locked} style={{ fontSize: 22, lineHeight: 1, padding: '0 6px' }} aria-label="Начать инфузию" onClick={() => setOpen({ t: 'inf', infusionId: null })}>+</button></div>{slots.map(i => <div key={i} className={nc(i)} style={{ minHeight: 34 }} />)}</div>
         {infViews.length === 0 && <div className="gr"><button className="gl" disabled={locked} onClick={() => setOpen({ t: 'inf', infusionId: null })}><span className="n add">+ Инфузия</span></button>{slots.map(i => <div key={i} className={nc(i)} />)}</div>}
-        {infViews.map(v => <InfLane key={v.infusionId} v={v} day={day} now={now} weightKg={weightKg} nc={nc} slots={slots} setOpen={setOpen} />)}
+        {infViews.map(v => <InfLane key={v.infusionId} v={v} day={day} now={now} weightKg={weightKg} win={win} rateOrders={infRateOrders.filter(o => o.infusionId === v.infusionId)} nc={nc} slots={slots} setOpen={setOpen} />)}
         <div className="gr" data-row="lab:labs"><div className="gl"><span className="n">Анализы</span><span className="s">касание часа — запись</span></div>
           {slots.map(i => { const e = monLatest.get(`lab|labs|${i}`); return <button key={i} className={nc(i, 'txt')} onClick={() => setOpen({ t: 'lab', slot: i })} title={e && e.status !== 'void' ? String(e.value ?? '') : undefined}>{e && e.status !== 'void' ? labCellText(e) : ''}</button>; })}</div>
         <div className="gr"><div className="gl"><span className="n">Боль</span><span className="s">шкала · балл</span></div>
@@ -390,7 +394,7 @@ function Sheets(p: { catheters: CatheterView[]; anesEvents: MarkEvent[]; outcome
     case 'cathRemove': { const c = p.catheters.find(x => x.id === open.id); return c ? <CatheterRemoveSheet day={p.day} cath={c} now={p.now} onClose={close} /> : null; }
     case 'lab': return <LabSheet day={p.day} slot={open.slot} events={p.events} onClose={close} />;
     case 'fluids': return <FluidsSheet day={p.day} patient={p.patient} events={p.events} weightKg={p.weightKg} locked={p.locked} initialStep={open.step} onClose={close} />;
-    case 'inf': return <InfusionSheet key={open.infusionId ?? 'new'} day={p.day} infusionId={open.infusionId} weightKg={p.weightKg} locked={p.locked} onClose={close} />;
+    case 'inf': return <InfusionSheet key={open.infusionId ?? 'new'} day={p.day} infusionId={open.infusionId} weightKg={p.weightKg} locked={p.locked} focusOrderId={open.focusOrderId} onClose={close} />;
     case 'outcome': return <OutcomeSheet day={p.day} patient={p.patient} outcome={p.outcome} onClose={close} />;
     case 'scalepick': return <ScalePickSheet species={p.patient?.species} only={open.only} title={open.title} onPick={id => p.setOpen({ t: 'scale', scaleId: id })} onClose={close} />;
     case 'scale': return (open.event || open.scaleId) ? <ScaleSheet day={p.day} species={p.patient?.species} scaleId={open.scaleId} existing={open.event} locked={p.locked} onClose={close} /> : null;
@@ -440,19 +444,37 @@ function AnesLane({ sg, day, now, nc, slots, setOpen }: { sg: AnesSeg; day: Pati
   );
 }
 
-/** Одна инфузия — своя полоса на сетке суток: от старта до стопа, каждый отрезок (новая скорость/состав) — отдельный блок. */
-function InfLane({ v, day, now, weightKg, nc, slots, setOpen }: { v: InfusionView; day: PatientDay; now: Date; weightKg: number | null; nc: (i: number, extra?: string) => string; slots: number[]; setOpen: (o: Open) => void }) {
+/** Одна инфузия — своя полоса на сетке суток: от старта до стопа, каждый отрезок (новая скорость/состав) — отдельный блок, паузы и плановые смены скорости. */
+function InfLane({ v, day, now, weightKg, win, rateOrders, nc, slots, setOpen }: { v: InfusionView; day: PatientDay; now: Date; weightKg: number | null; win: number | null; rateOrders: OrderView[]; nc: (i: number, extra?: string) => string; slots: number[]; setOpen: (o: Open) => void }) {
   const from = dayStart(day.date).getTime(), to = from + 24 * 3600000, nowMs = now.getTime();
   const total = infusionTotal(v, from, to, nowMs, weightKg);
-  const cur = v.current ?? v.segments[v.segments.length - 1];
+  const cur = v.current ?? v.lastRunning ?? v.segments[v.segments.length - 1];
   const name = v.segments[0].solution;
+  const planBySlot = new Map<number, OrderView>();
+  for (const o of rateOrders) planBySlot.set(o.slot, o);
   return (
-    <div className="gr inf">
+    <div className="gr inf" data-row={`inf:${v.infusionId}`}>
       <button className="gl" onClick={() => setOpen({ t: 'inf', infusionId: v.infusionId })}>
-        <span className="n">{name}</span>
-        <span className="s">{v.stoppedMs ? `стоп ${hhmm(new Date(v.stoppedMs))}` : rateText(cur)}{total.ml != null ? ` · Σ ${fmtMl(total.ml)} мл` : ''}</span>
+        <span className="n">{name}{v.pausedMs != null ? <span className="inf-badge-paused">пауза</span> : null}</span>
+        <span className="s">{v.stoppedMs ? `стоп ${hhmm(new Date(v.stoppedMs))}` : v.pausedMs != null ? `пауза ${hhmm(new Date(v.pausedMs))}` : rateText(cur)}{total.ml != null ? ` · Σ ${fmtMl(total.ml)} мл` : ''}</span>
       </button>
-      {slots.map(i => <div key={i} className={nc(i)} />)}
+      {slots.map(i => {
+        const plan = planBySlot.get(i);
+        if (!plan) return <div key={i} className={nc(i)} />;
+        const st = orderState(plan, now, win);
+        return (
+          <div key={i} className={nc(i, 'inf-plan-cell')}>
+            <button
+              className={`inf-plan ${st}`}
+              onClick={() => setOpen({ t: 'inf', infusionId: v.infusionId, focusOrderId: plan.id })}
+              title={`Плановая смена скорости в ${hhmm(plan.plannedAt)}: ${infRateMarkerText(plan)}`}
+              aria-label={`План ${infRateMarkerText(plan)} в ${hourLabel(i)}`}
+            >
+              {infRateMarkerText(plan)}
+            </button>
+          </div>
+        );
+      })}
       {v.segments.map(sg => {
         const a = Math.max(sg.startMs, from), e = Math.min(segEnd(sg, nowMs), to);
         if (e <= a && sg.endMs != null) return null;
@@ -461,25 +483,75 @@ function InfLane({ v, day, now, weightKg, nc, slots, setOpen }: { v: InfusionVie
           onClick={() => setOpen({ t: 'inf', infusionId: v.infusionId })} title={`${sg.solution}${sg.additives ? ' + ' + sg.additives : ''} · ${rateText(sg)} · с ${hhmm(new Date(sg.startMs))}${sg.endMs ? ' до ' + hhmm(new Date(sg.endMs)) : ''}`}>
           <b>{rateText(sg)}</b><small>{hhmm(new Date(sg.startMs))}</small></button>;
       })}
+      {v.pauses.map(ps => {
+        const a = Math.max(ps.startMs, from), e = Math.min(segEnd(ps, nowMs), to);
+        if (e <= a && ps.endMs != null) return null;
+        const left = (a - from) / 3600000, width = Math.max((e - a) / 3600000, 0.25);
+        return <button key={ps.eventId} className={`ibar paused ${ps.endMs == null ? 'open' : ''} ${ps.startMs < from ? 'cutl' : ''}`} style={{ left: `calc(var(--lw) + var(--cw) * ${left})`, width: `calc(var(--cw) * ${width})` }}
+          onClick={() => setOpen({ t: 'inf', infusionId: v.infusionId })} title={`Пауза · с ${hhmm(new Date(ps.startMs))}${ps.endMs ? ' до ' + hhmm(new Date(ps.endMs)) : ''}`}>
+          <b>пауза</b><small>{hhmm(new Date(ps.startMs))}</small></button>;
+      })}
     </div>
   );
 }
 
-/** Карточка «Инфузии»: список, итог объёма за сутки по каждой и общий (для баланса жидкости). */
-function InfusionsCard({ day, views, now, weightKg, locked, setOpen }: { day: PatientDay; views: InfusionView[]; now: Date; weightKg: number | null; locked: boolean; setOpen: (o: Open) => void }) {
+/** Карточка «Инфузии»: список, одно касание «Пауза / Возобновить», итог объёма за сутки по каждой и общий (для баланса жидкости). */
+function InfusionsCard({ day, views, events, now, weightKg, locked, setOpen }: { day: PatientDay; views: InfusionView[]; events: MarkEvent[]; now: Date; weightKg: number | null; locked: boolean; setOpen: (o: Open) => void }) {
+  const [me] = useInitials();
   const from = dayStart(day.date).getTime(), to = from + 24 * 3600000;
   const totals = views.map(v => infusionTotal(v, from, to, now.getTime(), weightKg));
   const sum = sumTotals(totals);
+  const openPlans = liveOrders(events).filter(o => isInfRateOrder(o) && o.status === 'open');
   const legacy = day.infusion;
   const hasLegacy = !!(legacy.solution || legacy.rate || legacy.additives);
+  const togglePause = async (v: InfusionView) => {
+    if (!me) { setOpen({ t: 'inf', infusionId: v.infusionId }); return; }
+    const t = new Date(Math.max(Date.now(), v.lastEventMs)).toISOString();
+    if (v.pausedMs != null) {
+      const base = v.lastRunning ?? v.segments[v.segments.length - 1];
+      await addInfEvent({
+        patientId: day.patientId, patientDayId: day.id, infusionId: v.infusionId, kind: 'resume', time: t, authorInitials: me,
+        solution: base.solution, additives: base.additives, rate: base.rate, rateUnit: base.rateUnit,
+      });
+    } else if (v.current) {
+      await addInfEvent({
+        patientId: day.patientId, patientDayId: day.id, infusionId: v.infusionId, kind: 'pause', time: t, authorInitials: me,
+        solution: '', additives: '', rate: '', rateUnit: '',
+      });
+    }
+  };
   return (
     <div className="card" style={{ textAlign: 'left' }}>
       <div className="h" style={{ margin: '0 0 8px' }}><span>Инфузии</span><button className="link" disabled={locked} onClick={() => setOpen({ t: 'inf', infusionId: null })}>+ Начать</button></div>
       {views.length === 0 && <div className="muted">Инфузий нет</div>}
-      {views.map((v, i) => { const cur = v.current ?? v.segments[v.segments.length - 1], t = totals[i];
-        return <button key={v.infusionId} className="infrow" onClick={() => setOpen({ t: 'inf', infusionId: v.infusionId })}>
-          <span><b>{v.segments[0].solution}</b><small className="muted">{v.stoppedMs ? `остановлена ${hhmm(new Date(v.stoppedMs))}` : `${rateText(cur)}${cur.additives ? ' · ' + cur.additives : ''}`}{v.segments.length > 1 ? ` · отрезков: ${v.segments.length}` : ''}</small></span>
-          <b className="tot">{t.ml != null ? `${fmtMl(t.ml)} мл` : '—'}{t.needsWeight ? <small className="muted">нужен вес</small> : t.notVolume && t.ml == null ? <small className="muted">{cur.rateUnit}</small> : null}</b></button>; })}
+      {views.map((v, i) => {
+        const cur = v.current ?? v.lastRunning ?? v.segments[v.segments.length - 1], t = totals[i];
+        const plans = openPlans.filter(o => o.infusionId === v.infusionId);
+        return (
+          <div key={v.infusionId} className="infrow-wrap">
+            <button className="infrow" onClick={() => setOpen({ t: 'inf', infusionId: v.infusionId })}>
+              <span>
+                <b>{v.segments[0].solution}{v.pausedMs != null ? <span className="inf-badge-paused">пауза</span> : null}</b>
+                <small className="muted">
+                  {v.stoppedMs
+                    ? `остановлена ${hhmm(new Date(v.stoppedMs))}`
+                    : v.pausedMs != null
+                      ? `на паузе с ${hhmm(new Date(v.pausedMs))} · было ${rateText(cur)}`
+                      : `${rateText(cur)}${cur.additives ? ' · ' + cur.additives : ''}`}
+                  {v.segments.length > 1 ? ` · отрезков: ${v.segments.length}` : ''}
+                  {plans.length > 0 ? ` · план ${plans.map(o => `${hhmm(o.plannedAt)} ${infRateMarkerText(o)}`).join(', ')}` : ''}
+                </small>
+              </span>
+              <b className="tot">{t.ml != null ? `${fmtMl(t.ml)} мл` : '—'}{t.needsWeight ? <small className="muted">нужен вес</small> : t.notVolume && t.ml == null ? <small className="muted">{cur.rateUnit}</small> : null}</b>
+            </button>
+            {!locked && v.stoppedMs == null && (
+              <button className={`inf-quick ${v.pausedMs != null ? 'resume' : ''}`} onClick={() => togglePause(v)}>
+                {v.pausedMs != null ? 'Возобновить' : 'Пауза'}
+              </button>
+            )}
+          </div>
+        );
+      })}
       {views.length > 0 && <div className="infsum"><span>Введено за сутки</span><b>{sum.ml != null ? `${fmtMl(sum.ml)} мл` : '—'}</b></div>}
       {views.length > 0 && sum.partial && <div className="muted small">В сумму не входят инфузии в единицах без объёма (например, мкг/кг/мин) и мл/кг/ч без веса дня.</div>}
       {hasLegacy && <div className="muted small" style={{ marginTop: 8 }}>Прежняя запись (до обновления): {legacy.solution || '—'}, {legacy.rate ? `${legacy.rate} ${legacy.rateUnit ?? ''}`.trim() : 'скорость не указана'}{legacy.additives ? `, ${legacy.additives}` : ''}</div>}

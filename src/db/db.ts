@@ -501,7 +501,7 @@ export async function recordOutcome(patientId: string, patientDayId: string, i: 
     }
     const views = buildInfusions(await db.infEvents.where('patientId').equals(patientId).toArray());
     for (const v of views) {
-      if (!v.current) continue;
+      if (!v.current && v.pausedMs == null) continue;
       const stop: InfEvent = { id: uuid(), patientId, patientDayId, infusionId: v.infusionId, kind: 'stop', time: new Date(Math.max(new Date(out.time).getTime(), v.lastEventMs)).toISOString(),
         solution: '', additives: '', rate: '', rateUnit: '', auto: true, authorInitials: i.authorInitials, createdAt: at, deviceId: dev };
       await db.infEvents.add(stop); out.stopEventIds.push(stop.id);
