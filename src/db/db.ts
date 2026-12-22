@@ -80,7 +80,7 @@ export interface InfEvent extends Stamp {
   solution: string; additives: string; rate: string; rateUnit: string; auto?: boolean;
   authorInitials: string; createdAt: string; deviceId: string; voidedAt?: string; voidedBy?: string;
 }
-export type EventKind = 'rx' | 'mon' | 'weight' | 'lab' | 'scale' | 'order' | 'anesthesia' | 'catheter' | 'fluid';
+export type EventKind = 'rx' | 'mon' | 'weight' | 'lab' | 'scale' | 'order' | 'anesthesia' | 'catheter' | 'fluid' | 'note';
 /** Отметка — только добавление, ничего не перезаписывается (готово к синхронизации нескольких устройств). */
 export interface MarkEvent extends Stamp {
   id: string; patientDayId: string; kind: EventKind; rowId: string; slot: number; time: string;
@@ -290,6 +290,16 @@ export async function saveSingleMon(input: {
     ...(note ? { note } : {}),
     ...(norms && group ? { normsVersionId: norms.id, flags } : {}),
   });
+}
+
+/** Заметка по состоянию — новое событие, прошлые не трогаются. */
+export async function addStatusNote(day: PatientDay, text: string, by: string, at = new Date()): Promise<MarkEvent> {
+  const { slotIndexOf } = await import('../core/day');
+  return addEvent({ patientDayId: day.id, kind: 'note', rowId: 'status', slot: slotIndexOf(day.date, at) ?? 0, time: at.toISOString(), value: null, status: 'done', authorInitials: by, note: text.trim() });
+}
+/** Ошибочная заметка: append-only void (rowId = id заметки). */
+export async function voidStatusNote(dayId: string, noteId: string, by: string): Promise<MarkEvent> {
+  return addEvent({ patientDayId: dayId, kind: 'note', rowId: noteId, slot: 0, time: nowIso(), value: null, status: 'void', authorInitials: by });
 }
 
 /** Аннулировать ошибочную запись одного параметра мониторинга (append-only void). */

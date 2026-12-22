@@ -1,5 +1,6 @@
 // Печатный лист суток ОРИТ: модель, клетки сетки и разбивка на страницы A4 альбом.
 // Номер «стр. N из M» ставится своей вёрсткой: в Safari / Chrome @page { @bottom-* } не даёт «из M».
+import { statusNotes } from './statusNotes';
 import { lateEntryText } from '../db/db';
 import type { EditLog, InfEvent, MarkEvent, Outcome, Patient, PatientDay, Prescription } from '../db/db';
 import { ageText } from './age';
@@ -523,8 +524,9 @@ export function buildPrintSheet(input: {
   const notes: PrintNoteRow[] = [];
   if (day.attention.trim()) notes.push({ text: `Внимание: ${day.attention.trim()}` });
   if ((day.handoverNote ?? '').trim()) notes.push({ text: `Комментарий смены: ${day.handoverNote!.trim()}` });
+  for (const n of statusNotes(events)) notes.push({ time: n.time, author: n.author, text: `Заметка (${n.shift}): ${n.text}` });
   const slotNotes = events
-    .filter(e => e.note && e.note.trim() && e.status !== 'void')
+    .filter(e => e.kind !== 'note' && e.note && e.note.trim() && e.status !== 'void')
     .sort((a, b) => a.time.localeCompare(b.time) || a.createdAt.localeCompare(b.createdAt));
   const seen = new Set<string>();
   for (const e of slotNotes) {

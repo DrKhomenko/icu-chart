@@ -1,5 +1,6 @@
 // Доска отделения и сводка передачи смены. Пороги и длительность смены не задаём:
 // окно «скоро» — 2 часа; просрочки и пропуски — по текущему листу суток (12:00–11:00).
+import { noteLine, statusNotes } from './statusNotes';
 import type { MarkEvent, Patient, PatientDay, Prescription } from '../db/db';
 import { monSlots, overdueSplit, rxSlots, stateOf } from './compute';
 import { hm, liveOrders, orderTypeOf, overdueOrders } from './orders';
@@ -37,6 +38,8 @@ export interface BoardPatient {
   skipped: ShiftItem[];
   overdueList: ShiftItem[];
   handoverNote: string;
+  /** Лента заметок по состоянию за эти сутки, строки «ЧЧ:ММ · смена · ИН · текст». */
+  notes: string[];
   /** Палата для доски. Пусто — вид не кошка и не собака, и палату не назначили. */
   ward: WardId | '';
   /** Стоящие катетеры одной строкой: «Катетер 22G · лев. передняя · 15.12 · 2-е сутки». */
@@ -162,6 +165,7 @@ export function buildBoardPatient(input: {
     skipped: skippedOnDay(rxs, events),
     overdueList: overdueListOf(day, rxs, events, now, defaultWindow),
     handoverNote: day.handoverNote ?? '',
+    notes: statusNotes(events.filter(e => e.patientDayId === day.id)).map(noteLine),
     ward: wardOf(patient),
     catheter: activeCatheters(input.catheters ?? [], now).map(c => catheterLine(c, now)).join('; '),
   };

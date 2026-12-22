@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { db, getDefaultWindow, updateWithLog } from '../db/db';
+import { db, getDefaultWindow } from '../db/db';
 import { rxsOnDay } from '../db/courseApply';
 import { buildCatheters } from '../core/catheter';
 import { buildBoardPatient, overduePhrase, sortBoard, type BoardPatient } from '../core/board';
@@ -10,7 +10,7 @@ import { CLINIC_NAME, footerLine, formatGeneratedAt, MODULE_VERSION } from '../c
 import { activeOutcome } from '../core/outcome';
 import { BrandMark } from './brand';
 import { useInitials, useNow } from './common';
-import { NeedInitials } from './sheets';
+import { NeedInitials, ShiftCommentCard } from './sheets';
 import './print.css';
 
 const MARK = `${import.meta.env.BASE_URL}brand/mark-flat.svg`;
@@ -61,7 +61,7 @@ function BoardCard({ r, onOpen }: { r: ReturnType<typeof useBoardRows>['rows'][n
       </div>
       {r.catheter && <div className="board-cath">{r.catheter}</div>}
       {r.pain && <div className="muted board-pain">боль · {r.pain.time} · {r.pain.text}</div>}
-      {r.handoverNote.trim() && <div className="board-note">{r.handoverNote}</div>}
+      {(r.notes.at(-1) || r.handoverNote.trim()) && <div className="board-note">{r.notes.at(-1) || r.handoverNote}</div>}
       {!r.ward && <div className="muted small">Откройте шапку листа и выберите стационар.</div>}
     </button>
   );
@@ -160,30 +160,7 @@ export function HandoverScreen({ onOpen, onBoard, topRight }: {
   );
 }
 
-function HandoverCard({ row, me, onOpen }: { row: BoardPatient; me: string; onOpen: (id: string) => void }) {
-  const [note, setNote] = useState(row.handoverNote);
-  const [saved, setSaved] = useState(false);
-  const noteRef = useRef(note);
-  noteRef.current = note;
-  const persist = async (value: string) => {
-    if (!me) return;
-    const rec = await db.days.get(row.dayId);
-    if (!rec) return;
-    if ((rec.handoverNote ?? '') === value) return;
-    await updateWithLog(db.days, 'сутки', rec.id, rec, { handoverNote: value }, me);
-    setSaved(true);
-  };
-  useEffect(() => {
-    if (!me) return;
-    if (note === row.handoverNote) return;
-    setSaved(false);
-    const t = setTimeout(() => { void persist(note); }, 700);
-    return () => clearTimeout(t);
-  }, [note, me, row.handoverNote, row.dayId]);
-  useEffect(() => () => {
-    const v = noteRef.current;
-    if (me && v !== row.handoverNote) void persist(v);
-  }, []);
+function HandoverCard({ row, onOpen }: { row: BoardPatient; me: string; onOpen: (id: string) => void }) {
   const active = row.rxs.filter(r => !r.cancelled);
   return (
     <div className={`card pcard sev-${row.severity || 'none'}`}>
@@ -207,10 +184,7 @@ function HandoverCard({ row, me, onOpen }: { row: BoardPatient; me: string; onOp
         </div>
       )}
       {row.overdueList.length === 0 && row.skipped.length === 0 && <div className="muted">Просрочек и пропусков за эти сутки нет.</div>}
-      <label className="handover-note">
-        <span>На что обратить внимание{saved ? <small className="handover-saved"> сохранено ✓</small> : null}</span>
-        <textarea value={note} onChange={e => setNote(e.target.value)} rows={3} />
-      </label>
+      <ShiftCommentCard day={{ id: row.dayId, date: row.dayDate, handoverNote: row.handoverNote }} />
     </div>
   );
 }
@@ -255,7 +229,7 @@ function HandoverPrint({ rows, today, generatedAt }: { rows: BoardPatient[]; tod
                     ...r.skipped.map(x => `! пропущено ${x.time} ${x.label}`),
                   ].join('; ')}</p>
                 ) : <p>Просрочек и пропусков за эти сутки нет.</p>}
-                <p>На что обратить внимание: {r.handoverNote.trim() || '________'}</p>
+                <p>На что обратить внимание: {[r.handoverNote.trim(), ...r.notes].filter(Boolean).join('; ') || '________'}</p>
               </div>
             ))}
           </div>

@@ -498,3 +498,5 @@ label[data-from-draft]:not(.field)::after,.chipbar[data-from-draft]::after,.seg[
 
 .gc.urine .sub{font-size:9.5px;letter-spacing:-.2px}
 .urine-ml{display:grid;grid-template-columns:1fr 110px;gap:8px;margin-top:8px}
+.note-row{padding:6px 0;border-top:1px solid var(--line2);white-space:pre-wrap;line-height:1.35}
+.note-row:first-of-type{border-top:0}

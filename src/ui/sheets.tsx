@@ -4,7 +4,7 @@ import { getLastRoute, latestNorms, setLastRoute } from '../db/db';
 import { CRT_OPTIONS, doseWithUnit, formatMucosa, infusionMlPerHour, INFUSION_UNITS, initialRoute, isPmNo, isPmYes, parseMucosa, PM_NO, PM_YES, showPm, visibleRoutes } from '../core/lists';
 import { FREQ_KIND_LABEL, freqByLabel, freqMaxSlots, freqSlots, tapHour, type Freq } from '../core/freq';
 import { flagsFor, groupLabel, groupOf, NORM_GROUPS, defaultGroup, type NormGroup } from '../core/norms';
-import { addEvent, db, nowIso, saveSingleMon, updateWithLog, uuid, deviceId, voidSingleMon, type MarkEvent, type Patient, type PatientDay, type Prescription } from '../db/db';
+import { addEvent, addStatusNote, voidStatusNote, db, nowIso, saveSingleMon, updateWithLog, uuid, deviceId, voidSingleMon, type MarkEvent, type Patient, type PatientDay, type Prescription } from '../db/db';
 import { calcDiuresisMlKgH, formatUrineValue, parseUrine, prevUrineSlot } from '../core/urine';
 import { applyCourseEdit, cancelCourseFrom, ensureCoursesForPatient } from '../db/courseApply';
 import { COURSE_MAX, COURSE_PRESETS, courseCounterText, isMultiDayCourse, parseCourseInput, slotsToClockHours } from '../core/course';
@@ -30,6 +30,7 @@ import { VoiceSheet } from './VoiceSheet';
 import { StoolPicker } from './stool';
 import { stoolScoreOf, stoolValue } from '../core/stoolScore';
 import { speechAvailable, startSpeech, type SpeechHandle } from './speech';
+import { statusNotes } from '../core/statusNotes';
 import { wardLabel, WARDS, type WardId } from '../core/ward';
 
 export function WardField({ value, onChange }: { value: WardId | ''; onChange: (v: WardId | '') => void }) {
@@ -47,38 +48,29 @@ export function WardField({ value, onChange }: { value: WardId | ''; onChange: (
 export function NeedInitials() { const [me] = useInitials(); return me ? null : <div style={{ margin: '12px 0' }}><div className="err" style={{ marginBottom: 8 }}>Сначала выберите, кто отмечает</div><InitialsPicker compact /></div>; }
 export function MeLine() { const [me] = useInitials(); return me ? <div className="muted small" style={{ marginTop: 10 }}>Запишется от: <b style={{ color: 'var(--txt)' }}>{me}</b></div> : null; }
 
-/** Комментарий смены на листе суток. Та же запись, что «на что обратить внимание» в передаче смены. На новые сутки не переносится. */
-export function ShiftCommentCard({ day }: { day: PatientDay }) {
+/** Лента заметок по состоянию: «+ Заметка» добавляет запись, прошлые не стираются. Старый «Комментарий смены» показывается сверху. */
+export function ShiftCommentCard({ day }: { day: Pick<PatientDay, 'id' | 'date' | 'handoverNote'> }) {
   const [me] = useInitials();
-  const [note, setNote] = useState(day.handoverNote ?? '');
+  const events = useLiveQuery(() => db.events.where('[patientDayId+kind]').equals([day.id, 'note']).toArray(), [day.id]) ?? [];
+  const notes = statusNotes(events);
+  const [open, setOpen] = useState(false);
+  const [note, setNote] = useState('');
   const [listening, setListening] = useState(false);
   const [interim, setInterim] = useState('');
   const [err, setErr] = useState('');
-  const [saved, setSaved] = useState(false);
   const handle = useRef<SpeechHandle | null>(null);
   const noteRef = useRef(note);
   noteRef.current = note;
-  const storedRef = useRef(day.handoverNote ?? '');
-  storedRef.current = day.handoverNote ?? '';
-  useEffect(() => { setNote(day.handoverNote ?? ''); }, [day.id, day.handoverNote]);
-  const persist = async (value: string) => {
-    if (!me) return;
-    const rec = await db.days.get(day.id);
-    if (!rec || (rec.handoverNote ?? '') === value) return;
-    await updateWithLog(db.days, 'сутки', rec.id, rec, { handoverNote: value }, me);
-    setSaved(true);
+  useEffect(() => () => handle.current?.stop(), []);
+  const save = async () => {
+    if (!me || !note.trim()) return;
+    handle.current?.stop(); setListening(false);
+    try { await addStatusNote(day as PatientDay, note, me); setNote(''); setOpen(false); setErr(''); } catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
   };
-  useEffect(() => {
-    if (!me || note === (day.handoverNote ?? '')) return;
-    setSaved(false);
-    const t = setTimeout(() => { void persist(note); }, 700);
-    return () => clearTimeout(t);
-  }, [note, me, day.handoverNote, day.id]);
-  useEffect(() => () => {
-    handle.current?.stop();
-    const v = noteRef.current;
-    if (me && v !== storedRef.current) void persist(v);
-  }, []);
+  const voidNote = async (id: string) => {
+    if (!me || !confirm('Отменить ошибочную заметку? Она останется в журнале.')) return;
+    try { await voidStatusNote(day.id, id, me); } catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
+  };
   const dictate = () => {
     if (listening) { handle.current?.stop(); setListening(false); setInterim(''); return; }
     if (!speechAvailable()) { setErr('Диктовка браузера недоступна. Наберите текст или диктуйте с клавиатуры iPad.'); return; }
@@ -96,15 +88,29 @@ export function ShiftCommentCard({ day }: { day: PatientDay }) {
     handle.current = h;
     setListening(true);
   };
+  const legacy = (day.handoverNote ?? '').trim();
   return (
     <div className="card shift-note">
-      <div className="h" style={{ margin: '0 0 8px' }}><span>Комментарий смены</span>{saved ? <small className="handover-saved">сохранено ✓</small> : null}</div>
-      <textarea rows={3} value={note} placeholder="Заметки врача за эту смену" aria-label="Комментарий смены" onChange={e => { setNote(e.target.value); setErr(''); }} />
-      {interim ? <div className="muted small" style={{ marginTop: 6 }}>{interim}</div> : null}
-      <div className="actions" style={{ marginTop: 8 }}><button type="button" className={`btn ${listening ? 'danger' : 'sec'}`} onClick={dictate}>{listening ? 'Остановить' : 'Надиктовать'}</button></div>
+      <div className="h" style={{ margin: '0 0 8px' }}><span>Заметки по состоянию</span>{!open && <button type="button" className="link" onClick={() => setOpen(true)}>+ Заметка</button>}</div>
+      {legacy ? <div className="note-row"><span className="muted small">Комментарий смены</span> {legacy}</div> : null}
+      {notes.map(n => (
+        <div key={n.id} className="note-row">
+          <span className="muted small">{n.time} · {n.shift}{n.author ? ' · ' + n.author : ''}</span> {n.text}
+          {me ? <button type="button" className="link muted small" style={{ marginLeft: 8 }} onClick={() => void voidNote(n.id)} aria-label="Отменить заметку">отменить</button> : null}
+        </div>
+      ))}
+      {!legacy && !notes.length && !open ? <div className="muted small">Заметок пока нет.</div> : null}
+      {open && <>
+        <textarea rows={3} value={note} autoFocus placeholder="Состояние пациента" aria-label="Новая заметка" onChange={e => { setNote(e.target.value); setErr(''); }} />
+        {interim ? <div className="muted small" style={{ marginTop: 6 }}>{interim}</div> : null}
+        <div className="actions" style={{ marginTop: 8 }}>
+          <button type="button" className="btn" disabled={!me || !note.trim()} onClick={() => void save()}>Добавить</button>
+          <button type="button" className="btn sec" onClick={dictate}>{listening ? 'Остановить' : 'Надиктовать'}</button>
+          <button type="button" className="btn sec" onClick={() => { handle.current?.stop(); setListening(false); setOpen(false); setNote(''); }}>Отмена</button>
+        </div>
+        {!me ? <NeedInitials /> : null}
+      </>}
       {err ? <div className="err">{err}</div> : null}
-      {!me ? <NeedInitials /> : null}
-      <div className="muted small" style={{ marginTop: 8 }}>Одна заметка на эти сутки, с 12:00 до 11:00. На следующие сутки не переносится.</div>
     </div>
   );
 }

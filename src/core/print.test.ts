@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import pkg from '../../package.json';
 import type { InfEvent, MarkEvent, Outcome, Patient, PatientDay, Prescription } from '../db/db';
+import { noteLine, statusNotes } from './statusNotes';
 import { MGCS_CAT_FOOTNOTE, scaleById } from './scales';
 import {
   buildPrintSheet, compactCellText, dayRangeText, filterEmptyPrintRows, footerLine, formatGeneratedAt, formatMonPrint,
@@ -282,3 +283,29 @@ describe('печатный лист суток', () => {
     expect(rows.map(r => r.label)).toEqual(['Маропитант', `Цефтриаксон (${OFF_FORMULARY_LABEL})`]);
   });
 });
+
+describe('лента заметок по состоянию', () => {
+  const n = (id: string, slot: number, time: string, note: string, by: string, deviceId = 'devA') =>
+    ({ ...ev({ kind: 'note', rowId: 'status', slot, status: 'done' }), id, time, createdAt: time, note, authorInitials: by, deviceId });
+  it('заметки разных часов и смен не перезаписывают друг друга, порядок по времени', () => {
+    const events = [n('b', 9, '2026-11-27T18:00:00Z', 'стабилен', 'ПВ', 'devB'), n('a', 0, '2026-11-27T09:00:00Z', 'рвота 1 раз', 'АК')];
+    const list = statusNotes(events);
+    expect(list.map(x => x.text)).toEqual(['рвота 1 раз', 'стабилен']);
+    expect(list.map(x => x.shift)).toEqual(['день', 'ночь']);
+    expect(noteLine(list[1])).toMatch(/^\d\d:\d\d · ночь · ПВ · стабилен$/);
+  });
+  it('ошибочная заметка гасится void-событием, остальные остаются', () => {
+    const v = { ...ev({ kind: 'note', rowId: 'a', slot: 0, status: 'void' }), id: 'v' };
+    expect(statusNotes([n('a', 0, '2026-11-27T09:00:00Z', 'ошибка', 'АК'), n('b', 1, '2026-11-27T10:00:00Z', 'ок', 'АК'), v]).map(x => x.id)).toEqual(['b']);
+  });
+  it('PDF: старый комментарий смены и лента заметок без дублей', () => {
+    const m = buildPrintSheet({
+      day: day({ handoverNote: 'старая заметка' }), patient: patient(), rxs: [], infEvents: [], outcome: null,
+      events: [n('a', 0, '2026-11-27T09:00:00Z', 'рвота 1 раз', 'АК')], now: NOW, generatedAt: NOW, defaultWindow: null,
+    });
+    expect(m.notes.filter(x => x.text?.includes('рвота'))).toHaveLength(1);
+    expect(m.notes.some(x => x.text === 'Заметка (день): рвота 1 раз' && x.author === 'АК')).toBe(true);
+    expect(m.notes.some(x => x.text?.includes('старая заметка'))).toBe(true);
+  });
+});
+
