@@ -85,6 +85,8 @@ export function DayScreen({ dayId, onBack, onOpen, topRight, target }: { dayId: 
   const [open, setOpenRaw] = useState<Open>(null);
   const [showLog, setShowLog] = useState(false);
   const [zoom, setZoom] = useState<GridZoom>(readGridZoom);
+  const { cases: anesLiveCases } = useAnesthesiaLive();
+  const [viewLiveAnes, setViewLiveAnes] = useState(false);
   const [printAt, setPrintAt] = useState(() => new Date());
   const win = getDefaultWindow();
   const syncTick = useLiveQuery(() => db.kv.get('syncTick'), []);
@@ -113,8 +115,6 @@ export function DayScreen({ dayId, onBack, onOpen, topRight, target }: { dayId: 
   const anesViews = liveAnes(anesEvents);
   const anesSegs = anesForDay(anesEvents, dayIds, day.date, now);
   const anesActive = activeAnes(anesViews);
-  const { cases: anesLiveCases } = useAnesthesiaLive();
-  const [viewLiveAnes, setViewLiveAnes] = useState(false);
   const liveAnesCase = patient ? matchAnesthesiaForPatient(anesLiveCases, patient, { caseIds: anesViews.map(v => v.caseId ?? ''), linkIds: anesViews.map(v => v.id) }) : null;
   const infViews = buildInfusions(infEvents).filter(v => overlapsDay(v, dayFrom, dayTo));
   const pPhoto = photos.filter(p => p.scope === 'patient').sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
