@@ -29,6 +29,8 @@ import { HourMenu, OrderCell, OrderPlaceSheet, OrderSheet, pickForCell } from '.
 import { infRateMarkerText, isInfRateOrder, liveOrders, orderState, orderTypeOf, ORDER_TYPES, type OrderView } from '../core/orders';
 import { AnesSheet, AnesStartSheet, anesButtonLabel } from './AnesthesiaSheets';
 import { activeAnes, anesForDay, anesSpanText, liveAnes, type AnesSeg } from '../core/anesthesia';
+import { matchAnesthesiaForPatient } from '../core/anesthesiaLive';
+import { AnesthesiaLiveBanner, AnesthesiaLiveSheet, useAnesthesiaLive } from './AnesthesiaLiveView';
 import { FreqSheet, HeaderSheet, LabSheet, MarkSheet, MonCellSheet, QuickEntry, RxSheet, BlockSheet, ShiftCommentCard, WeightSheet } from './sheets';
 import { wardLabel, wardMoveText, wardOf } from '../core/ward';
 import { CONSCIOUSNESS_SCALE_ID } from '../core/scales';
@@ -106,8 +108,12 @@ export function DayScreen({ dayId, onBack, onOpen, topRight, target }: { dayId: 
   const dayFrom = dayStart(day.date).getTime(), dayTo = dayFrom + 24 * 3600000;
   const dayIds = new Set(allDays.map(d => d.id));
   const anesEvents = allEvents.filter(e => e.kind === 'anesthesia' && dayIds.has(e.patientDayId));
+  const anesViews = liveAnes(anesEvents);
   const anesSegs = anesForDay(anesEvents, dayIds, day.date, now);
-  const anesActive = activeAnes(liveAnes(anesEvents));
+  const anesActive = activeAnes(anesViews);
+  const { cases: anesLiveCases } = useAnesthesiaLive();
+  const [viewLiveAnes, setViewLiveAnes] = useState(false);
+  const liveAnesCase = patient ? matchAnesthesiaForPatient(anesLiveCases, patient, { caseIds: anesViews.map(v => v.caseId ?? ''), linkIds: anesViews.map(v => v.id) }) : null;
   const infViews = buildInfusions(infEvents).filter(v => overlapsDay(v, dayFrom, dayTo));
   const pPhoto = photos.filter(p => p.scope === 'patient').sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
   const weights = events.filter(e => e.kind === 'weight' && e.status !== 'void').sort((a, b) => b.createdAt.localeCompare(a.createdAt));
@@ -129,6 +135,7 @@ export function DayScreen({ dayId, onBack, onOpen, topRight, target }: { dayId: 
         {topRight}
       </div>
       <div className="main">
+        {liveAnesCase && <AnesthesiaLiveBanner c={liveAnesCase} onView={() => setViewLiveAnes(true)} />}
         <div className="card">
           <DayNav day={day} days={allDays} counts={dayCounts} onOpen={onOpen} onList={() => setOpen({ t: 'days' })} />
           <div className="head" style={{ marginTop: 12 }}>
@@ -200,6 +207,7 @@ export function DayScreen({ dayId, onBack, onOpen, topRight, target }: { dayId: 
         {showLog && <div className="card log">{edits.length === 0 ? <span className="muted">Правок нет</span> : edits.map(e =>
           <div key={e.id}><b>{hhmm(e.at)} {e.authorInitials}</b> · {e.field === 'ward' ? wardMoveText(e).split(' · ')[0] : <>{e.entity}.{e.field}: <span className="muted">{e.oldValue || '∅'}</span> → {e.newValue || '∅'}</>}</div>)}</div>}
       </div>
+      {viewLiveAnes && liveAnesCase && <AnesthesiaLiveSheet caseId={liveAnesCase.id} initialCase={liveAnesCase} onClose={() => setViewLiveAnes(false)} />}
       <Sheets catheters={catheters} anesEvents={anesEvents} outcome={outcome} locked={locked} open={open} setOpen={setOpen} onOpen={onOpen} allDays={allDays} dayCounts={dayCounts} day={day} patient={patient} rxs={rxs} events={events} weightKg={w ? Number(w.value) : null} now={now} win={win} />
       </div>
       <DayPrintView pages={printPages.pages} />

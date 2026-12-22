@@ -12,6 +12,8 @@ import { BrandMark } from './brand';
 import { useInitials, useNow } from './common';
 import { MarkSheet, MonCellSheet, NeedInitials, ShiftCommentCard } from './sheets';
 import { groupPlan, planItems, type PlanItem } from '../core/plan';
+import { matchAnesthesiaForPatient, type LiveAnesthesiaCase } from '../core/anesthesiaLive';
+import { AnesthesiaLiveBanner, AnesthesiaLiveSheet, useAnesthesiaLive } from './AnesthesiaLiveView';
 import './print.css';
 
 const MARK = `${import.meta.env.BASE_URL}brand/mark-flat.svg`;
@@ -41,30 +43,34 @@ function useBoardRows(now: Date) {
     }
     return sortBoard(out);
   }, [data, now, today, win]);
-  return { rows, today, loading: data === undefined };
+  const ownerById = useMemo(() => new Map((data?.patients ?? []).map(p => [p.id, p.ownerName ?? ''])), [data]);
+  return { rows, ownerById, today, loading: data === undefined };
 }
 
-function BoardCard({ r, onOpen }: { r: ReturnType<typeof useBoardRows>['rows'][number]; onOpen: (dayId: string) => void }) {
+function BoardCard({ r, anes, onOpen, onViewAnes }: { r: ReturnType<typeof useBoardRows>['rows'][number]; anes: LiveAnesthesiaCase | null; onOpen: (dayId: string) => void; onViewAnes: (c: LiveAnesthesiaCase) => void }) {
   const tag = wardTag(r.ward);
   return (
-    <button className={'card pcard sev-' + (r.severity || 'none') + ' board-row'} style={{ textAlign: 'left' }} onClick={() => onOpen(r.dayId)}>
-      <div className="row1">
-        <b>{r.name}</b>
-        <span className="muted">{r.species}</span>
-        {r.overdue > 0 && <span className="ovd" style={{ marginLeft: 'auto' }}><b>⏱ {r.overdue} просрочено</b></span>}
-        <span className="tag" style={{ marginLeft: r.overdue > 0 ? 8 : 'auto' }}>{r.severityText}</span>
-        <span className={'wardtag' + (tag.strong ? ' inf' : '') + (tag.muted ? ' none' : '')}>{tag.icon ? <span aria-hidden="true">{tag.icon} </span> : null}{tag.text}</span>
-      </div>
-      <div className="board-meta">
-        {!r.isToday && <span className="tag">лист {ruDateShort(r.dayDate)}</span>}
-        {r.overdueList.length > 0 && <span>{overduePhrase(r.overdueList)}</span>}
-        {r.soon ? <span>скоро: {r.soon.drug} {r.soon.time}</span> : <span className="muted">в ближайшие 2 ч введений нет</span>}
-      </div>
-      {r.catheter && <div className="board-cath">{r.catheter}</div>}
-      {r.pain && <div className="muted board-pain">боль · {r.pain.time} · {r.pain.text}</div>}
-      {(r.notes.at(-1) || r.handoverNote.trim()) && <div className="board-note">{r.notes.at(-1) || r.handoverNote}</div>}
-      {!r.ward && <div className="muted small">Откройте шапку листа и выберите стационар.</div>}
-    </button>
+    <div className={'card pcard sev-' + (r.severity || 'none') + ' board-row'}>
+      <button style={{ textAlign: 'left', width: '100%' }} onClick={() => onOpen(r.dayId)}>
+        <div className="row1">
+          <b>{r.name}</b>
+          <span className="muted">{r.species}</span>
+          {r.overdue > 0 && <span className="ovd" style={{ marginLeft: 'auto' }}><b>⏱ {r.overdue} просрочено</b></span>}
+          <span className="tag" style={{ marginLeft: r.overdue > 0 ? 8 : 'auto' }}>{r.severityText}</span>
+          <span className={'wardtag' + (tag.strong ? ' inf' : '') + (tag.muted ? ' none' : '')}>{tag.icon ? <span aria-hidden="true">{tag.icon} </span> : null}{tag.text}</span>
+        </div>
+        <div className="board-meta">
+          {!r.isToday && <span className="tag">лист {ruDateShort(r.dayDate)}</span>}
+          {r.overdueList.length > 0 && <span>{overduePhrase(r.overdueList)}</span>}
+          {r.soon ? <span>скоро: {r.soon.drug} {r.soon.time}</span> : <span className="muted">в ближайшие 2 ч введений нет</span>}
+        </div>
+        {r.catheter && <div className="board-cath">{r.catheter}</div>}
+        {r.pain && <div className="muted board-pain">боль · {r.pain.time} · {r.pain.text}</div>}
+        {(r.notes.at(-1) || r.handoverNote.trim()) && <div className="board-note">{r.notes.at(-1) || r.handoverNote}</div>}
+        {!r.ward && <div className="muted small">Откройте шапку листа и выберите стационар.</div>}
+      </button>
+      {anes && <AnesthesiaLiveBanner c={anes} compact onView={() => onViewAnes(anes)} />}
+    </div>
   );
 }
 
@@ -75,7 +81,9 @@ export function BoardScreen({ onOpen, onList, onHandover, topRight }: {
   topRight: ReactNode;
 }) {
   const now = useNow();
-  const { rows, today, loading } = useBoardRows(now);
+  const { rows, ownerById, today, loading } = useBoardRows(now);
+  const { cases: anesCases } = useAnesthesiaLive();
+  const [viewAnes, setViewAnes] = useState<LiveAnesthesiaCase | null>(null);
   const [filter, setFilterRaw] = useState<BoardWardFilter>(() => readBoardWard());
   const setFilter = (v: BoardWardFilter) => { setFilterRaw(v); saveBoardWard(v); };
   const counts = useMemo(() => wardCounts(rows), [rows]);
@@ -110,11 +118,12 @@ export function BoardScreen({ onOpen, onList, onHandover, topRight }: {
           <div key={g.ward || 'none'} className="wardgroup">
             {(filter === 'all' || !g.ward) && <div className="h"><span>{g.title} · {g.rows.length}</span></div>}
             <div className="plist board-list">
-              {g.rows.map(r => <BoardCard key={r.dayId} r={r} onOpen={onOpen} />)}
+              {g.rows.map(r => <BoardCard key={r.dayId} r={r} anes={matchAnesthesiaForPatient(anesCases, { id: r.patientId, name: r.name, species: r.species, ownerName: ownerById.get(r.patientId) })} onOpen={onOpen} onViewAnes={setViewAnes} />)}
             </div>
           </div>
         ))}
       </div>
+      {viewAnes && <AnesthesiaLiveSheet caseId={viewAnes.id} initialCase={viewAnes} onClose={() => setViewAnes(null)} />}
     </>
   );
 }

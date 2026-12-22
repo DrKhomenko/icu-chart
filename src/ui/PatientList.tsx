@@ -14,6 +14,8 @@ import { BrandMark } from './brand';
 import { rxsOnDay } from '../db/courseApply';
 import { wardOf, type WardId } from '../core/ward';
 import { WardField } from './sheets';
+import { matchAnesthesiaForPatient, type LiveAnesthesiaCase } from '../core/anesthesiaLive';
+import { AnesthesiaLiveBanner, AnesthesiaLiveSheet, useAnesthesiaLive } from './AnesthesiaLiveView';
 
 export function PatientList({ onOpen, onBoard, onPlan, topRight }: { onOpen: (id: string) => void; onBoard?: () => void; onPlan?: () => void; topRight: ReactNode }) {
   const now = useNow();
@@ -25,6 +27,8 @@ export function PatientList({ onOpen, onBoard, onPlan, topRight }: { onOpen: (id
   const [creating, setCreating] = useState(false);
   const [sevDay, setSevDay] = useState<string | null>(null);
   const [showClosed, setShowClosed] = useState(false);
+  const { cases: anesCases } = useAnesthesiaLive();
+  const [viewAnes, setViewAnes] = useState<LiveAnesthesiaCase | null>(null);
   const [daysOf, setDaysOf] = useState<string | null>(null);
   const today = dayKeyFor(now);
   const plan = nextDayKey(today);
@@ -73,6 +77,7 @@ export function PatientList({ onOpen, onBoard, onPlan, topRight }: { onOpen: (id
                 </div>
                 {last!.problems && <div className="muted" style={{ marginTop: 6, fontSize: 15 }}>{last!.problems}</div>}
               </button>
+              {(() => { const live = matchAnesthesiaForPatient(anesCases, p); return live ? <AnesthesiaLiveBanner c={live} compact onView={() => setViewAnes(live)} /> : null; })()}
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
                 <button className={`sevbtn sev-${severityOf(last) || 'none'}`} onClick={() => setSevDay(last!.id)}>{severityOf(last) ? `Тяжесть: ${severityLabel(severityOf(last)).toLowerCase()}` : 'Тяжесть: не задана'}</button>
                 {!hasW && <span className="pill amber">Нет веса на эти сутки</span>}
@@ -101,6 +106,7 @@ export function PatientList({ onOpen, onBoard, onPlan, topRight }: { onOpen: (id
         </>}
       </div>
       {sevDay && data && <SeveritySheet day={data.days.find(d => d.id === sevDay)!} name={data.patients.find(p => p.id === data.days.find(d => d.id === sevDay)?.patientId)?.name ?? ''} onClose={() => setSevDay(null)} />}
+      {viewAnes && <AnesthesiaLiveSheet caseId={viewAnes.id} initialCase={viewAnes} onClose={() => setViewAnes(null)} />}
       {creating && <NewPatient onClose={() => setCreating(false)} onCreated={id => { setCreating(false); onOpen(id); }} now={now} />}
       {daysOf && data && (() => {
         const p = data.patients.find(x => x.id === daysOf);
