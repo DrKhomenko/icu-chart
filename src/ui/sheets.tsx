@@ -6,7 +6,7 @@ import { FREQ_KIND_LABEL, freqByLabel, freqMaxSlots, freqSlots, tapHour, type Fr
 import { flagsFor, groupLabel, groupOf, NORM_GROUPS, defaultGroup, type NormGroup } from '../core/norms';
 import { addEvent, addStatusNote, voidStatusNote, db, nowIso, saveSingleMon, updateWithLog, uuid, deviceId, voidSingleMon, type MarkEvent, type Patient, type PatientDay, type Prescription } from '../db/db';
 import { calcDiuresisMlKgH, formatUrineValue, parseUrine, prevUrineSlot } from '../core/urine';
-import { applyCourseEdit, cancelCourseFrom, ensureCoursesForPatient } from '../db/courseApply';
+import { applyCourseEdit, cancelCourseFrom, confirmRxByDoctor, ensureCoursesForPatient, setRxBilled } from '../db/courseApply';
 import { COURSE_MAX, COURSE_PRESETS, courseCounterText, isMultiDayCourse, parseCourseInput, slotsToClockHours } from '../core/course';
 import { HOURS, hhmm, hourLabel, SLOTS, slotStart, slotsEvery, slotIndexOf } from '../core/day';
 import { MON_ROWS, MON_ROW_BY_ID, SPECIES, STATUSES } from '../core/rows';
@@ -278,6 +278,9 @@ export function RxSheet({ day, rx, species, weightKg, onClose }: { day: PatientD
   const [slots, setSlots] = useState<number[]>(rx?.slots ?? []);
   const [firstHour, setFirstHour] = useState<number | null>(rx?.courseFirstHour ?? (rx?.slots.length ? HOURS[rx.slots[0]] : null));
   const [kind, setKind] = useState(rx?.freqKind ?? 'timed');
+  const [ownerSupply, setOwnerSupply] = useState(!!rx?.ownerSupply);
+  const [billed, setBilled] = useState(!!rx?.billed && !rx?.ownerSupply);
+  const [requireDoctorConfirm, setRequireDoctorConfirm] = useState(!!rx?.courseRequireDoctorConfirm);
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [moreRoutes, setMoreRoutes] = useState(false);
   const s = (k: keyof typeof f) => (v: string) => setF({ ...f, [k]: v });
@@ -295,35 +298,40 @@ export function RxSheet({ day, rx, species, weightKg, onClose }: { day: PatientD
     const data = { ...f, drug: f.drug.trim(), windowMin: Number(f.windowMin) || null, freqKind: kind, slots,
       doseMgKg: tab ? '' : f.doseMgKg, doseMg: tab ? f.doseMg.trim() : '', tabQty: tab ? f.tabQty.trim() : '' };
     const course = parseCourseInput({ preset: coursePreset, other: courseOther });
+    const isMulti = !!(course.courseUntilCancel || (course.courseLen ?? 1) > 1);
     const custom = curFreq && JSON.stringify(slots) !== JSON.stringify(freqSlots(curFreq, firstHour)) ? slotsToClockHours(slots) : undefined;
     const courseFields = {
       courseLen: course.courseUntilCancel ? undefined : (course.courseLen ?? 1),
       courseUntilCancel: course.courseUntilCancel || undefined,
       courseFirstHour: firstHour,
       courseCustomHours: custom,
+      courseRequireDoctorConfirm: isMulti && requireDoctorConfirm ? true : undefined,
     };
     if (rx) {
       const editCourse = {
         ...courseFields,
         courseUntilCancel: !!course.courseUntilCancel,
+        courseRequireDoctorConfirm: isMulti && requireDoctorConfirm,
         courseCustomHours: custom ?? [],
         courseOriginId: rx.courseOriginId ?? rx.id,
         courseStartDate: rx.courseStartDate ?? rx.courseDate ?? day.date,
         courseDate: rx.courseDate ?? day.date,
       };
-      await applyCourseEdit(rx, day, { ...data, ...editCourse }, me, freqs);
-      if ((course.courseUntilCancel || (course.courseLen ?? 1) > 1)) await ensureCoursesForPatient(day.patientId, freqs);
+      await applyCourseEdit(rx, day, { ...data, ownerSupply, ...editCourse }, me, freqs);
+      if (!ownerSupply && billed !== !!rx.billed) await setRxBilled(rx, day.id, billed, me);
+      if (isMulti) await ensureCoursesForPatient(day.patientId, freqs);
     } else {
       const rec: Prescription = {
         id: uuid(), patientDayId: day.id, ...data, createdAt: nowIso(), deviceId: deviceId(), cancelledAt: null, cancelledBy: null,
+        ownerSupply: ownerSupply ? true : undefined,
         ...courseFields,
         courseStartDate: day.date, courseDate: day.date,
         weightKgAtStart: weightKg != null && Number.isFinite(weightKg) ? String(weightKg) : undefined,
       };
       rec.courseOriginId = rec.id;
-      if ((course.courseLen ?? 1) === 1 && !course.courseUntilCancel) {
+      if (!isMulti) {
         delete rec.courseLen; delete rec.courseUntilCancel; delete rec.courseOriginId; delete rec.courseStartDate; delete rec.courseDate;
-        delete rec.courseFirstHour; delete rec.courseCustomHours; delete rec.weightKgAtStart;
+        delete rec.courseFirstHour; delete rec.courseCustomHours; delete rec.weightKgAtStart; delete rec.courseRequireDoctorConfirm;
       }
       await db.prescriptions.add(rec);
       await db.edits.add({ id: uuid(), entity: 'назначение', entityId: rec.id, patientDayId: day.id, field: 'создано', oldValue: '', newValue: rec.drug, authorInitials: me, at: nowIso(), deviceId: deviceId() });
@@ -335,6 +343,15 @@ export function RxSheet({ day, rx, species, weightKg, onClose }: { day: PatientD
   return (
     <Sheet title={rx ? rx.drug : 'Новое назначение'} onClose={onClose}>
       {rx?.cancelledAt && <div className="info" style={{ marginBottom: 12 }}>Отменено {new Date(rx.cancelledAt).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} · {rx.cancelledBy}</div>}
+      {rx?.awaitingDoctorConfirm && !rx.cancelledAt && (
+        <div className="rx-confirm-box" style={{ marginBottom: 12 }}>
+          <div><b>Ждёт подтверждения врача</b><div className="muted small">Назначение перенесено с прошлого дня. Выполнение заблокировано до подтверждения.</div></div>
+          <button type="button" className="btn pri sm" disabled={!me} onClick={async () => { await confirmRxByDoctor(rx, day.id, me); onClose(); }}>Подтвердить (врач)</button>
+        </div>
+      )}
+      {rx?.confirmedAt && !rx.awaitingDoctorConfirm && (
+        <div className="muted small" style={{ marginBottom: 8 }}>Подтверждено врачом · {hhmm(rx.confirmedAt)} · {rx.confirmedBy}</div>
+      )}
       <NeedInitials />
       <div className="fields">
         <div className="field w"><label>Препарат{drugs.length ? ' (можно выбрать из справочника)' : ''}</label>
@@ -411,7 +428,26 @@ export function RxSheet({ day, rx, species, weightKg, onClose }: { day: PatientD
           ? 'Только эти сутки — как раньше.'
           : 'На новые сутки (с 12:00) назначение переносится само с той же дозой, путём и кратностью. Дозу по новому весу не пересчитываем.'
       }</div>
+      {(() => {
+        const isMultiNow = coursePreset === 'until' || (coursePreset === 'other' ? (parseCourseInput({ preset: 'other', other: courseOther }).courseLen ?? 1) > 1 : coursePreset > 1);
+        return isMultiNow ? (
+          <label className="rx-flag-row">
+            <input type="checkbox" checked={requireDoctorConfirm} onChange={e => setRequireDoctorConfirm(e.target.checked)} />
+            <span><b>Перенести, но ждать врача</b><small className="muted">На новых сутках строка в янтарной рамке; выполнять нельзя до подтверждения врачом.</small></span>
+          </label>
+        ) : null;
+      })()}
       {rx && isMultiDayCourse(rx) && courseCounterText(rx, day.date, day.date) ? <div className="info" style={{ marginTop: 8 }}>{courseCounterText(rx, day.date, day.date)}</div> : null}
+      <label className="rx-flag-row">
+        <input type="checkbox" checked={ownerSupply} onChange={e => { const v = e.target.checked; setOwnerSupply(v); if (v) setBilled(false); }} />
+        <span><b>Свой препарат (принесли владельцы — не списывать)</b><small className="muted">На строке появится бейдж «Свой»; переносится на следующие сутки курса.</small></span>
+      </label>
+      {rx && !rx.cancelledAt && !ownerSupply && (
+        <label className="rx-flag-row">
+          <input type="checkbox" checked={billed} onChange={e => setBilled(e.target.checked)} />
+          <span><b>Списан (за эти сутки)</b><small className="muted">{rx.billed && rx.billedAt ? `Списан · ${hhmm(rx.billedAt)} · ${rx.billedBy ?? ''}` : 'Только за эти сутки — на следующий день списание начинается заново.'}</small></span>
+        </label>
+      )}
       <MeLine />
       <div className="actions sticky-actions">
         {rx && !rx.cancelledAt && (confirmCancel
@@ -716,7 +752,15 @@ export function MarkSheet({ day, task, rxs, events, weightKg, now, win, onClose,
         <div className="muted small">Назначил: {rx.prescribedBy} · вес дня: {weightKg ? `${String(weightKg).replace('.', ',')} кг` : 'не внесён'}</div>
         {prescribed?.ok && <div style={{ marginTop: 6 }}>К введению: <b>{prescribed.text}</b></div>}
         {prescribed && !prescribed.ok && <div className="muted small" style={{ marginTop: 6 }}>{prescribed.reason}</div>}</div>
-      {closed && last ? <>
+      {rx.awaitingDoctorConfirm && !rx.cancelledAt ? <>
+        <div className="rx-confirm-box" style={{ marginTop: 12 }}>
+          <div><b>Назначение ждёт подтверждения врача</b><div className="muted small">Перенесено с прошлого дня. Отметить выполнение нельзя, пока врач не подтвердит.</div></div>
+        </div>
+        <NeedInitials />
+        {err && <div className="err">{err}</div>}
+        <MeLine />
+        <div className="actions"><button className="btn pri" disabled={!me} onClick={async () => { try { await confirmRxByDoctor(rx, day.id, me); setErr(''); } catch (e) { setErr(e instanceof Error ? e.message : String(e)); } }}>Подтвердить (врач)</button></div>
+      </> : closed && last ? <>
         <div className="info" style={{ marginTop: 10 }}>
           {last.status === 'done' ? <>Сделано в <b>{hhmm(last.time)}</b> · <b>{last.authorInitials}</b>{last.value ? <> · {String(last.value)}</> : null}</>
             : <>Пропущено · <b>{last.authorInitials}</b> · причина: <b>{last.reason}</b></>}

@@ -46,6 +46,9 @@ function copyOnDay(src: Prescription, day: PatientDay, freqs: readonly Freq[], s
     courseOriginId: origin, courseStartDate: start, courseDate: day.date,
     courseFirstHour: src.courseFirstHour ?? (src.slots.length ? slotsToClockHours(src.slots)[0] ?? null : null),
     courseCustomHours: sanitizeCustomHours(src, freqs), weightKgAtStart: src.weightKgAtStart,
+    ownerSupply: src.ownerSupply ? true : undefined,
+    courseRequireDoctorConfirm: src.courseRequireDoctorConfirm ? true : undefined,
+    awaitingDoctorConfirm: day.date !== start && src.courseRequireDoctorConfirm ? true : undefined,
   };
 }
 
@@ -135,6 +138,7 @@ export type RxClinicalPatch = Partial<Pick<Prescription,
   'frequency' | 'freqKind' | 'slots' | 'windowMin' | 'prescribedBy' |
   'courseLen' | 'courseUntilCancel' | 'courseOriginId' | 'courseStartDate' | 'courseDate' |
   'courseFirstHour' | 'courseCustomHours' |
+  'ownerSupply' | 'courseRequireDoctorConfirm' |
   'cancelledAt' | 'cancelledBy'
 >>;
 
@@ -166,6 +170,18 @@ export async function applyCourseEdit(rx: Prescription, day: PatientDay, patch: 
         if (str(old) === str(v)) continue;
         changes[k] = v;
         logs.push(log(rec.id, dayId, k, str(old), str(v), author));
+      }
+      // «Свой» и «Списан» взаимоисключающие: при включении «Свой» снимаем отметку списания.
+      if (next.ownerSupply === true && rec.billed) {
+        changes.billed = false; changes.billedAt = null; changes.billedBy = null;
+        logs.push(log(rec.id, dayId, 'списан', 'да', 'нет', author));
+      }
+      if (rec.id !== rx.id) {
+        if (next.courseRequireDoctorConfirm === true && !rec.confirmedAt && !rec.awaitingDoctorConfirm) {
+          changes.awaitingDoctorConfirm = true;
+        } else if (next.courseRequireDoctorConfirm === false && rec.awaitingDoctorConfirm) {
+          changes.awaitingDoctorConfirm = false;
+        }
       }
       if (Object.keys(changes).length) await db.prescriptions.update(rec.id, changes as never);
     };
@@ -203,6 +219,32 @@ export async function applyCourseEdit(rx: Prescription, day: PatientDay, patch: 
 /** Отмена с этих суток: эта запись и все будущие снимки. Прошлые сутки и их отметки не трогаем. */
 export async function cancelCourseFrom(rx: Prescription, day: PatientDay, author: string, at = nowIso()): Promise<void> {
   await applyCourseEdit(rx, day, { cancelledAt: at, cancelledBy: author }, author);
+}
+
+/** Отметить или снять списание препарата клиники только за эти сутки (на следующие сутки не переносится). */
+export async function setRxBilled(rx: Prescription, dayId: string, billed: boolean, author: string): Promise<void> {
+  if (!author.trim()) throw new Error('Выберите инициалы');
+  await db.transaction('rw', db.prescriptions, db.edits, async () => {
+    const cur = await db.prescriptions.get(rx.id);
+    if (!cur) return;
+    if (billed && cur.ownerSupply) throw new Error('Свой препарат не списывается');
+    if (billed && cur.cancelledAt) throw new Error('Отменённое назначение не списывается');
+    if (!!cur.billed === billed) return;
+    const at = billed ? nowIso() : null;
+    await db.prescriptions.update(cur.id, { billed, billedAt: at, billedBy: billed ? author : null });
+    await db.edits.add(log(cur.id, dayId, 'списан', cur.billed ? 'да' : 'нет', billed ? 'да' : 'нет', author));
+  });
+}
+
+/** Подтвердить врачом перенесённое назначение (снимает янтарную рамку и разблокирует выполнение). */
+export async function confirmRxByDoctor(rx: Prescription, dayId: string, author: string): Promise<void> {
+  if (!author.trim()) throw new Error('Выберите инициалы');
+  await db.transaction('rw', db.prescriptions, db.edits, async () => {
+    const cur = await db.prescriptions.get(rx.id);
+    if (!cur || !cur.awaitingDoctorConfirm) return;
+    await db.prescriptions.update(cur.id, { awaitingDoctorConfirm: false, confirmedAt: nowIso(), confirmedBy: author });
+    await db.edits.add(log(cur.id, dayId, 'подтверждено врачом', 'ждёт врача', author, author));
+  });
 }
 
 /** Дописать снимки курса на уже существующих последующих сутках (создали курс на 5 дней, а листы уже заведены). */

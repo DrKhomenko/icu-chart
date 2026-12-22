@@ -521,3 +521,18 @@ label[data-from-draft]:not(.field)::after,.chipbar[data-from-draft]::after,.seg[
 .inf-plan-btns{display:flex;gap:6px;flex:none}
 .btn.sm{min-height:36px;padding:0 12px;font-size:14px;border-radius:10px}
 .segrow.paused{border-left:3px dashed var(--mut)}
+.rx-badges{display:flex;flex-wrap:wrap;gap:4px;margin:4px 0 2px}
+.pill.own{background:var(--txt);color:var(--bg);border:1.5px solid var(--txt);letter-spacing:.2px}
+.pill.billed{background:var(--field);color:var(--mut);border:1px solid var(--line2);font-weight:600}
+.gr.rx-awaiting{box-shadow:inset 0 0 0 2px var(--amber);border-radius:6px}
+.gr.rx-awaiting .gl{background:color-mix(in srgb,var(--amber) 14%,var(--card));box-shadow:inset 3px 0 0 var(--amber)}
+.rx-confirm-box{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:12px 14px;border-radius:14px;background:color-mix(in srgb,var(--amber) 14%,var(--card));border:1.5px solid color-mix(in srgb,var(--amber) 55%,transparent)}
+.rx-flag-row{display:flex;align-items:flex-start;gap:10px;margin-top:12px;padding:10px 12px;border-radius:12px;background:var(--field);cursor:pointer}
+.rx-flag-row input{width:20px;height:20px;flex:none;margin-top:2px;accent-color:var(--blue)}
+.rx-flag-row span{display:flex;flex-direction:column;gap:2px;font-size:14px}
+.bill-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
+.bill-row:last-of-type{border-bottom:0}
+.bill-info{flex:1;min-width:0;text-align:left;display:flex;flex-direction:column;gap:2px}
+.bill-info b{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bill-btn{flex:none;min-height:36px;padding:0 12px;border-radius:10px;font-size:13px;font-weight:600;background:var(--field);color:var(--txt);border:1px solid var(--line2);white-space:nowrap}
+.bill-btn.on{background:color-mix(in srgb,var(--blue) 14%,var(--card));color:var(--blue);border-color:color-mix(in srgb,var(--blue) 40%,transparent)}

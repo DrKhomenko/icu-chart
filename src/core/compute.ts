@@ -44,6 +44,11 @@ export function stateOf(task: Task, day: PatientDay, rxs: Prescription[], events
     const rx = rxs.find(r => r.id === task.rowId);
     planned = !!rx && rxSlots(rx, day.date).includes(task.slot);
     if (rx?.windowMin) windowMin = rx.windowMin;
+    if (rx?.awaitingDoctorConfirm) {
+      const st = cellState({ planned, slotStart: slotStart(day.date, task.slot), windowMin, now, marks });
+      if (st === 'done' || st === 'skipped') return st;
+      return planned ? 'planned' : 'none';
+    }
   } else planned = monSlots(day, task.rowId).includes(task.slot);
   return cellState({ planned, slotStart: slotStart(day.date, task.slot), windowMin, now, marks });
 }
@@ -70,7 +75,7 @@ export function overdueSplit(day: PatientDay, rxs: Prescription[], events: MarkE
 }
 /** Следующее незакрытое назначение этого пациента в том же часе (проход по часу). */
 export function nextRxInHour(after: Task, day: PatientDay, rxs: Prescription[], events: MarkEvent[], now: Date, defaultWindow: number | null): Task | null {
-  const list = rxs.filter(r => rxSlots(r, day.date).includes(after.slot));
+  const list = rxs.filter(r => !r.awaitingDoctorConfirm && rxSlots(r, day.date).includes(after.slot));
   const i = list.findIndex(r => r.id === after.rowId);
   for (const r of [...list.slice(i + 1), ...list.slice(0, Math.max(i, 0))]) {
     const t: Task = { kind: 'rx', rowId: r.id, slot: after.slot };

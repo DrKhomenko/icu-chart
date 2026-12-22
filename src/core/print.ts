@@ -439,7 +439,7 @@ export function buildPrintSheet(input: {
     const last = isMultiDayCourse(rx) && isLastCourseDay(rx, day.date, startDateOf(rx, day.date));
     const drug = drugs.find(d => d.name.toLowerCase() === rx.drug.trim().toLowerCase());
     const vol = rxVolume(rx, weightKg, drug);
-    const parts = [rxLine(rx), vol?.ok ? vol.text : '', cnt ? (last ? `${cnt} · последние сутки` : cnt) : '', rx.cancelledAt ? 'отменено' : '', weightChanged(rx, weightKg) ? 'вес изменился — проверьте дозу' : ''].filter(Boolean);
+    const parts = [rxLine(rx), vol?.ok ? vol.text : '', rx.ownerSupply ? 'Свой' : '', !rx.ownerSupply && rx.billed ? 'Списан' : '', rx.awaitingDoctorConfirm && !rx.cancelledAt ? 'Ждёт врача' : '', cnt ? (last ? `${cnt} · последние сутки` : cnt) : '', rx.cancelledAt ? 'отменено' : '', weightChanged(rx, weightKg) ? 'вес изменился — проверьте дозу' : ''].filter(Boolean);
     gridRows.push({
       id: `rx-${rx.id}`,
       kind: 'rx',

@@ -65,6 +65,18 @@ export interface Prescription extends Stamp {
   courseCustomHours?: number[];
   /** Вес на момент назначения; на новых сутках дозу не пересчитываем. */
   weightKgAtStart?: string;
+  /** Свой препарат (принесли владельцы — не списывать). Переносится на следующие сутки курса. */
+  ownerSupply?: boolean;
+  /** Препарат клиники списан за эти сутки (на следующие сутки не переносится). */
+  billed?: boolean;
+  billedAt?: string | null;
+  billedBy?: string | null;
+  /** Курс: при переносе на новые сутки требовать подтверждения врачом. */
+  courseRequireDoctorConfirm?: boolean;
+  /** Назначение перенесено с прошлого дня и ждёт подтверждения врачом — выполнение заблокировано. */
+  awaitingDoctorConfirm?: boolean;
+  confirmedAt?: string | null;
+  confirmedBy?: string | null;
 }
 /** Исход пациента. Не стирается: отмена — пометка voidedAt с причиной и записью в журнале. */
 export interface Outcome extends Stamp {
@@ -252,8 +264,14 @@ export function lateEntryText(e: { lateEntry?: { savedAt: string; by: string } |
   return 'внесено позже · ' + hm + (e.lateEntry.by ? ' · ' + e.lateEntry.by : '');
 }
 
+export const AWAITING_DOCTOR_ERR = 'Назначение ждёт подтверждения врача';
+
 export async function addEvent(e: Omit<MarkEvent, 'id' | 'createdAt' | 'deviceId'>): Promise<MarkEvent> {
   if ((await db.days.get(e.patientDayId))?.closedAt) throw new Error(CLOSED_ERR);
+  if (e.kind === 'rx' && e.status !== 'void') {
+    const rx = await db.prescriptions.get(e.rowId);
+    if (rx?.awaitingDoctorConfirm) throw new Error(AWAITING_DOCTOR_ERR);
+  }
   const ev: MarkEvent = { ...e, id: uuid(), createdAt: nowIso(), deviceId: deviceId() };
   const late = await lateEntryFor(ev);
   if (late) ev.lateEntry = late;
