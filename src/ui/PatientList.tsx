@@ -15,7 +15,7 @@ import { rxsOnDay } from '../db/courseApply';
 import { wardOf, type WardId } from '../core/ward';
 import { WardField } from './sheets';
 
-export function PatientList({ onOpen, onBoard, topRight }: { onOpen: (id: string) => void; onBoard?: () => void; topRight: ReactNode }) {
+export function PatientList({ onOpen, onBoard, onPlan, topRight }: { onOpen: (id: string) => void; onBoard?: () => void; onPlan?: () => void; topRight: ReactNode }) {
   const now = useNow();
   const syncTick = useLiveQuery(() => db.kv.get('syncTick'), []);
   const data = useLiveQuery(async () => {
@@ -54,6 +54,7 @@ export function PatientList({ onOpen, onBoard, topRight }: { onOpen: (id: string
           <span className="muted dayrange"><span className="full">Сутки {ruDate(today)} · <span className="nowrap">12:00–11:00</span></span><span className="short">Сутки {ruDateShort(today)} · <span className="nowrap">12–11</span></span></span>
           <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
             {onBoard && <button className="btn sec" type="button" onClick={onBoard}>Доска</button>}
+            {onPlan && <button className="btn sec" type="button" onClick={onPlan}>План по часам</button>}
             {active.some(r => r.last!.date === today && !r.planned) && <button className="btn sec" type="button" onClick={() => void createPlannedDays(today, plan)}>Листы с 12:00</button>}
             <button className="btn pri" onClick={() => setCreating(true)}>+ Пациент</button>
           </div>

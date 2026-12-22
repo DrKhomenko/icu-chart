@@ -536,3 +536,9 @@ label[data-from-draft]:not(.field)::after,.chipbar[data-from-draft]::after,.seg[
 .bill-info b{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .bill-btn{flex:none;min-height:36px;padding:0 12px;border-radius:10px;font-size:13px;font-weight:600;background:var(--field);color:var(--txt);border:1px solid var(--line2);white-space:nowrap}
 .bill-btn.on{background:color-mix(in srgb,var(--blue) 14%,var(--card));color:var(--blue);border-color:color-mix(in srgb,var(--blue) 40%,transparent)}
+
+.plan-h{margin:16px 4px 6px;font-weight:600;color:var(--muted,#6b7280)}.plan-h.ovd-h{color:#1e3a8a}
+.plan-row{display:flex;align-items:baseline;gap:6px;width:100%;text-align:left;margin-bottom:6px;padding:10px 14px}
+.plan-t{font-variant-numeric:tabular-nums;color:var(--muted,#6b7280);min-width:44px}
+.plan-row.wait{border:1.5px solid var(--amber)}.plan-wait{margin-left:auto;color:var(--amber);font-weight:600;font-size:13px}
+.plan-row.late{border-left:4px solid #1e3a8a}.plan-row.late .plan-t{color:#1e3a8a;font-weight:600}

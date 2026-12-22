@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { PatientList } from './PatientList';
 import { DayScreen } from './DayScreen';
-import { BoardScreen, HandoverScreen } from './board';
+import { BoardScreen, HandoverScreen, PlanScreen } from './board';
 import { Field, InitialsPicker, Sheet, useInitials } from './common';
 import { getDefaultWindow, seedApprovedReference, setDefaultWindow } from '../db/db';
 import { NormsSheet } from './NormsSheet';
@@ -23,7 +23,7 @@ function applyTheme(t: string) { document.documentElement.classList.toggle('dark
 
 export function App() {
   const [dayId, setDayId] = useState<string | null>(() => sessionStorage.getItem('icu.open'));
-  const [home, setHome] = useState<'list' | 'board' | 'handover'>('list');
+  const [home, setHome] = useState<'list' | 'board' | 'handover' | 'plan'>('list');
   const [me] = useInitials();
   const [sheet, setSheet] = useState<'' | 'me' | 'settings' | 'norms' | 'ref' | 'lists' | 'approved' | 'audit'>('');
   const [theme, setTheme] = useState(() => localStorage.getItem('icu.theme') || 'light');
@@ -55,11 +55,13 @@ export function App() {
       <BackupBanner />
       {dayId
         ? <DayScreen target={target && target.dayId === dayId ? target : null} dayId={dayId} onBack={() => { setDayId(null); setTarget(null); }} onOpen={setDayId} topRight={topRight} />
+        : home === 'plan'
+          ? <PlanScreen onOpen={setDayId} onList={() => setHome('list')} topRight={topRight} />
         : home === 'board'
           ? <BoardScreen onOpen={setDayId} onList={() => setHome('list')} onHandover={() => setHome('handover')} topRight={topRight} />
           : home === 'handover'
             ? <HandoverScreen onOpen={setDayId} onBoard={() => setHome('board')} topRight={topRight} />
-            : <PatientList onOpen={setDayId} onBoard={() => setHome('board')} topRight={topRight} />}
+            : <PatientList onOpen={setDayId} onBoard={() => setHome('board')} onPlan={() => setHome('plan')} topRight={topRight} />}
       {ret && <AnesReturnSheet r={ret} onClose={closeRet} />}
       {sheet === 'me' && <Sheet title="Кто отмечает" onClose={() => setSheet('')}><InitialsPicker /></Sheet>}
       {sheet === 'ref' && <ReferenceSheet onClose={() => setSheet('')} />}

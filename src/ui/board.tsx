@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { db, getDefaultWindow } from '../db/db';
+import { db, getDefaultWindow, type MarkEvent, type PatientDay, type Prescription } from '../db/db';
 import { rxsOnDay } from '../db/courseApply';
 import { buildCatheters } from '../core/catheter';
 import { buildBoardPatient, overduePhrase, sortBoard, type BoardPatient } from '../core/board';
@@ -10,7 +10,8 @@ import { CLINIC_NAME, footerLine, formatGeneratedAt, MODULE_VERSION } from '../c
 import { activeOutcome } from '../core/outcome';
 import { BrandMark } from './brand';
 import { useInitials, useNow } from './common';
-import { NeedInitials, ShiftCommentCard } from './sheets';
+import { MarkSheet, MonCellSheet, NeedInitials, ShiftCommentCard } from './sheets';
+import { groupPlan, planItems, type PlanItem } from '../core/plan';
 import './print.css';
 
 const MARK = `${import.meta.env.BASE_URL}brand/mark-flat.svg`;
@@ -240,5 +241,64 @@ function HandoverPrint({ rows, today, generatedAt }: { rows: BoardPatient[]; tod
         </section>
       ))}
     </div>
+  );
+}
+
+/** «План по часам»: что сделать по всем активным пациентам на текущих сутках. */
+export function PlanScreen({ onOpen, onList, topRight }: { onOpen: (dayId: string) => void; onList: () => void; topRight: ReactNode }) {
+  const now = useNow();
+  const today = dayKeyFor(now);
+  const win = getDefaultWindow();
+  const syncTick = useLiveQuery(() => db.kv.get('syncTick'), []);
+  const data = useLiveQuery(async () => {
+    const [patients, days, rxs, events, outcomes] = await Promise.all([
+      db.patients.toArray(), db.days.toArray(), db.prescriptions.toArray(), db.events.toArray(), db.outcomes.toArray(),
+    ]);
+    return { patients, days, rxs, events, outcomes };
+  }, [syncTick?.value]);
+  const [open, setOpen] = useState<PlanItem | null>(null);
+  const ctx = useMemo(() => {
+    const m = new Map<string, { day: PatientDay; rxs: Prescription[]; events: MarkEvent[]; species: string; weightKg: number | null }>();
+    const items: PlanItem[] = [];
+    if (!data) return { m, items };
+    for (const p of data.patients) {
+      if (activeOutcome(data.outcomes.filter(o => o.patientId === p.id))) continue;
+      const day = data.days.filter(d => d.patientId === p.id && d.date === today && !d.closedAt).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+      if (!day) continue;
+      const events = data.events.filter(e => e.patientDayId === day.id);
+      const rxs = rxsOnDay(day, data.rxs, data.days);
+      const w = events.filter(e => e.kind === 'weight' && e.status !== 'void').sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+      m.set(day.id, { day, rxs, events, species: p.species, weightKg: w ? Number(w.value) : null });
+      items.push(...planItems(day, p.name, rxs, events, now, win));
+    }
+    return { m, items };
+  }, [data, now, today, win]);
+  const g = groupPlan(ctx.items);
+  const tap = (it: PlanItem) => (it.kind === 'order' ? onOpen(it.dayId) : setOpen(it));
+  const line = (it: PlanItem) => (
+    <button key={it.key} type="button" className={'card plan-row' + (it.wait ? ' wait' : it.overdue ? ' late' : '')} onClick={() => tap(it)}>
+      <span className="plan-t">{it.time}</span><b>{it.label}</b><span className="muted"> · {it.patient}</span>
+      {it.wait && <span className="plan-wait">Ждёт врача</span>}
+    </button>
+  );
+  const c = open && ctx.m.get(open.dayId);
+  return (
+    <>
+      <div className="top"><BrandMark /><h1>План по часам</h1>{topRight}</div>
+      <div className="main">
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '4px 4px 14px', gap: 8 }}>
+          <span className="muted dayrange">Сутки {ruDateShort(today)} · <span className="nowrap">12:00–11:00</span></span>
+          <button className="link" type="button" onClick={onList}>Пациенты</button>
+        </div>
+        <NeedInitials />
+        {data === undefined && <div className="muted">Загрузка…</div>}
+        {data && ctx.items.length === 0 && <div className="empty">На текущие сутки всё выполнено.</div>}
+        {g.overdue.length > 0 && <div className="plan-h ovd-h">Просрочено · {g.overdue.length}</div>}
+        {g.overdue.map(line)}
+        {g.hours.map(h => <div key={h.slot}><div className="plan-h">{h.time}</div>{h.items.map(line)}</div>)}
+      </div>
+      {open && c && open.kind === 'rx' && <MarkSheet day={c.day} task={{ kind: 'rx', rowId: open.rowId, slot: open.slot }} rxs={c.rxs} events={c.events} weightKg={c.weightKg} now={now} win={win} onClose={() => setOpen(null)} onNext={() => setOpen(null)} />}
+      {open && c && open.kind === 'mon' && <MonCellSheet day={c.day} rowId={open.rowId} slot={open.slot} events={c.events} species={c.species} weightKg={c.weightKg} onClose={() => setOpen(null)} onFreq={() => { setOpen(null); onOpen(open.dayId); }} />}
+    </>
   );
 }
