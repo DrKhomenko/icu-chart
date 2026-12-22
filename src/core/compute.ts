@@ -1,6 +1,6 @@
 // Сводка клеток суток пациента — для сетки, счётчика просрочек и перехода к следующей задаче.
-import type { MarkEvent, PatientDay, Prescription } from '../db/db';
-import { slotStart, slotsEvery, SLOTS } from './day';
+import type { MarkEvent, PatientDay, Prescription, RowFreq } from '../db/db';
+import { hourLabel, slotStart, slotsEvery, SLOTS } from './day';
 import { cellState, type CellState } from './state';
 import { MON_ROWS } from './rows';
 import { overdueOrders } from './orders';
@@ -12,10 +12,28 @@ export function rxSlots(rx: Prescription, dayKey: string): number[] {
 }
 export function monSlots(day: PatientDay, rowId: string): number[] {
   const f = day.rowFreq[rowId];
-  const all = f ? slotsEvery(f.everyH, f.fromHour) : [];
+  const all = f
+    ? (Array.isArray(f.slots) && f.slots.length > 0
+        ? [...new Set(f.slots.filter(i => Number.isInteger(i) && i >= 0 && i < SLOTS))].sort((a, b) => a - b)
+        : slotsEvery(f.everyH, f.fromHour))
+    : [];
   // После исхода плановые замеры не создаются (не будут просрочены).
   const c = day.closedAt ? new Date(day.closedAt).getTime() : null;
   return c == null ? all : all.filter(i => slotStart(day.date, i).getTime() < c);
+}
+export function rowFreqLabel(f: RowFreq | undefined): { full: string; short: string } {
+  if (!f) return { full: 'кратность не задана', short: '' };
+  if (Array.isArray(f.slots) && f.slots.length > 0) {
+    const sorted = [...new Set(f.slots.filter(i => Number.isInteger(i) && i >= 0 && i < SLOTS))].sort((a, b) => a - b);
+    if (sorted.length === 0) return { full: 'кратность не задана', short: '' };
+    const every = f.everyH && f.fromHour != null ? slotsEvery(f.everyH, f.fromHour) : [];
+    if (every.length === sorted.length && every.every((x, i) => x === sorted[i])) {
+      return { full: `каждые ${f.everyH} ч с ${f.fromHour}:00`, short: ` · ${f.everyH} ч` };
+    }
+    return { full: `в ${sorted.map(hourLabel).join(', ')}`, short: ` · ${sorted.length}×` };
+  }
+  if (f.everyH) return { full: `каждые ${f.everyH} ч с ${f.fromHour}:00`, short: ` · ${f.everyH} ч` };
+  return { full: 'кратность не задана', short: '' };
 }
 export interface Task { kind: 'rx' | 'mon'; rowId: string; slot: number }
 

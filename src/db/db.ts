@@ -33,7 +33,7 @@ export interface Catheter {
   /** Кто поставил. Нет у старых записей. */
   placedBy?: string;
 }
-export interface RowFreq { everyH: number | null; fromHour: number | null }
+export interface RowFreq { everyH: number | null; fromHour: number | null; slots?: number[] }
 export interface Infusion { solution: string; rate: string; rateUnit?: string; additives: string }
 export interface Diet { diet: string; dailyVolume: string; feedings: string; portion: string; percentRer: string; water: string }
 export interface PatientDay extends Stamp {
@@ -259,6 +259,51 @@ export async function addEvent(e: Omit<MarkEvent, 'id' | 'createdAt' | 'deviceId
   if (late) ev.lateEntry = late;
   await db.events.add(ev);
   return ev;
+}
+
+/** Сохранить один параметр мониторинга в клетке (slot) без переноса прошлых значений и без касания соседних параметров. */
+export async function saveSingleMon(input: {
+  day: PatientDay;
+  rowId: string;
+  slot: number;
+  value: MonValue;
+  authorInitials: string;
+  species?: string;
+  note?: string;
+  time?: Date;
+}): Promise<MarkEvent> {
+  const { flagsFor, groupOf } = await import('../core/norms');
+  const norms = await latestNorms();
+  const group = groupOf(input.day, input.species);
+  const flags = norms && group ? flagsFor(input.rowId, input.value, norms.data, group) : {};
+  const note = input.note?.trim();
+  return addEvent({
+    patientDayId: input.day.id,
+    kind: 'mon',
+    rowId: input.rowId,
+    slot: input.slot,
+    time: (input.time ?? new Date()).toISOString(),
+    value: input.value,
+    status: 'done',
+    carried: false,
+    authorInitials: input.authorInitials,
+    ...(note ? { note } : {}),
+    ...(norms && group ? { normsVersionId: norms.id, flags } : {}),
+  });
+}
+
+/** Аннулировать ошибочную запись одного параметра мониторинга (append-only void). */
+export async function voidSingleMon(dayId: string, rowId: string, slot: number, authorInitials: string): Promise<MarkEvent> {
+  return addEvent({
+    patientDayId: dayId,
+    kind: 'mon',
+    rowId,
+    slot,
+    time: nowIso(),
+    value: null,
+    status: 'void',
+    authorInitials,
+  });
 }
 
 const str = (v: unknown) => v == null ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v);

@@ -3,7 +3,8 @@
 import { lateEntryText } from '../db/db';
 import type { EditLog, InfEvent, MarkEvent, Outcome, Patient, PatientDay, Prescription } from '../db/db';
 import { ageText } from './age';
-import { overdueCount, monSlots, rxSlots, stateOf } from './compute';
+import { overdueCount, monSlots, rowFreqLabel, rxSlots, stateOf } from './compute';
+import { urineCellDisplay } from './urine';
 import { courseCounterText, isLastCourseDay, isMultiDayCourse, startDateOf, weightChanged } from './course';
 import { catheterPlaceLabel, hhmm, hourLabel, HOURS, isNightSlot, isThirdHour, nextDayKey, ruDateShort, SLOTS } from './day';
 import { buildInfusions, fmtMl, infusionTotal, rateText, sumTotals } from './infusion';
@@ -177,12 +178,21 @@ function emptyCells(): PrintCell[] {
   }));
 }
 
-export function formatMonPrint(value: MarkEvent['value'], rowId: string, flags?: MarkEvent['flags']): { text: string; sub?: string; oor: boolean } {
+export function formatMonPrint(
+  value: MarkEvent['value'],
+  rowId: string,
+  flags?: MarkEvent['flags'],
+  urineCtx?: { slot?: number; weightKg?: number | null; events?: readonly MarkEvent[] },
+): { text: string; sub?: string; oor: boolean } {
   const ar = (k: string) => (flags?.[k] === 'up' ? '↑' : flags?.[k] === 'down' ? '↓' : '');
   const oor = !!flags && Object.keys(flags).length > 0;
   const row = MON_ROW_BY_ID[rowId];
   if (value == null) return { text: '', oor: false };
   if (typeof value === 'string') {
+    if (rowId === 'urine') {
+      const u = urineCellDisplay(value, urineCtx);
+      return { text: u.main + ar(rowId), sub: u.sub, oor };
+    }
     const main = (row?.kind === 'pm' ? showPm(value) : value) + ar(rowId);
     return { text: main, oor };
   }
@@ -262,15 +272,22 @@ export function filterEmptyPrintRows(rows: PrintGridRow[]): PrintGridRow[] {
 
 function latestByKey(events: readonly MarkEvent[]): Map<string, MarkEvent> {
   const m = new Map<string, MarkEvent>();
-  const list = events.filter(e => e.status !== 'void').slice().sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  const list = events.slice().sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   for (const e of list) m.set(`${e.kind}|${e.rowId}|${e.slot}`, e);
   return m;
 }
 
-function monCell(e: MarkEvent | undefined, rowId: string, slot: number, planned: boolean, st: string): PrintCell {
+function monCell(
+  e: MarkEvent | undefined,
+  rowId: string,
+  slot: number,
+  planned: boolean,
+  st: string,
+  urineCtx?: { weightKg?: number | null; events?: readonly MarkEvent[] },
+): PrintCell {
   const night = isNightSlot(slot), third = isThirdHour(slot);
   if (e && e.status !== 'void') {
-    const v = formatMonPrint(e.value, rowId, e.flags);
+    const v = formatMonPrint(e.value, rowId, e.flags, rowId === 'urine' ? { slot, weightKg: urineCtx?.weightKg, events: urineCtx?.events } : undefined);
     const skipped = e.status === 'skipped';
     return {
       text: v.text, sub: v.sub, kind: skipped ? 'skipped' : 'value', bang: skipped,
@@ -374,10 +391,10 @@ export function buildPrintSheet(input: {
       const st = planned.includes(i) && !(e && e.status !== 'void')
         ? stateOf({ kind: 'mon', rowId: r.id, slot: i }, day, rxs, events, now, defaultWindow)
         : 'none';
-      return monCell(e, r.id, i, planned.includes(i), st);
+      return monCell(e, r.id, i, planned.includes(i), st, { weightKg, events });
     });
     const f = day.rowFreq[r.id];
-    const freq = f?.everyH ? `каждые ${f.everyH} ч с ${f.fromHour}:00` : '';
+    const freq = f ? (rowFreqLabel(f).full === 'кратность не задана' ? '' : rowFreqLabel(f).full) : '';
     gridRows.push({ id: `mon-${r.id}`, kind: 'mon', label: r.label, sub: freq || undefined, cells });
   }
   {

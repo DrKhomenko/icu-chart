@@ -6,7 +6,8 @@ import { ensureCoursesOnDay, rxsOnDay } from '../db/courseApply';
 import { courseCounterText, isLastCourseDay, isMultiDayCourse, weightChanged } from '../core/course';
 import { catheterDay, catheterPlaceLabel, dayStart, hhmm, hourLabel, isNightSlot, isThirdHour, minutesIntoDay, ruDate, SLOTS, slotIndexOf } from '../core/day';
 import { crtShort, mucosaColor, parseMucosa, rxParts, showPm, type Mucosa, type RxLike } from '../core/lists';
-import { monSlots, rxSlots, stateOf, type Task } from '../core/compute';
+import { monSlots, rowFreqLabel, rxSlots, stateOf, type Task } from '../core/compute';
+import { urineCellDisplay } from '../core/urine';
 import { MON_ROWS } from '../core/rows';
 import { severityLabel, severityOf } from '../core/severity';
 import { groupLabel, groupOf } from '../core/norms';
@@ -28,7 +29,7 @@ import { HourMenu, OrderCell, OrderPlaceSheet, OrderSheet, pickForCell } from '.
 import { liveOrders, orderTypeOf, ORDER_TYPES } from '../core/orders';
 import { AnesSheet, AnesStartSheet, anesButtonLabel } from './AnesthesiaSheets';
 import { activeAnes, anesForDay, anesSpanText, liveAnes, type AnesSeg } from '../core/anesthesia';
-import { FreqSheet, HeaderSheet, LabSheet, MarkSheet, QuickEntry, RxSheet, BlockSheet, ShiftCommentCard, WeightSheet } from './sheets';
+import { FreqSheet, HeaderSheet, LabSheet, MarkSheet, MonCellSheet, QuickEntry, RxSheet, BlockSheet, ShiftCommentCard, WeightSheet } from './sheets';
 import { wardLabel, wardMoveText, wardOf } from '../core/ward';
 import { CONSCIOUSNESS_SCALE_ID } from '../core/scales';
 import { CatheterCard, CatheterRemoveSheet, CatheterSheet, PainQuickSheet } from './PainCath';
@@ -39,7 +40,7 @@ import { FluidsCard, FluidsSheet } from './FluidsSheet';
 export type Open =
   | { t: 'header' } | { t: 'weight' } | { t: 'freq'; rowId: string } | { t: 'rx'; rx?: Prescription }
   | { t: 'hour'; slot: number } | { t: 'orderNew'; slot: number; type?: string } | { t: 'order'; id: string }
-  | { t: 'quick'; slot: number } | { t: 'mark'; task: Task } | { t: 'lab'; slot: number } | { t: 'inf'; infusionId: string | null } | { t: 'outcome' } | { t: 'diet' } | { t: 'days' }
+  | { t: 'quick'; slot: number } | { t: 'mon'; rowId: string; slot: number } | { t: 'mark'; task: Task } | { t: 'lab'; slot: number } | { t: 'inf'; infusionId: string | null } | { t: 'outcome' } | { t: 'diet' } | { t: 'days' }
   | { t: 'photo'; scope: 'patient' | 'row'; slot?: number; caption?: string }
   | { t: 'anesStart' } | { t: 'anes'; id: string }
   | { t: 'scalepick'; only?: string[]; title?: string } | { t: 'scale'; scaleId?: string; event?: MarkEvent }
@@ -266,8 +267,8 @@ function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen, infViews, 
   const nc = (i: number, extra = '') => `gc ${isNightSlot(i) ? 'nt' : ''} ${isThirdHour(i) ? 'g3' : ''} ${extra}`;
   const rowPhotos = photos.filter(p => p.scope === 'row' && p.patientDayId === day.id);
   const captions = [...new Map(rowPhotos.sort((a, b) => a.createdAt.localeCompare(b.createdAt)).map(p => [p.caption.toLowerCase(), p.caption])).values()];
-  const freqText = (id: string) => { const f = day.rowFreq[id]; return f?.everyH ? `каждые ${f.everyH} ч с ${f.fromHour}:00` : 'кратность не задана'; };
-  const freqShort = (id: string) => { const f = day.rowFreq[id]; return f?.everyH ? ` · ${f.everyH} ч` : ''; };
+  const freqText = (id: string) => rowFreqLabel(day.rowFreq[id]).full;
+  const freqShort = (id: string) => rowFreqLabel(day.rowFreq[id]).short;
   return (
     <div className="gridwrap" ref={wrap}>
       <div className="grid">
@@ -282,12 +283,16 @@ function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen, infViews, 
             <button className="gl" onClick={() => setOpen({ t: 'freq', rowId: r.id })}><span className="n full">{r.label}</span><span className="s full">{freqText(r.id)}</span><span className="n short">{r.short}{freqShort(r.id)}</span></button>
             {slots.map(i => {
               const e = monLatest.get(`mon|${r.id}|${i}`);
-              const val = e && e.status !== 'void' ? showValue(e.value, r.id, e.flags) : null;
+              const val = e && e.status !== 'void'
+                ? (r.id === 'urine'
+                    ? (() => { const u = urineCellDisplay(typeof e.value === 'string' ? e.value : '', { slot: i, weightKg, events }); return { main: u.main, sub: u.sub, oor: false }; })()
+                    : showValue(e.value, r.id, e.flags))
+                : null;
               const planned = monSlots(day, r.id).includes(i);
               const st = planned && !val ? stateOf({ kind: 'mon', rowId: r.id, slot: i }, day, rxs, events, now, win) : 'none';
               return (
-                <button key={i} className={nc(i, `${e?.carried ? 'carried' : ''} ${r.kind === 'text' ? 'txt' : ''} ${r.kind === 'bp' ? 'bp' : ''} ${val?.oor ? 'oor' : ''}`)} onClick={() => setOpen({ t: 'quick', slot: i })} aria-label={`${r.label} ${hourLabel(i)}`}>
-                  {val ? (r.id === 'mucosa' ? <MucosaCell v={e!.value} list={mucosa} /> : <><span className="oorv">{r.kind === 'pm' ? showPm(val.main) : val.main}</span>{val.sub && <span className="sub">{val.sub}</span>}{e?.lateEntry && <span className="sub late-note">{lateEntryText(e).split(' · ').map((x, k) => <span key={k}>{x}</span>)}</span>}</>) : <Dot st={st} small={st === 'planned'} mon />}
+                <button key={i} className={nc(i, `${e?.carried ? 'carried' : ''} ${r.kind === 'text' ? 'txt' : ''} ${r.kind === 'bp' ? 'bp' : ''} ${r.id === 'urine' ? 'urine' : ''} ${val?.oor ? 'oor' : ''}`)} onClick={() => setOpen({ t: 'mon', rowId: r.id, slot: i })} aria-label={`${r.label} ${hourLabel(i)}`}>
+                  {val ? (r.id === 'mucosa' ? <MucosaCell v={e!.value} list={mucosa} /> : <><span className="oorv">{r.kind === 'pm' && r.id !== 'urine' ? showPm(val.main) : val.main}</span>{val.sub && <span className="sub">{val.sub}</span>}{e?.lateEntry && <span className="sub late-note">{lateEntryText(e).split(' · ').map((x, k) => <span key={k}>{x}</span>)}</span>}</>) : <Dot st={st} small={st === 'planned'} mon />}
                 </button>
               );
             })}
@@ -377,7 +382,8 @@ function Sheets(p: { catheters: CatheterView[]; anesEvents: MarkEvent[]; outcome
     case 'hour': return <HourMenu key={open.slot} slot={open.slot} events={p.events} now={p.now} win={p.win} onClose={close} onQuick={() => setOpen({ t: 'quick', slot: open.slot })} onOrder={() => setOpen({ t: 'orderNew', slot: open.slot })} onPain={() => setOpen({ t: 'pain', slot: open.slot })} onMind={() => setOpen({ t: 'scale', scaleId: CONSCIOUSNESS_SCALE_ID })} onOpenOrder={id => setOpen({ t: 'order', id })} />;
     case 'orderNew': return <OrderPlaceSheet key={`${open.slot}${open.type ?? ''}`} day={p.day} slot={open.slot} type={open.type} onClose={close} />;
     case 'order': return <OrderSheet key={open.id} day={p.day} orderId={open.id} events={p.events} now={p.now} win={p.win} onOpen={id => setOpen({ t: 'order', id })} onClose={close} />;
-    case 'quick': return <QuickEntry key={open.slot} species={p.patient?.species} day={p.day} slot={open.slot} events={p.events} onClose={close} onSlot={s => setOpen({ t: 'quick', slot: s })} />;
+    case 'quick': return <QuickEntry key={open.slot} species={p.patient?.species} weightKg={p.weightKg} day={p.day} slot={open.slot} events={p.events} onClose={close} onSlot={s => setOpen({ t: 'quick', slot: s })} />;
+    case 'mon': return <MonCellSheet key={`${open.rowId}-${open.slot}`} day={p.day} rowId={open.rowId} slot={open.slot} events={p.events} species={p.patient?.species} weightKg={p.weightKg} onClose={close} onFreq={() => setOpen({ t: 'freq', rowId: open.rowId })} />;
     case 'mark': return <MarkSheet day={p.day} task={open.task} rxs={p.rxs} events={p.events} weightKg={p.weightKg} now={p.now} win={p.win} onClose={close} onNext={t => setOpen({ t: 'mark', task: t })} />;
     case 'pain': return <PainQuickSheet key={open.slot ?? 'now'} day={p.day} species={p.patient?.species} slot={open.slot} now={p.now} onClose={close} onDetailed={id => setOpen({ t: 'scale', scaleId: id })} />;
     case 'cath': return <CatheterSheet day={p.day} catheters={p.catheters} now={p.now} onClose={close} />;

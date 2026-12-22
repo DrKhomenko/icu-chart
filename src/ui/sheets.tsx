@@ -4,7 +4,8 @@ import { getLastRoute, latestNorms, setLastRoute } from '../db/db';
 import { CRT_OPTIONS, doseWithUnit, formatMucosa, infusionMlPerHour, INFUSION_UNITS, initialRoute, isPmNo, isPmYes, parseMucosa, PM_NO, PM_YES, showPm, visibleRoutes } from '../core/lists';
 import { FREQ_KIND_LABEL, freqByLabel, freqMaxSlots, freqSlots, tapHour, type Freq } from '../core/freq';
 import { flagsFor, groupLabel, groupOf, NORM_GROUPS, defaultGroup, type NormGroup } from '../core/norms';
-import { addEvent, db, nowIso, updateWithLog, uuid, deviceId, type MarkEvent, type Patient, type PatientDay, type Prescription } from '../db/db';
+import { addEvent, db, nowIso, saveSingleMon, updateWithLog, uuid, deviceId, voidSingleMon, type MarkEvent, type Patient, type PatientDay, type Prescription } from '../db/db';
+import { calcDiuresisMlKgH, formatUrineValue, parseUrine, prevUrineSlot } from '../core/urine';
 import { applyCourseEdit, cancelCourseFrom, ensureCoursesForPatient } from '../db/courseApply';
 import { COURSE_MAX, COURSE_PRESETS, courseCounterText, isMultiDayCourse, parseCourseInput, slotsToClockHours } from '../core/course';
 import { HOURS, hhmm, hourLabel, SLOTS, slotStart, slotsEvery, slotIndexOf } from '../core/day';
@@ -213,21 +214,44 @@ export function WeightSheet({ day, onClose }: { day: PatientDay; onClose: () => 
   );
 }
 
+const FREQ_PRESETS = [1, 2, 3, 4, 6, 8, 12, 24] as const;
+
 export function FreqSheet({ day, rowId, onClose }: { day: PatientDay; rowId: string; onClose: () => void }) {
   const [me] = useInitials(); const cur = day.rowFreq[rowId];
-  const [every, setEvery] = useState(cur?.everyH ? String(cur.everyH) : ''); const [from, setFrom] = useState(cur?.fromHour ?? 12);
-  const preview = slotsEvery(Number(every) || null, from).map(hourLabel).join(', ');
+  const [every, setEvery] = useState(cur?.everyH ? String(cur.everyH) : '');
+  const [from, setFrom] = useState(cur?.fromHour ?? 12);
+  const [slots, setSlots] = useState<number[]>(() =>
+    cur?.slots?.length ? [...cur.slots].sort((a, b) => a - b) : slotsEvery(cur?.everyH ?? null, cur?.fromHour ?? null),
+  );
+  const applyInterval = (evStr: string, fr: number) => {
+    setEvery(evStr); setFrom(fr);
+    setSlots(slotsEvery(Number(evStr) || null, fr));
+  };
+  const toggleSlot = (idx: number) => {
+    setSlots(prev => prev.includes(idx) ? prev.filter(x => x !== idx) : [...prev, idx].sort((a, b) => a - b));
+  };
+  const regular = slotsEvery(Number(every) || null, from);
+  const isRegular = regular.length > 0 && regular.length === slots.length && regular.every((x, i) => x === slots[i]);
+  const preview = slots.map(hourLabel).join(', ');
   const save = async (clear = false) => {
     const rowFreq = { ...day.rowFreq };
-    if (clear || !Number(every)) delete rowFreq[rowId]; else rowFreq[rowId] = { everyH: Number(every), fromHour: from };
+    if (clear || slots.length === 0) delete rowFreq[rowId];
+    else if (isRegular) rowFreq[rowId] = { everyH: Number(every), fromHour: from };
+    else rowFreq[rowId] = { everyH: null, fromHour: null, slots };
     await updateWithLog(db.days, 'кратность', day.id, day, { rowFreq }, me); onClose();
   };
   return (
     <Sheet title={`${MON_ROW_BY_ID[rowId].label}: кратность`} onClose={onClose}>
       <NeedInitials />
-      <Field label="Каждые, ч" value={every} inputMode="numeric" onChange={x => setEvery(x.replace(/\D/g, ''))} placeholder="задаёт врач" />
+      <div className="muted small" style={{ margin: '0 2px 6px' }}>Интервал (только для этого параметра)</div>
+      <div className="seg" style={{ marginBottom: 10 }}>
+        {FREQ_PRESETS.map(h => <button key={h} type="button" className={isRegular && Number(every) === h ? 'on' : ''} onClick={() => applyInterval(String(h), from)}>{h} ч</button>)}
+      </div>
+      <Field label="Каждые, ч" value={every} inputMode="numeric" onChange={x => applyInterval(x.replace(/\D/g, ''), from)} placeholder="задаёт врач" />
       <div className="muted small" style={{ margin: '12px 2px 6px' }}>Начиная с часа</div>
-      <div className="seg">{HOURS.map(h => <button key={h} className={from === h ? 'on' : ''} onClick={() => setFrom(h)}>{h}</button>)}</div>
+      <div className="seg">{HOURS.map(h => <button key={h} type="button" className={from === h ? 'on' : ''} onClick={() => applyInterval(every, h)}>{h}</button>)}</div>
+      <div className="muted small" style={{ margin: '12px 2px 6px' }}>Часы измерений (можно отметить вручную)</div>
+      <div className="seg">{HOURS.map((h, i) => <button key={h} type="button" className={slots.includes(i) ? 'on' : ''} onClick={() => toggleSlot(i)}>{h}</button>)}</div>
       {preview && <div className="info" style={{ marginTop: 12 }}>Измерения в {preview}</div>}
       <MeLine />
       <div className="actions"><button className="btn sec" disabled={!me || !cur} onClick={() => save(true)}>Убрать</button><button className="btn pri" disabled={!me} onClick={() => save()}>Сохранить</button></div>
@@ -393,8 +417,152 @@ export function RxSheet({ day, rx, species, weightKg, onClose }: { day: PatientD
   );
 }
 
+function UrineInput({ value, onChange, slot, weightKg, events, autoFocus }: {
+  value: string; onChange: (v: string) => void; slot: number; weightKg?: number | null; events: MarkEvent[]; autoFocus?: boolean;
+}) {
+  const parsed = parseUrine(value);
+  const [mode, setMode] = useState<'none' | 'no' | 'yes' | 'ml'>(() => parsed ? parsed.kind : 'none');
+  const [mlStr, setMlStr] = useState(() => parsed?.kind === 'ml' && parsed.ml != null ? String(parsed.ml).replace('.', ',') : '');
+  const [hStr, setHStr] = useState(() => parsed?.kind === 'ml' && parsed.hours != null ? String(parsed.hours).replace('.', ',') : '');
+  const prevSlot = useMemo(() => prevUrineSlot(events, slot), [events, slot]);
+  const autoH = prevSlot != null ? slot - prevSlot : null;
+
+  const emitMl = (m: string, h: string) => {
+    setMlStr(m); setHStr(h);
+    const mn = Number(m.trim().replace(',', '.'));
+    const hn = Number(h.trim().replace(',', '.'));
+    if (m.trim() === '' || !Number.isFinite(mn) || mn < 0) { onChange(''); return; }
+    onChange(formatUrineValue({ kind: 'ml', ml: mn, ...(h.trim() && Number.isFinite(hn) && hn > 0 ? { hours: hn } : {}) }));
+  };
+  const pick = (k: 'no' | 'yes' | 'ml') => {
+    if (mode === k && k !== 'ml') { setMode('none'); onChange(''); return; }
+    setMode(k);
+    if (k === 'no') onChange('−');
+    else if (k === 'yes') onChange('+');
+    else emitMl(mlStr, hStr);
+  };
+  const mn = Number(mlStr.trim().replace(',', '.'));
+  const hn = Number(hStr.trim().replace(',', '.'));
+  const effH = hStr.trim() && Number.isFinite(hn) && hn > 0 ? hn : autoH;
+  const rate = mode === 'ml' && mlStr.trim() !== '' && Number.isFinite(mn) && mn >= 0 ? calcDiuresisMlKgH(mn, weightKg, effH) : null;
+  return (
+    <div>
+      <div className="seg">
+        <button type="button" className={mode === 'no' ? 'on' : ''} onClick={() => pick('no')}>− нет</button>
+        <button type="button" className={mode === 'yes' ? 'on' : ''} onClick={() => pick('yes')}>+ было</button>
+        <button type="button" className={mode === 'ml' ? 'on' : ''} onClick={() => pick('ml')}>мл</button>
+      </div>
+      {mode === 'ml' && (
+        <div className="urine-ml">
+          <Field label="Объём, мл" value={mlStr} inputMode="decimal" placeholder="например, 45" autoFocus={autoFocus} onChange={x => emitMl(x, hStr)} />
+          <Field label="За, ч" value={hStr} inputMode="decimal" placeholder={autoH != null ? `авто: ${autoH}` : 'необяз.'} onChange={x => emitMl(mlStr, x)} />
+        </div>
+      )}
+      {mode === 'ml' && mlStr.trim() !== '' && Number.isFinite(mn) && mn >= 0 && (
+        <div className="muted small" style={{ marginTop: 6 }}>
+          {rate != null
+            ? `Диурез: ${(rate < 10 ? rate.toFixed(1).replace('.', ',') : String(Math.round(rate)))} мл/кг/ч (за ${effH} ч, вес ${String(weightKg).replace('.', ',')} кг)`
+            : !weightKg ? 'Укажите вес дня для расчёта мл/кг/ч'
+            : 'Укажите интервал «За, ч» (или запишите предыдущее мочеиспускание) для мл/кг/ч'}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Ввод одного параметра мониторинга в клетке: без переноса прошлых значений и без касания соседних строк. */
+export function MonCellSheet({ day, rowId, slot, events, species, weightKg, onClose, onFreq }: {
+  day: PatientDay; rowId: string; slot: number; events: MarkEvent[]; species?: string; weightKg?: number | null; onClose: () => void; onFreq: () => void;
+}) {
+  const [me] = useInitials();
+  const row = MON_ROW_BY_ID[rowId];
+  const mucosaList = useRefList('mucosa'); const stoolL = useRefList('stool'); const vomitL = useRefList('vomit'); const mentalL = useRefList('mental');
+  const simple: Record<string, string[]> = { stool: stoolL, vomit: vomitL, mental: mentalL };
+  const existing = useMemo(() => {
+    let best: MarkEvent | null = null;
+    for (const e of events) {
+      if (e.kind === 'mon' && e.rowId === rowId && e.slot === slot && (!best || e.createdAt > best.createdAt)) best = e;
+    }
+    return best && best.status !== 'void' ? best : null;
+  }, [events, rowId, slot]);
+  const [val, setVal] = useState<MonValue | undefined>(() => existing?.value ?? undefined);
+  const [note, setNote] = useState<string>(() => existing?.note ?? '');
+  if (!row) return null;
+  const sv = typeof val === 'string' ? val : '';
+  const opts = simple[rowId] ?? [];
+
+  const save = async () => {
+    if (!me || isEmptyValue(val)) return;
+    await saveSingleMon({ day, rowId, slot, value: val!, authorInitials: me, species, note });
+    onClose();
+  };
+  const remove = async () => {
+    if (!me || !existing) return;
+    await voidSingleMon(day.id, rowId, slot, me);
+    onClose();
+  };
+
+  return (
+    <Sheet title={`${row.label} · ${hourLabel(slot)}:00`} onClose={onClose}
+      right={<button className="link" onClick={onFreq}>Кратность</button>}>
+      <NeedInitials />
+      {row.id === 'urine' ? (
+        <UrineInput value={sv} onChange={x => setVal(x)} slot={slot} weightKg={weightKg} events={events} autoFocus />
+      ) : row.kind === 'bp' ? (() => {
+        const bp = (typeof val === 'object' && val) ? val : { sys: '', dia: '', map: '', mapManual: false };
+        const upd = (k: 'sys' | 'dia' | 'map', x: string) => { const n = { ...bp, [k]: x }; setVal(makeBp(n.sys, n.dia, k === 'map' ? x : (bp.mapManual ? bp.map : ''))); };
+        const auto = calcMap(bp.sys, bp.dia);
+        return <div className="bp3">
+          <Field label="САД" value={bp.sys} inputMode="numeric" autoFocus onChange={x => upd('sys', x)} />
+          <Field label="ДАД" value={bp.dia} inputMode="numeric" onChange={x => upd('dia', x)} />
+          <Field label={bp.mapManual ? 'МАД вручную' : 'МАД авто'} value={bp.mapManual ? bp.map : ''} inputMode="numeric" placeholder={auto != null ? String(auto) : ''} onChange={x => upd('map', x)} />
+        </div>;
+      })() : row.id === 'stool' ? (
+        <div>
+          <StoolPicker score={stoolScoreOf(sv)} onPick={n => setVal(n == null ? '' : stoolValue(n))} />
+          <div className="seg" style={{ marginTop: 8 }}>
+            <button type="button" className={isPmNo(sv) ? 'on' : ''} onClick={() => setVal(isPmNo(sv) ? '' : PM_NO)}>{PM_NO}</button>
+            {opts.map(x => <button key={x} type="button" className={sv === x ? 'on' : ''} onClick={() => setVal(sv === x ? '' : x)}>{x}</button>)}
+          </div>
+        </div>
+      ) : row.id === 'mucosa' ? (() => {
+        const m = parseMucosa(sv);
+        const setM = (mu: string, crt: string) => setVal(formatMucosa(mu, crt));
+        return <div>
+          <div className="muted small" style={{ marginBottom: 6 }}>Слизистые</div>
+          <div className="swgrid">{mucosaList.map(x => <button key={x.name} type="button" className={`swb ${m.mucosa === x.name ? 'on' : ''}`} onClick={() => setM(m.mucosa === x.name ? '' : x.name, m.crt)}><i style={{ background: x.color }} />{x.name}</button>)}</div>
+          {mucosaList.length === 0 && <Field label="Слизистые (текст)" value={m.mucosa} onChange={x => setM(x, m.crt)} />}
+          <div className="muted small" style={{ margin: '12px 0 6px' }}>СНК (капиллярное наполнение)</div>
+          <div className="crt">{CRT_OPTIONS.map(c => <button key={c} type="button" className={m.crt === c ? 'on' : ''} onClick={() => setM(m.mucosa, m.crt === c ? '' : c)}>{c}</button>)}</div>
+        </div>;
+      })() : row.kind === 'pm' || (row.id === 'mental' && opts.length > 0) ? (
+        <div>
+          <div className="seg">
+            {row.kind === 'pm' && <>
+              <button type="button" className={isPmYes(sv) ? 'on' : ''} onClick={() => setVal(isPmYes(sv) ? '' : PM_YES)}>{PM_YES}</button>
+              <button type="button" className={isPmNo(sv) ? 'on' : ''} onClick={() => setVal(isPmNo(sv) ? '' : PM_NO)}>{PM_NO}</button>
+            </>}
+            {opts.map(x => <button key={x} type="button" className={sv === x ? 'on' : ''} onClick={() => setVal(sv === x ? '' : x)}>{x}</button>)}
+          </div>
+          {row.id === 'mental' && <div style={{ marginTop: 8 }}><Field label="Другое (текст)" value={opts.includes(sv) ? '' : sv} onChange={x => setVal(x)} /></div>}
+        </div>
+      ) : (
+        <Field label={row.unit ? `${row.label}, ${row.unit}` : row.label} value={sv} inputMode={row.kind === 'num' ? (row.decimal ? 'decimal' : 'numeric') : 'text'} autoFocus onChange={x => setVal(x)} />
+      )}
+      <div style={{ marginTop: 10 }}>
+        <Field label="Заметка (необязательно)" value={note} onChange={setNote} wide />
+      </div>
+      <MeLine />
+      <div className="actions">
+        {existing && <button className="btn sec" disabled={!me} onClick={remove}>Убрать запись</button>}
+        <button className="btn pri" disabled={!me || isEmptyValue(val)} onClick={save}>Сохранить</button>
+      </div>
+    </Sheet>
+  );
+}
+
 type Draft = Record<string, MonValue | undefined>;
-export function QuickEntry({ day, slot, events, species, onClose, onSlot }: { species?: string; day: PatientDay; slot: number; events: MarkEvent[]; onClose: () => void; onSlot: (s: number) => void }) {
+export function QuickEntry({ day, slot, events, species, weightKg, onClose, onSlot }: { species?: string; weightKg?: number | null; day: PatientDay; slot: number; events: MarkEvent[]; onClose: () => void; onSlot: (s: number) => void }) {
   const [me] = useInitials();
   const norms = useLiveQuery(() => latestNorms(), []);
   const mucosaList = useRefList('mucosa'); const stoolL = useRefList('stool'); const vomitL = useRefList('vomit'); const mentalL = useRefList('mental');
@@ -456,6 +624,9 @@ export function QuickEntry({ day, slot, events, species, onClose, onSlot }: { sp
           }
           const sv = typeof v === 'string' ? v : '';
           const opts = simple[r.id] ?? [];
+          if (r.id === 'urine') {
+            return <div className="qrow col" key={r.id}><div className="ql">{r.label}</div><UrineInput value={sv} onChange={x => set(r.id, x)} slot={slot} weightKg={weightKg} events={events} /></div>;
+          }
           if (r.id === 'stool') {
             return <div className="qrow col" key={r.id}><div className="ql">{r.label}</div><div>
               <StoolPicker score={stoolScoreOf(sv)} onPick={n => set(r.id, n == null ? '' : stoolValue(n))} />

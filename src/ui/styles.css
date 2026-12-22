@@ -495,3 +495,6 @@ label[data-from-draft]:not(.field)::after,.chipbar[data-from-draft]::after,.seg[
 .sync-pop-bg{position:fixed;inset:0;z-index:45}
 .sync-pop{position:fixed;top:calc(env(safe-area-inset-top) + 60px);right:16px;z-index:46;width:min(300px,calc(100vw - 32px));background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px 16px;box-shadow:0 12px 32px rgba(0,0,0,.22)}
 .sync-pop-h{display:flex;align-items:center;gap:8px;font-size:15px}
+
+.gc.urine .sub{font-size:9.5px;letter-spacing:-.2px}
+.urine-ml{display:grid;grid-template-columns:1fr 110px;gap:8px;margin-top:8px}
