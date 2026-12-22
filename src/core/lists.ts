@@ -1,6 +1,7 @@
 import { isTabletUnit, tabMg } from './tablets';
 // Мелкие справочники листа: слизистые (с цветом), стул, рвота, сознание, сотрудники. Значения вносит клиника.
-export interface Staff { fullName: string; initials: string; role: string }
+export interface Staff { fullName: string; initials: string; role: string; /** Ушёл/скрыт: не показывается в выборе, старые отметки с его инициалами не меняются. */ archived?: boolean }
+export const activeStaff = (s: readonly Staff[]) => s.filter(m => !m.archived);
 export interface Mucosa { name: string; color: string }
 /** Описания слизистых — только названия и цвет плашки, редактируются в справочнике. Цифр и порогов нет. */
 export const DEFAULT_MUCOSA: readonly Mucosa[] = [

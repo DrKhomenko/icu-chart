@@ -1,3 +1,4 @@
+import { activeStaff } from '../core/lists';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { DraftBar, useBackGuard, useSheetDraft } from './draftUi';
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -54,7 +55,7 @@ export function Field({ label, value, onChange, placeholder, type = 'text', inpu
 
 /** Выбор по справочнику сотрудников (если он заполнен): подставляет ФИО в поле. */
 export function StaffPick({ value, onPick }: { value: string; onPick: (v: string) => void }) {
-  const staff = useRefList('staff');
+  const staff = activeStaff(useRefList('staff'));
   if (!staff.length) return null;
   return <div className="w" style={{ gridColumn: '1/-1' }}><div className="seg">{staff.map(m => { const v = m.fullName || m.initials; return <button key={m.initials} className={value === v ? 'on' : ''} onClick={() => onPick(v)}>{v}{m.role ? <small style={{ opacity: .7, marginLeft: 6 }}>{m.role}</small> : null}</button>; })}</div></div>;
 }
@@ -62,7 +63,7 @@ export function StaffPick({ value, onPick }: { value: string; onPick: (v: string
 /** Выбор инициалов: сотрудники из справочника + локальные инициалы этого устройства. Удаление локальных — явной кнопкой с подтверждением. */
 export function InitialsPicker({ compact }: { compact?: boolean }) {
   const [me, setMe] = useInitials();
-  const staff = useRefList('staff');
+  const staff = activeStaff(useRefList('staff'));
   const [list, setList] = useState(getInitialsList());
   const [nw, setNw] = useState('');
   const [confirmDel, setConfirmDel] = useState(false);

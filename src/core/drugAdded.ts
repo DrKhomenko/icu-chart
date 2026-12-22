@@ -47,3 +47,25 @@ export function stampNewDrugs(next: Drug[], previous: readonly { name: string }[
   });
   return { drugs, missing };
 }
+
+/** «правил АБ · 10.12.2026»; пусто, если правок не было. */
+export function editedByCaption(d: { editedBy?: string | null; editedAt?: string | null }): string {
+  const by = cleanInitials(d.editedBy);
+  if (!by) return '';
+  const date = d.editedAt ? fmtDate(d.editedAt) : '';
+  return date ? `правил ${by} · ${date}` : `правил ${by}`;
+}
+
+/** Помечает исправленные вручную препараты (по названию) инициалами и временем; без инициалов — все в missing, ничего не помечается. */
+export function stampEditedDrugs(next: Drug[], edited: ReadonlySet<string>, by: string, at: string): { drugs: Drug[]; missing: string[] } {
+  const who = cleanInitials(by);
+  const hit = next.filter(d => edited.has(drugKey(d.name)));
+  if (!who) return { drugs: next, missing: hit.map(d => d.name) };
+  return { drugs: next.map(d => edited.has(drugKey(d.name)) ? { ...d, editedBy: who, editedAt: at } : d), missing: [] };
+}
+
+/** Поиск в справочнике по названию (без учёта регистра и ё/е). */
+export function drugMatches(d: { name: string }, q: string): boolean {
+  const n = (s: string) => s.trim().toLowerCase().replace(/ё/g, 'е');
+  return n(d.name).includes(n(q));
+}

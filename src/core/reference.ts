@@ -23,6 +23,9 @@ export interface Drug {
   /** Кто и когда добавил препарат в справочник вручную (инициалы и ISO-время). Нет у старых и утверждённых записей. Хранится внутри версии списка, поэтому синхронизируется вместе с ней. */
   addedBy?: string;
   addedAt?: string;
+  /** Кто и когда последним правил карточку препарата в справочнике. */
+  editedBy?: string;
+  editedAt?: string;
 }
 export type DoseSpecies = 'dog' | 'cat';
 /** Вид для подсказки дозы: только собака или кошка. Щенок, котёнок и «другое» — без подсказки, диапазон не выводится и не заимствуется. */
@@ -116,7 +119,7 @@ export function parseReference(text: string): ParseResult {
         const rec: Drug = { name, concentration: str(d.concentration), concUnit: isTabletUnit(str(d.concUnit)) ? TABLET_UNIT : str(d.concUnit), defaultRoute: str(d.defaultRoute), doseMin: dmin, doseMax: dmax, note: str(d.note) };
         const put = (k: keyof Drug, v: string) => { if (v) (rec as unknown as Record<string, string>)[k] = v; };
         put('bolusUnit', bolusUnit); put('bolusDogMin', bDogMin); put('bolusDogMax', bDogMax); put('bolusCatMin', bCatMin); put('bolusCatMax', bCatMax); put('bolusSource', bolusSource);
-        put('addedBy', str(d.addedBy)); put('addedAt', str(d.addedAt));
+        put('addedBy', str(d.addedBy)); put('addedAt', str(d.addedAt)); put('editedBy', str(d.editedBy)); put('editedAt', str(d.editedAt));
         put('criMin', cmin); put('criMax', cmax); put('criUnit', criUnit); put('criDogMin', cDogMin); put('criDogMax', cDogMax); put('criCatMin', cCatMin); put('criCatMax', cCatMax); put('criSource', criSource);
         data.drugs!.push(rec);
       });
@@ -178,7 +181,7 @@ export function parseReference(text: string): ParseResult {
         const initials = str(m.initials).toUpperCase(), fullName = str(m.fullName);
         if (!initials) { errors.push(`Сотрудник №${i + 1}: нет инициалов`); return; }
         if (seen.has(initials)) { errors.push(`Инициалы «${initials}» повторяются`); return; }
-        seen.add(initials); data.staff!.push({ fullName, initials, role: str(m.role) });
+        seen.add(initials); data.staff!.push({ fullName, initials, role: str(m.role), ...(m.archived === true ? { archived: true } : {}) });
       });
     }
   }

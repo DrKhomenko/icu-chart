@@ -5,14 +5,16 @@ import { BOLUS_UNITS, CRI_UNITS, parseReference, REF_FORMAT, type Drug } from '.
 import { FREQ_KIND_LABEL, type Freq, type FreqKind } from '../core/freq';
 import type { Mucosa, Staff } from '../core/lists';
 import { Field, InitialsPicker, Sheet, useInitials } from './common';
-import { INITIALS_REQUIRED, addedByCaption, drugKey, initialsOk, stampNewDrugs } from '../core/drugAdded';
+import { INITIALS_REQUIRED, addedByCaption, drugKey, drugMatches, editedByCaption, initialsOk, stampEditedDrugs, stampNewDrugs } from '../core/drugAdded';
+import { parseApproved } from '../core/approved';
+const APPROVED_NAMES = new Set((parseApproved().drugs ?? []).map(d => drugKey(d.name)));
 
 type Key = 'drugs' | 'routes' | 'frequencies' | 'staff' | 'mucosa' | 'stool' | 'vomit' | 'mental';
 const TABS: { k: Key; l: string; hint: string }[] = [
   { k: 'drugs', l: 'Препараты', hint: 'Название, концентрация и путь по умолчанию подставляются в назначение. Диапазоны болюса и CRI задаются отдельно для собаки и кошки. Щенку и котёнку взрослые диапазоны не переносятся.' },
   { k: 'routes', l: 'Пути введения', hint: 'Эти пути появятся кнопками в назначении.' },
   { k: 'frequencies', l: 'Кратности', hint: 'Кнопки кратности в назначении: число введений в сутки, интервал и необязательные фиксированные часы. BID по умолчанию — ровно каждые 12 часов.' },
-  { k: 'staff', l: 'Сотрудники', hint: 'ФИО, инициалы и роль. Инициалы выбираются кнопками при отметке.' },
+  { k: 'staff', l: 'Сотрудники', hint: 'ФИО, инициалы и роль. Активные сотрудники — кнопки в «Кто отмечает». Ушедшего переведите в архив: из выбора он пропадёт, его старые отметки останутся.' },
   { k: 'mucosa', l: 'Слизистые', hint: 'Описание и цвет плашки в быстром вводе. Свой список можно менять.' },
   { k: 'stool', l: 'Стул', hint: 'Дополнительные варианты для строки «Стул». Пока пусто — кнопки «было» / «не было».' },
   { k: 'vomit', l: 'Рвота', hint: 'Дополнительные варианты для строки «Рвота». Пока пусто — кнопки «было» / «не было».' },
@@ -40,18 +42,22 @@ function Editor({ k, saved, onDone }: { k: Key; saved: unknown[]; onDone: (msg: 
   const [errs, setErrs] = useState<string[]>([]);
   // Строки препаратов, добавленные кнопкой «+ Добавить» в этом редакторе → инициалы «кто добавил» (по умолчанию — выбранные на устройстве).
   const newBy = useRef(new WeakMap<object, string>());
+  const touched = useRef(new WeakSet<object>());
+  const [q, setQ] = useState('');
+  const [open, setOpen] = useState<Set<number>>(new Set());
   const upd = (i: number, patch: object) => setItems(items.map((x, j) => {
     if (j !== i) return x;
     if (typeof x === 'string') return (patch as { v: string }).v;
     const next = { ...(x as object), ...patch };
     const nb = newBy.current.get(x as object); if (nb !== undefined) { newBy.current.delete(x as object); newBy.current.set(next, nb); }
+    touched.current.add(next);
     return next;
   }));
   const rm = (i: number) => setItems(items.filter((_, j) => j !== i));
   const isNewRow = (x: unknown) => typeof x === 'object' && x !== null && newBy.current.has(x as object);
   const addRow = () => {
     const b = blank();
-    if (k === 'drugs') newBy.current.set(b as object, me);
+    if (k === 'drugs') { newBy.current.set(b as object, me); setQ(''); }
     setItems([...items, b]);
   };
   const setRowBy = (x: object, v: string) => { newBy.current.set(x, v); setItems([...items]); };
@@ -65,15 +71,24 @@ function Editor({ k, saved, onDone }: { k: Key; saved: unknown[]; onDone: (msg: 
       for (const x of cleaned) if (isNewRow(x)) byName.set(drugKey((x as Drug).name), newBy.current.get(x as object) ?? '');
       const st = stampNewDrugs(r.data.drugs, saved as Drug[], byName, new Date().toISOString());
       if (st.missing.length) { setErrs(st.missing.map(n => `Препарат «${n}»: ${INITIALS_REQUIRED.toLowerCase()}`)); return; }
-      r.data.drugs = st.drugs;
+      const edited = new Set(cleaned.filter(x => !isNewRow(x) && touched.current.has(x as object)).map(x => drugKey((x as Drug).name)));
+      const ed = stampEditedDrugs(st.drugs, edited, me, new Date().toISOString());
+      if (ed.missing.length) { setErrs([`Для правки препаратов ${INITIALS_REQUIRED.toLowerCase()}`]); return; }
+      r.data.drugs = ed.drugs;
     }
     const res = await applyReference(r.data, me);
-    if (k === 'drugs') { newBy.current = new WeakMap(); setItems(JSON.parse(JSON.stringify(await refList('drugs'))).map(showDrug)); }
+    if (k === 'drugs') { newBy.current = new WeakMap(); touched.current = new WeakSet(); setOpen(new Set()); setItems(JSON.parse(JSON.stringify(await refList('drugs'))).map(showDrug)); }
     onDone(res.changes ? `Сохранено: ${res.changes} изм. (записано в журнал правок)` : 'Изменений нет');
   };
   return (
     <div>
-      {items.map((x, i) => (
+      {k === 'drugs' && <Field label="Поиск по названию" value={q} onChange={setQ} placeholder="например, мароп" />}
+      {items.map((x, i) => k === 'drugs' && q.trim() && !isNewRow(x) && !drugMatches(x as Drug, q) ? null : k === 'drugs' && !isNewRow(x) && !open.has(i) ? (() => { const d = x as Drug; return (
+        <button key={i} className="lrow" style={{ display: 'block', width: '100%', textAlign: 'left' }} onClick={() => setOpen(new Set(open).add(i))}>
+          <div><b>{d.name || 'Без названия'}</b>{APPROVED_NAMES.has(drugKey(d.name)) && <small className="muted" style={{ marginLeft: 8 }}>формуляр 26.11</small>}</div>
+          <div className="muted small">{[[d.concentration, d.concUnit].filter(Boolean).join(' '), d.defaultRoute].filter(Boolean).join(' · ') || '—'}</div>
+          {(addedByCaption(d) || editedByCaption(d)) && <div className="muted" style={{ fontSize: 12 }}>{[addedByCaption(d), editedByCaption(d)].filter(Boolean).join(' · ')}</div>}
+        </button>); })() : (
         <div className="lrow" key={i}>
           {k === 'drugs' && (() => { const d = x as Drug; return <div className="fields">
             <Field label="Название" value={d.name} onChange={v => upd(i, { name: v })} wide />
@@ -103,10 +118,11 @@ function Editor({ k, saved, onDone }: { k: Key; saved: unknown[]; onDone: (msg: 
             </div>}
             {!isNewRow(x) && addedByCaption(d) && <div className="muted w" style={{ fontSize: 12 }}>{addedByCaption(d)}</div>}
           </div>; })()}
-          {k === 'staff' && (() => { const d = x as Staff; return <div className="fields">
+          {k === 'staff' && (() => { const d = x as Staff; return <div className="fields" style={d.archived ? { opacity: .55 } : undefined}>
             <Field label="ФИО" value={d.fullName} onChange={v => upd(i, { fullName: v })} wide />
             <Field label="Инициалы" value={d.initials} onChange={v => upd(i, { initials: v.toUpperCase() })} />
             <Field label="Роль" value={d.role} onChange={v => upd(i, { role: v })} />
+            <div className="field"><label>Статус</label><button className="btn sec" onClick={() => upd(i, { archived: !d.archived })}>{d.archived ? 'В архиве — вернуть' : 'Работает — в архив'}</button></div>
           </div>; })()}
           {k === 'mucosa' && (() => { const d = x as Mucosa; return <div className="fields">
             <Field label="Описание" value={d.name} onChange={v => upd(i, { name: v })} />
