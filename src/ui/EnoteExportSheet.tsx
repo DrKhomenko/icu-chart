@@ -17,7 +17,7 @@ async function copyText(s: string): Promise<boolean> {
 }
 
 /** Выписка суток для E-note: текст правится перед копированием, в данные карты ничего не пишет. */
-export function EnoteExportSheet({ model, date, rxs, events, infEvents, onClose, onPrint }: { model: PrintSheetModel; date: string; rxs: Prescription[]; events?: MarkEvent[]; infEvents?: InfEvent[]; onClose: () => void; onPrint: () => void }) {
+export function EnoteExportSheet({ model, date, rxs, events, infEvents, prevEvents, prevRxs, hasPrev, onClose, onPrint }: { model: PrintSheetModel; date: string; rxs: Prescription[]; events?: MarkEvent[]; infEvents?: InfEvent[]; prevEvents?: MarkEvent[]; prevRxs?: Prescription[]; hasPrev?: boolean; onClose: () => void; onPrint: () => void }) {
   const [tab, setTab] = useState<'day' | 'bill' | 'half'>('day');
   const [day, setDay] = useState(() => buildEnoteDaySummary(model, date));
   const [bill, setBill] = useState(() => buildEnoteBillingSummary(rxs, model));
@@ -29,9 +29,9 @@ export function EnoteExportSheet({ model, date, rxs, events, infEvents, onClose,
       <div style={{ display: 'flex', gap: 16, marginBottom: 10, flexWrap: 'wrap' }}>
         <button type="button" className="link" style={{ opacity: tab === 'day' ? 1 : 0.5 }} onClick={() => setTab('day')}>Дневник суток</button>
         {bill && <button type="button" className="link" style={{ opacity: tab === 'bill' ? 1 : 0.5 }} onClick={() => setTab('bill')}>К списанию (Чек)</button>}
-        <button type="button" className="link" style={{ opacity: tab === 'half' ? 1 : 0.5 }} onClick={() => setTab('half')}>Списание за полусутки</button>
+        <button type="button" className="link" style={{ opacity: tab === 'half' ? 1 : 0.5 }} onClick={() => setTab('half')}>Списание за смену</button>
       </div>
-      {tab === 'half' ? <HalfDayDraft date={date} model={model} rxs={rxs} events={events ?? []} infEvents={infEvents ?? []} copyText={copyText} onMsg={setMsg} /> : <textarea value={text} onChange={e => (tab === 'day' ? setDay : setBill)(e.target.value)} rows={18} spellCheck={false}
+      {tab === 'half' ? <HalfDayDraft date={date} model={model} rxs={rxs} events={events ?? []} infEvents={infEvents ?? []} prevEvents={prevEvents ?? []} prevRxs={prevRxs ?? []} hasPrev={!!hasPrev} copyText={copyText} onMsg={setMsg} /> : <textarea value={text} onChange={e => (tab === 'day' ? setDay : setBill)(e.target.value)} rows={18} spellCheck={false}
         style={{ width: '100%', boxSizing: 'border-box', fontSize: 15, lineHeight: 1.45, fontFamily: 'inherit' }} aria-label="Текст для E-note" />}
       <div style={{ display: 'flex', gap: 12, alignItems: 'center', marginTop: 12, flexWrap: 'wrap' }}>
         {tab !== 'half' && <button type="button" className="btn" onClick={copy}>Скопировать для E-note</button>}
@@ -42,17 +42,20 @@ export function EnoteExportSheet({ model, date, rxs, events, infEvents, onClose,
   );
 }
 
-/** Черновик списания за полусутки: сотрудник проверяет и правит, затем копирует в E-note сам. */
-function HalfDayDraft({ date, model, rxs, events, infEvents, copyText, onMsg }: { date: string; model: PrintSheetModel; rxs: Prescription[]; events: MarkEvent[]; infEvents: InfEvent[]; copyText: (s: string) => Promise<boolean>; onMsg: (s: string) => void }) {
+/** Черновик списания за смену: сотрудник проверяет и правит, затем копирует в E-note сам. */
+function HalfDayDraft({ date, model, rxs, events, infEvents, prevEvents, prevRxs, hasPrev, copyText, onMsg }: { date: string; model: PrintSheetModel; rxs: Prescription[]; events: MarkEvent[]; infEvents: InfEvent[]; prevEvents: MarkEvent[]; prevRxs: Prescription[]; hasPrev: boolean; copyText: (s: string) => Promise<boolean>; onMsg: (s: string) => void }) {
   const [me] = useInitials();
   const [half, setHalf] = useState<Half>(0);
   const [drafts, setDrafts] = useState<Record<Half, HalfDraft>>(() => ({ 0: emptyDraft(), 1: emptyDraft() }));
   const [text, setText] = useState<string | null>(null);
   const d = drafts[half];
   const { from, to, label } = halfRange(date, half);
-  const drugs = givenDrugs(rxs, events, from, to);
+  // Дневная смена начинается в 09:00 — это ещё предыдущий лист ОРИТ.
+  const shiftRxs = half === 0 ? [...prevRxs, ...rxs] : rxs;
+  const shiftEvents = half === 0 ? [...prevEvents, ...events] : events;
+  const drugs = givenDrugs(shiftRxs, shiftEvents, from, to);
   const infusions = infusionsInHalf(infEvents, from, to);
-  const lineHint = needsLineHint(events, infEvents, from, to);
+  const lineHint = needsLineHint(shiftEvents, infEvents, from, to);
   const upd = (f: (x: HalfDraft) => HalfDraft) => { setDrafts({ ...drafts, [half]: f(d) }); setText(null); };
   const auto = halfDayText({ label, date, patient: model.patientName, code: model.code, drugs, infusions, draft: d, lineHint });
   const shown = text ?? auto;
@@ -72,17 +75,18 @@ function HalfDayDraft({ date, model, rxs, events, infEvents, copyText, onMsg }: 
         {([0, 1] as Half[]).map(h => <button key={h} type="button" className="link" style={{ opacity: half === h ? 1 : 0.5 }} onClick={() => { setHalf(h); setText(null); }}>{halfRange(date, h).label}</button>)}
       </div>
       <div className="hd-period">{label}</div>
+      {half === 0 && !hasPrev && <div className="muted small">Листа за предыдущие сутки нет — утро 09:00–12:00 в черновик не попало.</div>}
       {qty('Пелёнки', 'pads', 'шт.')}
       {qty('Перчатки', 'gloves', 'пар')}
       <div className="muted small" style={{ marginTop: 8 }}>Шприцы, шт.</div>
       {SYRINGES.map(s => field('syringes', s, `${s} мл`))}
-      <div className="muted small" style={{ marginTop: 8 }}>{lineHint ? 'В эти полусутки ставили катетер или начинали инфузию — проверьте систему, удлинитель и катетер.' : 'Система, удлинитель, катетер'}</div>
+      <div className="muted small" style={{ marginTop: 8 }}>{lineHint ? 'В эту смену ставили катетер или начинали инфузию — проверьте систему, удлинитель и катетер.' : 'Система, удлинитель, катетер'}</div>
       {LINE_ITEMS.map(n => field('line', n, n))}
       <div className="muted small" style={{ marginTop: 8 }}>Добавить вручную</div>
       {MANUAL_ITEMS.map(n => field('manual', n, n))}
-      <div className="muted small" style={{ marginTop: 8 }}>Обработки и ингаляции: проверьте, были ли они в эти полусутки, и допишите в текст.</div>
+      <div className="muted small" style={{ marginTop: 8 }}>Обработки и ингаляции: проверьте, были ли они в эту смену, и допишите в текст.</div>
       <textarea value={shown} onChange={e => setText(e.target.value)} rows={12} spellCheck={false}
-        style={{ width: '100%', boxSizing: 'border-box', fontSize: 15, lineHeight: 1.45, fontFamily: 'inherit', marginTop: 10 }} aria-label="Черновик списания за полусутки" />
+        style={{ width: '100%', boxSizing: 'border-box', fontSize: 15, lineHeight: 1.45, fontFamily: 'inherit', marginTop: 10 }} aria-label="Черновик списания за смену" />
       <div className="actions"><button type="button" className="btn" onClick={async () => { onMsg((await copyText(shown)) ? 'Скопировано ✓' : 'Не удалось — выделите текст и скопируйте вручную'); setTimeout(() => onMsg(''), 2500); }}>Скопировать для E-note</button></div>
     </div>
   );

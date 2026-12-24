@@ -14,27 +14,48 @@ const mark = (rowId: string, time: string, status: MarkEvent['status'] = 'done',
   createdAt: new Date(new Date(time).getTime() + n * 1000).toISOString(), deviceId: 't',
 });
 
-describe('списание за полусутки', () => {
-  it('делит сутки ОРИТ на 12:00–00:00 и 00:00–12:00', () => {
+describe('списание за смену', () => {
+  it('делит по сменам врачей: дневная 09:00–19:00 и ночная 19:00–09:00', () => {
     const a = halfRange(D, 0), b = halfRange(D, 1);
-    expect(a.label).toBe('12:00–00:00');
+    expect(a.label).toBe('Дневная смена · 09:00–19:00');
+    expect(b.label).toBe('Ночная смена · 19:00–09:00');
+    expect(a.from.getHours()).toBe(9);
+    expect(a.to.getHours()).toBe(19);
     expect(b.from.getTime()).toBe(a.to.getTime());
-    expect(b.to.getTime() - a.from.getTime()).toBe(24 * 3600_000);
+    expect(b.to.getHours()).toBe(9);
+    expect(b.to.getDate()).toBe(25);
+  });
+  it('утро 09:00–12:00 с предыдущего листа входит в дневную смену, а 09:00 следующего утра — уже нет', () => {
+    const rxs = [rx('m'), rx('n')];
+    const morning = mark('m', t(D, '10:00'), 'done', 22);
+    morning.patientDayId = 'prev';
+    const nextMorning = mark('n', t('2026-12-25', '10:00'), 'done', 22);
+    const day = halfRange(D, 0), night = halfRange(D, 1);
+    expect(givenDrugs(rxs, [morning, nextMorning], day.from, day.to).map(g => g.times)).toEqual([['10:00']]);
+    expect(givenDrugs(rxs, [morning, nextMorning], night.from, night.to)).toEqual([]);
+  });
+  it('копия курса на следующих сутках не даёт вторую строку того же препарата', () => {
+    const rxs = [rx('a'), rx('copy', { drug: 'Препарат a', courseOriginId: 'a' })];
+    const evs = [mark('a', t(D, '10:30'), 'done', 22), mark('copy', t(D, '14:00'), 'done', 2)];
+    const day = halfRange(D, 0);
+    const got = givenDrugs(rxs, evs, day.from, day.to);
+    expect(got).toHaveLength(1);
+    expect(got[0].times).toEqual(['10:30', '14:00']);
   });
   it('берёт выполненные введения полусуток, включая отменённые позже назначения, без «Свой» и без снятых отметок', () => {
     const rxs = [rx('a', { cancelledAt: t('2026-12-25', '09:00') }), rx('b', { ownerSupply: true }), rx('c')];
-    const evs = [mark('a', t(D, '20:00'), 'done', 8), mark('a', t('2026-12-25', '03:00'), 'done', 15), mark('b', t(D, '21:00'), 'done', 9),
-      mark('c', t(D, '22:00'), 'done', 10), mark('c', t(D, '22:00'), 'void', 10)];
+    const evs = [mark('a', t(D, '14:00'), 'done', 2), mark('a', t(D, '20:00'), 'done', 8), mark('a', t('2026-12-25', '03:00'), 'done', 15), mark('b', t(D, '21:00'), 'done', 9),
+      mark('c', t(D, '15:00'), 'done', 3), mark('c', t(D, '15:00'), 'void', 3)];
     const { from, to } = halfRange(D, 0);
     const got = givenDrugs(rxs, evs, from, to);
     expect(got.map(g => g.drug)).toEqual(['Препарат a']);
-    expect(got[0].times).toEqual(['20:00']);
+    expect(got[0].times).toEqual(['14:00']);
     const h2 = halfRange(D, 1);
-    expect(givenDrugs(rxs, evs, h2.from, h2.to).map(g => g.times)).toEqual([['03:00']]);
+    expect(givenDrugs(rxs, evs, h2.from, h2.to).map(g => g.times)).toEqual([['20:00', '03:00']]);
   });
   it('инфузия, шедшая через границу, попадает в оба полусуток; подсказка по старту инфузии', () => {
     const inf = (kind: InfEvent['kind'], time: string): InfEvent => ({ id: kind + time, patientId: 'p1', patientDayId: 'd1', infusionId: 'i1', kind, time, solution: 'NaCl', additives: '', rate: '10', rateUnit: 'мл/ч', authorInitials: 'АХ', createdAt: time, deviceId: 't' });
-    const evs = [inf('start', t(D, '22:00')), inf('stop', t('2026-12-25', '02:00'))];
+    const evs = [inf('start', t(D, '18:00')), inf('stop', t(D, '21:00'))];
     const a = halfRange(D, 0), b = halfRange(D, 1);
     expect(infusionsInHalf(evs, a.from, a.to)).toEqual(['NaCl']);
     expect(infusionsInHalf(evs, b.from, b.to)).toEqual(['NaCl']);
@@ -45,8 +66,8 @@ describe('списание за полусутки', () => {
     const d = emptyDraft();
     d.gloves = { value: '4', editedBy: 'АК' };
     d.syringes['5'] = '2';
-    const txt = halfDayText({ label: '12:00–00:00', date: D, patient: 'Тест', code: 'Т-1', drugs: [], infusions: [], draft: d, lineHint: false });
-    expect(txt.split('\n')[0]).toBe('Списание за полусутки 12:00–00:00 · сутки ОРИТ 24.12.2026');
+    const txt = halfDayText({ label: 'Дневная смена · 09:00–19:00', date: D, patient: 'Тест', code: 'Т-1', drugs: [], infusions: [], draft: d, lineHint: false });
+    expect(txt.split('\n')[0]).toBe('Списание · Дневная смена · 09:00–19:00 · сутки ОРИТ 24.12.2026');
     expect(txt).toContain('— Пелёнки: 3 шт. (по умолчанию)');
     expect(txt).toContain('— Перчатки: 4 пар · АК');
     expect(txt).toContain('— Шприц 5 мл: 2 шт.');

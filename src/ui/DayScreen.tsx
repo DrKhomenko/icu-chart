@@ -6,7 +6,7 @@ import { addInfEvent, db, getDefaultWindow, livePhotos, lateEntryText, updateWit
 import { isPlannedPatient, normalizePhoneHref } from '../core/patientMeta';
 import { ensureCoursesOnDay, rxsOnDay, setRxBilled } from '../db/courseApply';
 import { courseCounterText, isLastCourseDay, isMultiDayCourse, weightChanged } from '../core/course';
-import { catheterDay, catheterPlaceLabel, dayStart, hhmm, hourLabel, isNightSlot, isThirdHour, minutesIntoDay, ruDate, SLOTS, slotIndexOf } from '../core/day';
+import { catheterDay, catheterPlaceLabel, dayStart, ymd, hhmm, hourLabel, isNightSlot, isThirdHour, minutesIntoDay, ruDate, SLOTS, slotIndexOf } from '../core/day';
 import { crtShort, mucosaColor, parseMucosa, rxParts, showPm, type Mucosa, type RxLike } from '../core/lists';
 import { monSlots, rowFreqLabel, rxSlots, stateOf, type Task } from '../core/compute';
 import { urineCellDisplay } from '../core/urine';
@@ -131,6 +131,8 @@ export function DayScreen({ dayId, onBack, onOpen, topRight, target }: { dayId: 
   const cDay = catheterDay(day.catheter.placedOn, day.date);
   const nowSlot = slotIndexOf(day.date, now);
   const printPages = buildPages({ day, patient, rxs, events, infEvents, outcome, now, generatedAt: printAt, defaultWindow: win, drugs, edits, catheterEvents: allEvents.filter(e => e.kind === 'catheter' && patientDayIds.has(e.patientDayId)), anesEvents: allEvents.filter(e => e.kind === 'anesthesia' && allDays.some(d => d.id === e.patientDayId)), feedEvents: allEvents.filter(e => e.rowId === 'feed' && patientDayIds.has(e.patientDayId)) });
+  const prevDate = new Date(dayStart(day.date)); prevDate.setDate(prevDate.getDate() - 1);
+  const prevDay = allDays.find(d => d.date === ymd(prevDate));
   const onPrint = () => {
     setPrintAt(clockNow());
     requestAnimationFrame(() => requestAnimationFrame(() => window.print()));
@@ -139,7 +141,7 @@ export function DayScreen({ dayId, onBack, onOpen, topRight, target }: { dayId: 
   return (
     <>
       <div className="no-print">
-      {enote && <EnoteExportSheet model={printPages.model} date={day.date} rxs={rxs} events={events} infEvents={infEvents.filter(e => patientDayIds.has(e.patientDayId))} onClose={() => setEnote(false)} onPrint={onPrint} />}
+      {enote && <EnoteExportSheet model={printPages.model} date={day.date} rxs={rxs} events={events} infEvents={infEvents.filter(e => patientDayIds.has(e.patientDayId))} prevEvents={prevDay ? allEvents.filter(e => e.patientDayId === prevDay.id) : []} prevRxs={prevDay ? rxsOnDay(prevDay, allRxs, allDays) : []} hasPrev={!!prevDay} onClose={() => setEnote(false)} onPrint={onPrint} />}
       <div className="top">
         <button className="back" onClick={onBack}>‹ Пациенты</button>
         <h1>{patient?.name || 'Без клички'} <span className="muted" style={{ fontWeight: 500, fontSize: 17 }}>{patient?.species}</span></h1>

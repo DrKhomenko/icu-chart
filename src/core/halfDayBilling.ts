@@ -1,14 +1,18 @@
-// Черновик списания за полусутки для ручного копирования в E-note. Ничего не пишет в E-note и в карту.
-// Препараты — по отметкам «выполнено» в полусутках, включая назначения, отменённые позже при выписке; «Свой» не списывается.
+// Черновик списания за смену врачей для ручного копирования в E-note. Ничего не пишет в E-note и в карту.
+// Препараты — по отметкам «выполнено» в смене, включая назначения, отменённые позже при выписке; «Свой» не списывается.
 import type { InfEvent, MarkEvent, Prescription } from '../db/db';
 import { slotStart } from './day';
 import { hhmm } from './day';
 
 export type Half = 0 | 1;
-/** shortcut: граница полусуток — полночь (12:00–00:00 и 00:00–12:00), пока смена не назовёт реальное время двух чеков. */
+/** Смены врачей: дневная 09:00–19:00 календарного дня листа, ночная 19:00–09:00 следующего утра.
+ *  Утро 09:00–12:00 дневной смены лежит на предыдущем листе ОРИТ (сутки листа с 12:00). */
 export function halfRange(dayKey: string, half: Half): { from: Date; to: Date; label: string } {
-  const from = slotStart(dayKey, half * 12), to = slotStart(dayKey, half * 12 + 12);
-  return { from, to, label: half === 0 ? '12:00–00:00' : '00:00–12:00' };
+  const noon = slotStart(dayKey, 0);
+  const at = (dayOffset: number, hour: number) => { const d = new Date(noon); d.setDate(d.getDate() + dayOffset); d.setHours(hour, 0, 0, 0); return d; };
+  return half === 0
+    ? { from: at(0, 9), to: at(0, 19), label: 'Дневная смена · 09:00–19:00' }
+    : { from: at(0, 19), to: at(1, 9), label: 'Ночная смена · 19:00–09:00' };
 }
 const inRange = (iso: string, from: Date, to: Date) => { const t = new Date(iso).getTime(); return t >= from.getTime() && t < to.getTime(); };
 
@@ -27,9 +31,11 @@ export function givenDrugs(rxs: readonly Prescription[], events: readonly MarkEv
     if (e.status !== 'done' || !inRange(e.time, from, to)) continue;
     const rx = byId.get(e.rowId);
     if (!rx || rx.ownerSupply) continue;
-    const g = out.get(rx.id) ?? { drug: rx.drug, route: rx.route, times: [] };
+    // Курс на следующих сутках — копия с новым id; одно и то же лекарство за смену — одна строка.
+    const k = `${rx.drug}|${rx.route}`;
+    const g = out.get(k) ?? { drug: rx.drug, route: rx.route, times: [] };
     g.times.push(hhmm(e.time));
-    out.set(rx.id, g);
+    out.set(k, g);
   }
   return [...out.values()];
 }
@@ -82,7 +88,7 @@ const listLines = (names: readonly string[], vals: Record<string, string>, unit:
 
 export function halfDayText(p: { label: string; date: string; patient: string; code?: string; drugs: GivenDrug[]; infusions: string[]; draft: HalfDraft; lineHint: boolean }): string {
   const d = p.draft;
-  const out = [`Списание за полусутки ${p.label} · сутки ОРИТ ${p.date.split('-').reverse().join('.')}`, [p.patient, p.code && `№ карты ${p.code}`].filter(Boolean).join(' · ')];
+  const out = [`Списание · ${p.label} · сутки ОРИТ ${p.date.split('-').reverse().join('.')}`, [p.patient, p.code && `№ карты ${p.code}`].filter(Boolean).join(' · ')];
   const block = (title: string, lines: (string | null)[]) => { const ls = lines.filter((l): l is string => !!l); if (ls.length) out.push('', title + ':', ...ls); };
   block('Препараты (выполнено)', p.drugs.map(g => `— ${g.drug}${g.route ? ' (' + g.route + ')' : ''} — введений: ${g.times.length} (${g.times.join(', ')})`));
   block('Инфузии', p.infusions.map(s => `— ${s}`));
