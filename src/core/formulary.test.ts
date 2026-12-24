@@ -55,3 +55,12 @@ describe('короткое имя сверяется с формой и дози
     expect(isOffFormularyName('Витамин Е')).toBe(false);
   });
 });
+
+describe('пустая дозировка справочника и мг/мкг', () => {
+  it('«Преднизалон» 5 мг/таб совпадает с «Преднизолон» без дозировки; 0,1 мг = 100 мкг', () => {
+    expect(isOffFormularyName('Преднизалон', [], { concentration: '5', concUnit: 'мг/таб' })).toBe(false);
+    expect(isOffFormularyName('L-Тироксин-100', [], { concentration: '0,1', concUnit: 'мг/таб' })).toBe(false);
+    expect(isOffFormularyName('L-тироксин', [], { concentration: '100', concUnit: 'мг/таб' })).toBe(true);
+    expect(isOffFormularyName('Урсофальк', [], { concentration: '250', concUnit: 'мг/таб' })).toBe(true);
+  });
+});

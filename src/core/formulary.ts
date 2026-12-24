@@ -61,14 +61,33 @@ function numOf(s: string | undefined): string {
 }
 
 /** Совпадает ли дозировка назначения с позицией справочника. Пустая концентрация назначения не противоречит. */
+/** Масса в мкг для единиц «мг…» и «мкг…»; иначе null. */
+function massMcg(value: string, unit: string): number | null {
+  const u = normalizeDrugName(unit);
+  const n = Number(value);
+  if (!value) return null;
+  if (u.startsWith('мкг')) return n;
+  if (u.startsWith('мг')) return n * 1000;
+  return null;
+}
+
 function strengthFits(rx: RxStrength | undefined, d: CatalogItem): boolean {
   const c = numOf(rx?.concentration);
   if (!rx || !c) return true;
-  if (d.concentration === undefined) return true;
-  if (numOf(d.concentration) !== c) return false;
+  // В справочнике дозировка не указана — сравнивать не с чем, противоречия нет.
+  const dc = numOf(d.concentration);
+  if (!dc) return true;
   const u = normalizeDrugName(rx.concUnit ?? '');
-  return !u || !d.concUnit || normalizeDrugName(d.concUnit) === u;
+  const du = normalizeDrugName(d.concUnit ?? '');
+  // Одна и та же форма, масса в мг и мкг: 0,1 мг = 100 мкг.
+  if (u && du && u !== du && u.replace(/^мкг|^мг/, '') === du.replace(/^мкг|^мг/, '')) {
+    const a = massMcg(c, u), b = massMcg(dc, du);
+    if (a !== null && b !== null) return Math.abs(a - b) < 1e-9;
+  }
+  if (dc !== c) return false;
+  return !u || !du || du === u;
 }
+
 function itemsOf(catalog: readonly CatalogItem[]): readonly CatalogItem[] {
   return catalog.length ? catalog : (approved.drugs as readonly CatalogItem[]);
 }
