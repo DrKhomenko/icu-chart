@@ -79,9 +79,9 @@ describe('списание за смену', () => {
     d.syringes['5'] = '2';
     const txt = halfDayText({ label: 'Дневная смена · 09:00–19:00', date: D, patient: 'Тест', code: 'Т-1', drugs: [], infusions: [], draft: d, lineHint: false });
     expect(txt.split('\n')[0]).toBe('Списание · Дневная смена · 09:00–19:00 · сутки ОРИТ 24.12.2026');
-    expect(txt).toContain('— Пелёнки: 3 шт. (по умолчанию)');
-    expect(txt).toContain('— Перчатки: 4 пар · АК');
-    expect(txt).toContain('— Шприц 5 мл: 2 шт.');
+    expect(txt).toContain('— Пеленки 90*60: 3 шт (по умолчанию)');
+    expect(txt).toContain('— Перчатки хирургические: 4 пара · АК');
+    expect(txt).toContain('— Шприц 5 мл: 2 шт');
     expect(txt).not.toContain('Шприц 1 мл');
   });
 });

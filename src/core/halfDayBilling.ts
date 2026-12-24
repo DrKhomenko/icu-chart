@@ -88,10 +88,23 @@ export const emptyDraft = (): HalfDraft => ({
   manual: Object.fromEntries(MANUAL_ITEMS.map(s => [s, ''])),
 });
 
+/** Названия и единицы как во вкладке «Расходные материалы» E-note. Нет в списке — название черновика, без выдуманной номенклатуры. */
+export const ENOTE_SUPPLY: Record<string, { name: string; unit: string }> = {
+  'Пелёнки': { name: 'Пеленки 90*60', unit: 'шт' },
+  'Перчатки': { name: 'Перчатки хирургические', unit: 'пара' },
+  'Система для инфузии': { name: 'Система инфузионная', unit: 'шт' },
+  'Удлинитель системы': { name: 'Удлинитель системы МАГИСТРАЛЬ ОБЫЧНАЯ', unit: 'шт' },
+  'В/в катетер': { name: 'Катетер в/в ( канюля интравенозная)', unit: 'шт' },
+  'Паучи': { name: 'Пауч физиология', unit: 'шт' },
+  'Марля': { name: 'Марля рулон', unit: '' },
+};
+const supplyLine = (name: string, qty: string) => {
+  const m = ENOTE_SUPPLY[name];
+  return `— ${m ? m.name : name}: ${qty.trim()}${m?.unit ? ' ' + m.unit : ''}`.trimEnd();
+};
+
 const qtyLine = (name: string, q: Qty, unit: string) => !q.value.trim() ? null
   : `— ${name}: ${q.value.trim()} ${unit}${q.editedBy ? ` · ${q.editedBy}` : ' (по умолчанию)'}`;
-const listLines = (names: readonly string[], vals: Record<string, string>, unit: (n: string) => string) =>
-  names.filter(n => (vals[n] ?? '').trim()).map(n => `— ${n}: ${vals[n].trim()} ${unit(n)}`.trimEnd());
 
 export function halfDayText(p: { label: string; date: string; patient: string; code?: string; drugs: GivenDrug[]; infusions: string[]; draft: HalfDraft; lineHint: boolean }): string {
   const d = p.draft;
@@ -99,11 +112,12 @@ export function halfDayText(p: { label: string; date: string; patient: string; c
   const block = (title: string, lines: (string | null)[]) => { const ls = lines.filter((l): l is string => !!l); if (ls.length) out.push('', title + ':', ...ls); };
   block('Препараты (выполнено)', p.drugs.map(g => `— ${g.drug}${g.dose ? ' ' + g.dose : ''}${g.route ? ' (' + g.route + ')' : ''} — введений: ${g.times.length} (${g.times.join(', ')})`));
   block('Инфузии', p.infusions.map(s => `— ${s}`));
-  block('Расходники', [
-    qtyLine('Пелёнки', d.pads, 'шт.'), qtyLine('Перчатки', d.gloves, 'пар'),
-    ...SYRINGES.filter(s => d.syringes[s]?.trim()).map(s => `— Шприц ${s} мл: ${d.syringes[s].trim()} шт.`),
-    ...listLines(LINE_ITEMS, d.line, () => 'шт.'),
-    ...listLines(MANUAL_ITEMS, d.manual, n => (n === 'Антисептик' || n === 'Марля' ? '' : 'шт.')),
+  block('Расходные материалы', [
+    qtyLine(ENOTE_SUPPLY['Пелёнки'].name, d.pads, ENOTE_SUPPLY['Пелёнки'].unit),
+    qtyLine(ENOTE_SUPPLY['Перчатки'].name, d.gloves, ENOTE_SUPPLY['Перчатки'].unit),
+    ...SYRINGES.filter(s => d.syringes[s]?.trim()).map(s => `— Шприц ${s} мл: ${d.syringes[s].trim()} шт`),
+    ...LINE_ITEMS.filter(n => (d.line[n] ?? '').trim()).map(n => supplyLine(n, d.line[n])),
+    ...MANUAL_ITEMS.filter(n => (d.manual[n] ?? '').trim()).map(n => supplyLine(n, d.manual[n])),
   ]);
   return out.join('\n');
 }
