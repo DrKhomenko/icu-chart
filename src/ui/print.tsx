@@ -19,6 +19,7 @@ export function buildPages(input: {
   anesEvents?: MarkEvent[];
   edits?: import('../db/db').EditLog[];
   catheterEvents?: MarkEvent[];
+  feedEvents?: MarkEvent[];
 }): { model: PrintSheetModel; pages: PrintPage[] } {
   const model = buildPrintSheet(input);
   return { model, pages: paginatePrintSheet(model) };

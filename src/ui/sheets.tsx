@@ -16,6 +16,7 @@ import { parseWeight, validateMark } from '../core/validate';
 import { monSlots, nextRxInHour, stateOf, type Task } from '../core/compute';
 import { STATE_LABEL } from '../core/state';
 import { clockIso, clockNow } from '../core/clock';
+import { FEED_MON_ROW, FEED_OVERRIDE_NOTE, feedBanAt, feedBanInSlot, feedBanLabel, liftFeedBan, setFeedBan } from '../core/feeding';
 import { validateBirth } from '../core/age';
 import { drugDoseHint, type Drug } from '../core/reference';
 import { drugMatches, matchedSynonym } from '../core/drugAdded';
@@ -621,8 +622,8 @@ function UrineInput({ value, onChange, slot, weightKg, events, autoFocus }: {
 }
 
 /** Ввод одного параметра мониторинга в клетке: без переноса прошлых значений и без касания соседних строк. */
-export function MonCellSheet({ day, rowId, slot, events, species, weightKg, onClose, onFreq }: {
-  day: PatientDay; rowId: string; slot: number; events: MarkEvent[]; species?: string; weightKg?: number | null; onClose: () => void; onFreq: () => void;
+export function MonCellSheet({ day, rowId, slot, events, feedEvents, species, weightKg, onClose, onFreq }: {
+  day: PatientDay; rowId: string; slot: number; events: MarkEvent[]; feedEvents?: MarkEvent[]; species?: string; weightKg?: number | null; onClose: () => void; onFreq: () => void;
 }) {
   const [me] = useInitials();
   const row = MON_ROW_BY_ID[rowId];
@@ -641,11 +642,21 @@ export function MonCellSheet({ day, rowId, slot, events, species, weightKg, onCl
   const sv = typeof val === 'string' ? val : '';
   const opts = simple[rowId] ?? [];
 
+  const feed = rowId === FEED_MON_ROW;
+  const slotBan = feed ? feedBanInSlot(feedEvents ?? [], day.date, slot) : null;
+  const activeBan = feed ? feedBanAt(feedEvents ?? [], clockNow()) : null;
+  const [reason, setReason] = useState('');
+  const [askOverride, setAskOverride] = useState(false);
   const save = async () => {
     if (!me || isEmptyValue(val)) return;
-    await saveSingleMon({ day, rowId, slot, value: val!, authorInitials: me, species, note });
+    if (slotBan && !askOverride) { setAskOverride(true); return; }
+    const n = slotBan ? [FEED_OVERRIDE_NOTE, note.trim()].filter(Boolean).join(' · ') : note;
+    await saveSingleMon({ day, rowId, slot, value: val!, authorInitials: me, species, note: n });
     onClose();
   };
+  const banFrom = slotStart(day.date, slot);
+  const startBan = async () => { if (!me) return; await setFeedBan(day.id, banFrom, me, reason); onClose(); };
+  const stopBan = async () => { if (!me) return; await liftFeedBan(day.id, clockNow(), me); onClose(); };
   const remove = async () => {
     if (!me || !existing) return;
     await voidSingleMon(day.id, rowId, slot, me);
@@ -702,6 +713,14 @@ export function MonCellSheet({ day, rowId, slot, events, species, weightKg, onCl
       <div style={{ marginTop: 10 }}>
         <Field label="Заметка (необязательно)" value={note} onChange={setNote} wide />
       </div>
+      {feed && <div style={{ marginTop: 12 }}>
+        {slotBan ? <div className="info">{feedBanLabel(slotBan, day.date)} · {slotBan.authorInitials}{typeof slotBan.note === 'string' && slotBan.note ? ` · ${slotBan.note}` : ''}</div>
+          : <><Field label="Причина запрета (необязательно)" value={reason} onChange={setReason} placeholder="например, подготовка к анестезии" wide />
+            <div className="actions"><button className="btn sec" disabled={!me} onClick={startBan}>Запрет на кормление с {hourLabel(slot)}:00</button></div></>}
+        {activeBan && <div className="actions"><button className="btn sec" disabled={!me} onClick={stopBan}>Снять запрет на кормление</button></div>}
+        {askOverride && slotBan && <div className="info" style={{ marginTop: 8 }}>Кормление запрещено с {hhmm(slotBan.time)}. Всё равно отметить? В записи останутся ваши инициалы и время.
+          <div className="actions"><button className="btn pri" disabled={!me} onClick={save}>Всё равно отметить</button><button className="btn sec" onClick={() => setAskOverride(false)}>Отмена</button></div></div>}
+      </div>}
       <MeLine />
       <div className="actions">
         {existing && <button className="btn sec" disabled={!me} onClick={remove}>Убрать запись</button>}

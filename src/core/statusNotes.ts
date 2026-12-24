@@ -8,7 +8,7 @@ export interface StatusNote { id: string; time: string; shift: 'день' | 'н�
 export function statusNotes(events: MarkEvent[]): StatusNote[] {
   const voided = new Set(events.filter(e => e.kind === 'note' && e.status === 'void').map(e => e.rowId));
   return events
-    .filter(e => e.kind === 'note' && e.status === 'done' && e.note?.trim() && !voided.has(e.id))
+    .filter(e => e.kind === 'note' && e.rowId !== 'feed' && e.status === 'done' && e.note?.trim() && !voided.has(e.id))
     .sort((a, b) => a.time.localeCompare(b.time) || a.createdAt.localeCompare(b.createdAt))
     .map(e => ({ id: e.id, time: hhmm(e.time), shift: isNightSlot(e.slot) ? 'ночь' : 'день', author: e.authorInitials, text: e.note!.trim() }));
 }

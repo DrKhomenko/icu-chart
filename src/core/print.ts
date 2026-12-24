@@ -15,6 +15,7 @@ import { MON_ROWS, MON_ROW_BY_ID } from './rows';
 import { resultDetails, scaleById } from './scales';
 import { severityLabel, severityOf } from './severity';
 import { labeledDrugName } from './formulary';
+import { feedBanInSlot, FEED_MON_ROW } from './feeding';
 import { rxVolume } from './volume';
 import { anesForDay, anesSpanText } from './anesthesia';
 import { buildFluidPlans, fluidStepLines } from './fluids';
@@ -369,6 +370,8 @@ export function buildPrintSheet(input: {
   edits?: EditLog[];
   /** События катетеров всех суток пациента. Без них — только события этих суток. */
   catheterEvents?: MarkEvent[];
+  /** События запрета на кормление всех суток пациента. */
+  feedEvents?: MarkEvent[];
 }): PrintSheetModel {
   const { day, patient, rxs, events, infEvents, outcome, now, generatedAt, defaultWindow } = input;
   const drugs = input.drugs ?? [];
@@ -392,7 +395,12 @@ export function buildPrintSheet(input: {
       const st = planned.includes(i) && !(e && e.status !== 'void')
         ? stateOf({ kind: 'mon', rowId: r.id, slot: i }, day, rxs, events, now, defaultWindow)
         : 'none';
-      return monCell(e, r.id, i, planned.includes(i), st, { weightKg, events });
+      const c = monCell(e, r.id, i, planned.includes(i), st, { weightKg, events });
+      if (r.id !== FEED_MON_ROW) return c;
+      const ban = feedBanInSlot(input.feedEvents ?? events, day.date, i);
+      if (!ban) return c;
+      const first = i === 0 || feedBanInSlot(input.feedEvents ?? events, day.date, i - 1) !== ban;
+      return { ...c, sub: [c.sub, first ? 'Не кормить' : '▨'].filter(Boolean).join(' ') };
     });
     const f = day.rowFreq[r.id];
     const freq = f ? (rowFreqLabel(f).full === 'кратность не задана' ? '' : rowFreqLabel(f).full) : '';

@@ -10,6 +10,7 @@ import { rxParts } from './lists';
 import { MON_ROWS } from './rows';
 import { PAIN_SCALE_IDS, scaleById } from './scales';
 import { severityLabel, severityOf, severityRank, type Severity } from './severity';
+import { feedBanAt, feedBanLabel } from './feeding';
 import { wardOf, type WardId } from './ward';
 import { isPlannedPatient } from './patientMeta';
 import { activeCatheters, catheterLine, type CatheterView } from './catheter';
@@ -45,6 +46,8 @@ export interface BoardPatient {
   ward: WardId | '';
   /** Стоящие катетеры одной строкой: «Катетер 22G · лев. передняя · 15.12 · 2-е сутки». */
   catheter: string;
+  /** Действующий запрет на кормление: «Не кормить с 20:00». Пусто — запрета нет. */
+  feedBan: string;
   /** Пациент запланирован и ещё не поступил в ОРИТ. */
   planned?: boolean;
 }
@@ -140,6 +143,8 @@ export function buildBoardPatient(input: {
   defaultWindow: number | null;
   /** Катетеры пациента (все сутки). */
   catheters?: CatheterView[];
+  /** События запрета на кормление всех суток пациента. Без них — только события этих суток. */
+  feedEvents?: MarkEvent[];
 }): BoardPatient {
   const { patient, day, rxs, events, now, today, defaultWindow } = input;
   const planned = isPlannedPatient(patient);
@@ -160,6 +165,7 @@ export function buildBoardPatient(input: {
     overdueMon: od.mon,
     soon: planned ? null : soonRx(day, rxs, events, now, defaultWindow),
     pain: lastPain(events),
+    feedBan: (() => { const b = planned ? null : feedBanAt(input.feedEvents ?? events, now); return b ? feedBanLabel(b, day.date) : ''; })(),
     rxs: rxs.map(r => ({
       id: r.id,
       line: [r.drug, rxParts(r).map(p => p.text).filter(t => t && t !== '—').join(' · ')].filter(Boolean).join(' · '),

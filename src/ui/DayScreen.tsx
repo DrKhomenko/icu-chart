@@ -11,6 +11,7 @@ import { crtShort, mucosaColor, parseMucosa, rxParts, showPm, type Mucosa, type 
 import { monSlots, rowFreqLabel, rxSlots, stateOf, type Task } from '../core/compute';
 import { urineCellDisplay } from '../core/urine';
 import { MON_ROWS } from '../core/rows';
+import { feedBanInSlot, FEED_MON_ROW } from '../core/feeding';
 import { severityLabel, severityOf } from '../core/severity';
 import { groupLabel, groupOf } from '../core/norms';
 import type { CellState } from '../core/state';
@@ -129,7 +130,7 @@ export function DayScreen({ dayId, onBack, onOpen, topRight, target }: { dayId: 
   const w = weights[0];
   const cDay = catheterDay(day.catheter.placedOn, day.date);
   const nowSlot = slotIndexOf(day.date, now);
-  const printPages = buildPages({ day, patient, rxs, events, infEvents, outcome, now, generatedAt: printAt, defaultWindow: win, drugs, edits, catheterEvents: allEvents.filter(e => e.kind === 'catheter' && patientDayIds.has(e.patientDayId)), anesEvents: allEvents.filter(e => e.kind === 'anesthesia' && allDays.some(d => d.id === e.patientDayId)) });
+  const printPages = buildPages({ day, patient, rxs, events, infEvents, outcome, now, generatedAt: printAt, defaultWindow: win, drugs, edits, catheterEvents: allEvents.filter(e => e.kind === 'catheter' && patientDayIds.has(e.patientDayId)), anesEvents: allEvents.filter(e => e.kind === 'anesthesia' && allDays.some(d => d.id === e.patientDayId)), feedEvents: allEvents.filter(e => e.rowId === 'feed' && patientDayIds.has(e.patientDayId)) });
   const onPrint = () => {
     setPrintAt(clockNow());
     requestAnimationFrame(() => requestAnimationFrame(() => window.print()));
@@ -204,7 +205,7 @@ export function DayScreen({ dayId, onBack, onOpen, topRight, target }: { dayId: 
         <CatheterCard catheters={catheters} now={now} locked={locked} onNew={() => setOpen({ t: 'cath' })} onRemove={c => setOpen({ t: 'cathRemove', id: c.id })} />
         <div className="h"><span>Сетка суток 12:00 → 11:00</span><span className="muted" style={{ textTransform: 'none', letterSpacing: 0 }}>Сейчас {hhmm(now)}</span>
           <span className="zoomseg" role="group" aria-label="Масштаб сетки">{GRID_ZOOMS.map(([z, l]) => <button key={z} className={zoom === z ? 'on' : ''} aria-pressed={zoom === z} onClick={() => { setZoom(z); saveGridZoom(z); }}>{l}</button>)}</span></div>
-        <div className="zoomwrap" data-zoom={zoom}><Grid day={day} rxs={rxs} events={events} photos={photos} now={now} win={win} nowSlot={nowSlot} setOpen={setOpen} infViews={infViews} anes={anesSegs} locked={locked} weightKg={w ? Number(w.value) : null} drugs={drugs} catheters={catheters} target={target} /></div>
+        <div className="zoomwrap" data-zoom={zoom}><Grid day={day} rxs={rxs} events={events} photos={photos} now={now} win={win} nowSlot={nowSlot} setOpen={setOpen} infViews={infViews} anes={anesSegs} locked={locked} weightKg={w ? Number(w.value) : null} drugs={drugs} catheters={catheters} target={target} feedEvents={allEvents.filter(e => e.rowId === 'feed' && patientDayIds.has(e.patientDayId))} /></div>
         <div className="legend">
           <span><Dot st="planned" small />запланировано</span><span><Dot st="due" small />пора</span><span><Dot st="overdue" />назначение просрочено</span><span><Dot st="overdue" mon />замер просрочен</span>
           <span><i className="lg-anes" aria-hidden="true" />анестезия</span><span><Dot st="done" small />сделано</span><span><Dot st="skipped" small />пропущено с причиной</span>
@@ -233,14 +234,14 @@ export function DayScreen({ dayId, onBack, onOpen, topRight, target }: { dayId: 
           <div key={e.id}><b>{hhmm(e.at)} {e.authorInitials}</b> · {e.field === 'ward' ? wardMoveText(e).split(' · ')[0] : <>{e.entity}.{e.field}: <span className="muted">{e.oldValue || '∅'}</span> → {e.newValue || '∅'}</>}</div>)}</div>}
       </div>
       {viewLiveAnes && liveAnesCase && <AnesthesiaLiveSheet caseId={liveAnesCase.id} initialCase={liveAnesCase} onClose={() => setViewLiveAnes(false)} />}
-      <Sheets catheters={catheters} anesEvents={anesEvents} outcome={outcome} locked={locked} open={open} setOpen={setOpen} onOpen={onOpen} onBack={onBack} allDays={allDays} dayCounts={dayCounts} day={day} patient={patient} rxs={rxs} events={events} weightKg={w ? Number(w.value) : null} now={now} win={win} />
+      <Sheets catheters={catheters} anesEvents={anesEvents} outcome={outcome} locked={locked} open={open} setOpen={setOpen} onOpen={onOpen} onBack={onBack} allDays={allDays} dayCounts={dayCounts} day={day} patient={patient} rxs={rxs} events={events} weightKg={w ? Number(w.value) : null} now={now} win={win} feedEvents={allEvents.filter(e => e.rowId === 'feed' && patientDayIds.has(e.patientDayId))} />
       </div>
       <DayPrintView pages={printPages.pages} />
     </>
   );
 }
 
-function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen, infViews, anes, locked, weightKg, drugs, catheters, target }: { target?: { slot: number | null; row: string | null } | null; catheters: CatheterView[]; infViews: InfusionView[]; anes: AnesSeg[]; locked: boolean; weightKg: number | null; day: PatientDay; rxs: Prescription[]; events: MarkEvent[]; photos: Photo[]; now: Date; win: number | null; nowSlot: number | null; setOpen: (o: Open) => void; drugs: { name: string; bolusUnit?: string; criUnit?: string }[] }) {
+function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen, infViews, anes, locked, weightKg, drugs, catheters, target, feedEvents }: { feedEvents: MarkEvent[]; target?: { slot: number | null; row: string | null } | null; catheters: CatheterView[]; infViews: InfusionView[]; anes: AnesSeg[]; locked: boolean; weightKg: number | null; day: PatientDay; rxs: Prescription[]; events: MarkEvent[]; photos: Photo[]; now: Date; win: number | null; nowSlot: number | null; setOpen: (o: Open) => void; drugs: { name: string; bolusUnit?: string; criUnit?: string }[] }) {
   const slots = useMemo(() => Array.from({ length: SLOTS }, (_, i) => i), []);
   const mins = minutesIntoDay(day.date, now);
   const monLatest = useMemo(() => {
@@ -328,9 +329,11 @@ function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen, infViews, 
                 : null;
               const planned = monSlots(day, r.id).includes(i);
               const st = planned && !val ? stateOf({ kind: 'mon', rowId: r.id, slot: i }, day, rxs, events, now, win) : 'none';
+              const ban = r.id === FEED_MON_ROW ? feedBanInSlot(feedEvents, day.date, i) : null;
+              const banFirst = !!ban && (i === 0 || !feedBanInSlot(feedEvents, day.date, i - 1) || feedBanInSlot(feedEvents, day.date, i - 1) !== ban);
               return (
-                <button key={i} className={nc(i, `${e?.carried ? 'carried' : ''} ${r.kind === 'text' ? 'txt' : ''} ${r.kind === 'bp' ? 'bp' : ''} ${r.id === 'urine' ? 'urine' : ''} ${val?.oor ? 'oor' : ''}`)} onClick={() => setOpen({ t: 'mon', rowId: r.id, slot: i })} aria-label={`${r.label} ${hourLabel(i)}`}>
-                  {val ? (r.id === 'mucosa' ? <MucosaCell v={e!.value} list={mucosa} /> : <><span className="oorv">{r.kind === 'pm' && r.id !== 'urine' ? showPm(val.main) : val.main}</span>{val.sub && <span className="sub">{val.sub}</span>}{e?.lateEntry && <span className="sub late-note">{lateEntryText(e).split(' · ').map((x, k) => <span key={k}>{x}</span>)}</span>}</>) : <Dot st={st} small={st === 'planned'} mon />}
+                <button key={i} className={nc(i, `${e?.carried ? 'carried' : ''} ${r.kind === 'text' ? 'txt' : ''} ${r.kind === 'bp' ? 'bp' : ''} ${r.id === 'urine' ? 'urine' : ''} ${val?.oor ? 'oor' : ''} ${ban ? 'feedban' : ''}`)} onClick={() => setOpen({ t: 'mon', rowId: r.id, slot: i })} aria-label={`${r.label} ${hourLabel(i)}`}>
+                  {val ? (r.id === 'mucosa' ? <MucosaCell v={e!.value} list={mucosa} /> : <><span className="oorv">{r.kind === 'pm' && r.id !== 'urine' ? showPm(val.main) : val.main}</span>{val.sub && <span className="sub">{val.sub}</span>}{banFirst && <span className="sub feedban-t">Не кормить</span>}{e?.lateEntry && <span className="sub late-note">{lateEntryText(e).split(' · ').map((x, k) => <span key={k}>{x}</span>)}</span>}</>) : <Dot st={st} small={st === 'planned'} mon />}
                 </button>
               );
             })}
@@ -415,7 +418,7 @@ function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen, infViews, 
   );
 }
 
-function Sheets(p: { catheters: CatheterView[]; anesEvents: MarkEvent[]; outcome: Outcome | null; locked: boolean; onOpen: (id: string) => void; onBack: () => void; allDays: PatientDay[]; dayCounts: Record<string, DayCounts>; open: Open; setOpen: (o: Open) => void; day: PatientDay; patient: Patient | undefined; rxs: Prescription[]; events: MarkEvent[]; weightKg: number | null; now: Date; win: number | null }) {
+function Sheets(p: { catheters: CatheterView[]; anesEvents: MarkEvent[]; outcome: Outcome | null; locked: boolean; onOpen: (id: string) => void; onBack: () => void; allDays: PatientDay[]; dayCounts: Record<string, DayCounts>; open: Open; setOpen: (o: Open) => void; day: PatientDay; patient: Patient | undefined; rxs: Prescription[]; events: MarkEvent[]; weightKg: number | null; now: Date; win: number | null; feedEvents: MarkEvent[] }) {
   const { open, setOpen } = p; const close = () => setOpen(null);
   if (!open) return null;
   switch (open.t) {
@@ -429,7 +432,7 @@ function Sheets(p: { catheters: CatheterView[]; anesEvents: MarkEvent[]; outcome
     case 'orderNew': return <OrderPlaceSheet key={`${open.slot}${open.type ?? ''}`} day={p.day} slot={open.slot} type={open.type} onClose={close} />;
     case 'order': return <OrderSheet key={open.id} day={p.day} orderId={open.id} events={p.events} now={p.now} win={p.win} onOpen={id => setOpen({ t: 'order', id })} onClose={close} />;
     case 'quick': return <QuickEntry key={open.slot} species={p.patient?.species} weightKg={p.weightKg} day={p.day} slot={open.slot} events={p.events} onClose={close} onSlot={s => setOpen({ t: 'quick', slot: s })} />;
-    case 'mon': return <MonCellSheet key={`${open.rowId}-${open.slot}`} day={p.day} rowId={open.rowId} slot={open.slot} events={p.events} species={p.patient?.species} weightKg={p.weightKg} onClose={close} onFreq={() => setOpen({ t: 'freq', rowId: open.rowId })} />;
+    case 'mon': return <MonCellSheet key={`${open.rowId}-${open.slot}`} day={p.day} rowId={open.rowId} slot={open.slot} events={p.events} feedEvents={p.feedEvents} species={p.patient?.species} weightKg={p.weightKg} onClose={close} onFreq={() => setOpen({ t: 'freq', rowId: open.rowId })} />;
     case 'mark': return <MarkSheet day={p.day} task={open.task} rxs={p.rxs} events={p.events} weightKg={p.weightKg} now={p.now} win={p.win} onClose={close} onNext={t => setOpen({ t: 'mark', task: t })} />;
     case 'pain': return <PainQuickSheet key={open.slot ?? 'now'} day={p.day} species={p.patient?.species} slot={open.slot} now={p.now} onClose={close} onDetailed={id => setOpen({ t: 'scale', scaleId: id })} />;
     case 'cath': return <CatheterSheet day={p.day} catheters={p.catheters} now={p.now} onClose={close} />;

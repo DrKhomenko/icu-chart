@@ -41,7 +41,7 @@ function useBoardRows(now: Date) {
       const ev = data.events.filter(e => e.patientDayId === day.id);
       const pIds = new Set(pdays.map(d => d.id));
       const catheters = buildCatheters(data.events.filter(e => e.kind === 'catheter' && pIds.has(e.patientDayId)));
-      out.push(buildBoardPatient({ patient: p, day, rxs: rxsOnDay(day, data.rxs, data.days), events: ev, now, today, defaultWindow: win, catheters }));
+      out.push(buildBoardPatient({ patient: p, day, rxs: rxsOnDay(day, data.rxs, data.days), events: ev, now, today, defaultWindow: win, catheters, feedEvents: data.events.filter(e => e.rowId === 'feed' && data.days.some(d => d.id === e.patientDayId && d.patientId === p.id)) }));
     }
     return sortBoard(out);
   }, [data, now, today, win]);
@@ -60,6 +60,7 @@ function BoardCard({ r, anes, onOpen, onViewAnes }: { r: ReturnType<typeof useBo
           {r.planned ? <span className="pill amber" style={{ marginLeft: 'auto' }}>Запланирован</span>
             : r.overdue > 0 && <span className="ovd" style={{ marginLeft: 'auto' }}><b>⏱ {r.overdue} просрочено</b></span>}
           {!r.planned && <span className="tag" style={{ marginLeft: r.overdue > 0 ? 8 : 'auto' }}>{r.severityText}</span>}
+          {r.feedBan && <span className="tag feedban-tag">{r.feedBan}</span>}
           <span className={'wardtag' + (tag.strong ? ' inf' : '') + (tag.muted ? ' none' : '')}>{tag.icon ? <span aria-hidden="true">{tag.icon} </span> : null}{tag.text}</span>
         </div>
         <div className="board-meta">

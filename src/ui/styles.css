@@ -612,3 +612,6 @@ label[data-from-draft]:not(.field)::after,.chipbar[data-from-draft]::after,.seg[
 .dayitem-wrap .dayitem{flex:1;min-width:0}
 .dayitem-dup{flex:0 0 auto;min-height:40px;padding:0 10px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--muted);font-size:13px;font-weight:600}
 .dayitem-dup.on{border-color:var(--amber);color:var(--amber);background:color-mix(in srgb,var(--amber) 10%,var(--card))}
+.gc.feedban{background-image:repeating-linear-gradient(135deg,transparent 0 5px,color-mix(in srgb,var(--mut) 28%,transparent) 5px 7px)}
+.feedban-t{color:var(--mut);font-weight:700}
+.tag.feedban-tag{background:color-mix(in srgb,var(--mut) 16%,var(--card));color:var(--txt)}
