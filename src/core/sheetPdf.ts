@@ -54,6 +54,38 @@ async function pageJpeg(page: HTMLElement, css: string, scale = 2) {
   return { jpeg: new Uint8Array(await blob.arrayBuffer()), width: c.width, height: c.height };
 }
 
+/** Для PDF в E-note: заметки уходят текстом в «Дополнительную информацию», поэтому из PDF их убираем; страницы, где остались только заметки, не печатаем. */
+function dropNotes(root: HTMLElement) {
+  for (const h of [...root.querySelectorAll('.print-blocks h3')]) {
+    if (h.textContent?.trim() === 'Заметки') h.parentElement?.remove();
+  }
+  for (const b of [...root.querySelectorAll('.print-blocks')]) if (!b.children.length) b.remove();
+  for (const p of [...root.querySelectorAll('.print-page')]) {
+    if (!p.querySelector('.print-grid') && !p.querySelector('.print-blocks')) p.remove();
+  }
+  const pages = [...root.querySelectorAll('.print-page')];
+  pages.forEach((p, i) => {
+    const f = p.querySelector('.print-foot span');
+    if (f?.textContent) f.textContent = f.textContent.replace(/стр\. \d+ из \d+/, `стр. ${i + 1} из ${pages.length}`);
+  });
+}
+
+/** Если нижний блок (например, «Диета») заходит на подпись врача, уплотняем его и чуть уменьшаем сетку. */
+function keepAboveFooter(page: HTMLElement) {
+  const foot = page.querySelector<HTMLElement>('.print-foot');
+  const blocks = page.querySelector<HTMLElement>('.print-blocks');
+  if (!foot || !blocks) return;
+  const hits = () => blocks.offsetTop + blocks.offsetHeight > foot.offsetTop - 2;
+  if (!hits()) return;
+  blocks.style.marginTop = '0';
+  for (const h of [...blocks.querySelectorAll<HTMLElement>('h3')]) {
+    h.style.margin = '0'; h.style.display = 'inline';
+    if (h.textContent && !h.textContent.endsWith(': ')) h.textContent = h.textContent.replace(/:?\s*$/, ': ');
+  }
+  const grid = page.querySelector<HTMLElement>('.print-grid');
+  for (let z = 0.98; grid && hits() && z >= 0.85; z -= 0.01) grid.style.zoom = z.toFixed(2);
+}
+
 /** PDF текущего листа суток из уже отрисованного печатного вида (.print-root .print-page). */
 export async function buildSheetPdf(): Promise<Blob> {
   const root = document.querySelector<HTMLElement>('.print-root');
@@ -61,14 +93,18 @@ export async function buildSheetPdf(): Promise<Blob> {
   // На экране печатный вид скрыт, размеры нулевые: показываем его за экраном на время замера.
   const prev = root.getAttribute('style');
   root.setAttribute('style', 'display:block!important;position:fixed;left:-10000px;top:0');
+  const saved = root.innerHTML;
   try {
+    dropNotes(root);
     const pages = [...root.querySelectorAll<HTMLElement>('.print-page')];
+    pages.forEach(keepAboveFooter);
     if (!pages.length) throw new Error('no pages');
     const css = cssText();
     const out = [];
     for (const p of pages) out.push(await pageJpeg(p, css));
     return jpegPagesToPdf(out);
   } finally {
+    root.innerHTML = saved;
     if (prev == null) root.removeAttribute('style'); else root.setAttribute('style', prev);
   }
 }
