@@ -41,3 +41,33 @@ describe('разделы листа в тексте смены', () => {
     for (const x of ['Стерофундин', 'Глюкоза 5%', 'ПВК', 'Перевод в ОРИТ', 'Выписан']) expect(t).toContain(x);
   });
 });
+
+describe('разделы листа по часам смены', () => {
+  const ev = (p: Record<string, unknown>) => ({ status: 'done', createdAt: '2026-12-22T10:00:00+03:00', authorInitials: 'АХ', patientDayId: 'd', slot: 0, value: null, ...p }) as unknown as import('../db/db').MarkEvent;
+  const inf = (kind: string, time: string) => ({ id: kind + time, infusionId: 'i1', kind, time, createdAt: time, solution: 'Стерофундин', additives: '', rate: '10', rateUnit: 'мл/ч', authorInitials: 'АХ' }) as unknown as import('../db/db').InfEvent;
+  const cath = (id: string, op: string, time: string) => ev({ id, kind: 'catheter', rowId: id, time, catheter: { op, size: '22', site: 'jugular', by: 'АХ' } });
+  const fl = (id: string, time: string, pct: string) => ev({ id, kind: 'fluid', rowId: 'p1', time, fluid: { v: 1, op: 'dehyd', src: '', data: { checked: [], suggested: null, pct: 5, pctLabel: pct, confirmedBy: 'АХ', confirmedAt: time } } });
+  const src = {
+    now: new Date('2026-12-24T12:00:00+03:00'),
+    infEvents: [inf('start', '2026-12-22T20:00:00+03:00')],
+    events: [
+      fl('f1', '2026-12-23T10:00:00+03:00', 'Утро5'), fl('f2', '2026-12-23T15:00:00+03:00', 'День5'), fl('f3', '2026-12-23T21:00:00+03:00', 'Ночь5'),
+      cath('c1', 'place', '2026-12-22T21:00:00+03:00'), cath('c1', 'remove', '2026-12-23T10:30:00+03:00'),
+      cath('c2', 'place', '2026-12-23T14:00:00+03:00'),
+    ],
+    outcome: { kind: 'discharged', time: '2026-12-23T10:00:00+03:00', doctor: 'АХ' } as unknown as import('../db/db').Outcome,
+  };
+  const prev = model({ wardMoves: ['стационар: ОРИТ → терапия · 23.12 10:15 · АХ', 'стационар: терапия → ОРИТ · 22.12 22:00 · АХ'] });
+  const cur = model({ weightText: '10 кг', wardMoves: ['стационар: ОРИТ → хирургия · 23.12 15:00 · АХ', 'стационар: хирургия → ОРИТ · 23.12 21:00 · АХ'] });
+
+  it('дневная смена: только 09–19, исход прошлого листа в 10:00 входит', () => {
+    const t = buildEnoteShiftSummary(cur, prev, '2026-12-23', 0, src);
+    for (const x of ['Утро5', 'День5', 'снят 10:30', 'поставлен 14:00', '23.12 10:15', '23.12 15:00', '10:00', 'за смену 100 мл']) expect(t).toContain(x);
+    for (const x of ['Ночь5', 'поставлен 21:00', '22.12 22:00', '23.12 21:00', 'за лист']) expect(t).not.toContain(x);
+  });
+  it('ночная смена: только 19–09, катетер без постановки и снятия не дублируется', () => {
+    const t = buildEnoteShiftSummary(cur, prev, '2026-12-23', 1, { ...src, outcome: null });
+    for (const x of ['Ночь5', '23.12 21:00', 'за смену 140 мл']) expect(t).toContain(x);
+    for (const x of ['Утро5', 'День5', 'Катетер', '23.12 10:15', '23.12 15:00', 'Выписан']) expect(t).not.toContain(x);
+  });
+});

@@ -5,6 +5,25 @@ import { HOURS } from './day';
 import type { PrintGridRow, PrintSheetModel } from './print';
 import type { Half } from './halfDayBilling';
 import { halfRange } from './halfDayBilling';
+import type { MarkEvent, InfEvent, Outcome } from '../db/db';
+import { buildInfusions, infusionTotal, fmtMl, rateText } from './infusion';
+import { buildFluidPlans, fluidStepLines } from './fluids';
+import { buildCatheters, siteText } from './catheter';
+import { outcomeLabel } from './outcome';
+
+/** Исходные записи: по их времени разделы относятся к смене, а не к листу целиком. */
+export type ShiftSrc = { events: MarkEvent[]; infEvents: InfEvent[]; outcome: Outcome | null; now: Date };
+const p2 = (n: number) => String(n).padStart(2, '0');
+const hm = (ms: number) => { const d = new Date(ms); return p2(d.getHours()) + ':' + p2(d.getMinutes()); };
+const inWin = (ms: number, from: Date, to: Date) => ms >= from.getTime() && ms < to.getTime();
+/** «дд.мм чч:мм» из строки палаты; год — год листа, январь после декабрьского листа — следующий. */
+function wardMs(line: string, partDate: string): number | null {
+  const m = /(\d{2})\.(\d{2}) (\d{2}):(\d{2})/.exec(line);
+  if (!m) return null;
+  let y = Number(partDate.slice(0, 4));
+  if (partDate.slice(5, 7) === '12' && m[2] === '01') y++;
+  return new Date(y, Number(m[2]) - 1, Number(m[1]), Number(m[3]), Number(m[4])).getTime();
+}
 
 const hh = (i: number) => String(HOURS[i]).padStart(2, '0') + ':00';
 const ddmmyyyy = (iso: string) => iso.split('-').reverse().join('.');
@@ -36,7 +55,7 @@ function monLine(label: string, xs: { i: number; text: string }[]): string | nul
   return label + ': посл. ' + hh(last.i) + ' — ' + last.text + (xs.length > 1 ? ' (замеров ' + xs.length + ')' : '');
 }
 
-export function buildEnoteShiftSummary(cur: PrintSheetModel, prev: PrintSheetModel | null, date: string, half: Half): string {
+export function buildEnoteShiftSummary(cur: PrintSheetModel, prev: PrintSheetModel | null, date: string, half: Half, src?: ShiftSrc): string {
   const { from, to, label } = halfRange(date, half);
   const prevDate = (() => { const d = new Date(date + 'T00:00:00'); d.setDate(d.getDate() - 1); return d.toISOString().slice(0, 10); })();
   const parts: Part[] = [];
@@ -93,12 +112,36 @@ export function buildEnoteShiftSummary(cur: PrintSheetModel, prev: PrintSheetMod
     const sub = (r.sub ?? '').split(' · ').filter(s => !['Свой', 'Списан', 'Ждёт врача'].includes(s)).join(' · ');
     return r.label + (own ? ' (свой)' : '') + (sub ? ' — ' + sub : '') + ' — ' + r.done.join(', ') + (r.cancelled ? ' (далее отменено)' : '');
   }));
-  const tag = (p: Part) => (parts.length > 1 ? ' (лист ' + ddmmyyyy(p.date) + ')' : '');
-  block('Инфузии (ИПС)', parts.flatMap(p => p.m.infusions.map(i => [i.solution, i.detail, i.mlText && 'за лист ' + i.mlText].filter(Boolean).join(' — ') + tag(p))));
-  block('Жидкостная терапия', parts.flatMap(p => (p.m.fluids ?? []).map(l => l + tag(p))));
-  block('Катетеры', parts.flatMap(p => (p.m.catheters ?? []).map(l => l + tag(p))));
-  block('Палата', parts.flatMap(p => (p.m.wardMoves ?? []).map(l => l + tag(p))));
-  block('Исход', parts.map(p => p.m.outcome));
+  if (!src) {
+    const tag = (p: Part) => (parts.length > 1 ? ' (лист ' + ddmmyyyy(p.date) + ')' : '');
+    block('Инфузии (ИПС)', parts.flatMap(p => p.m.infusions.map(i => [i.solution, i.detail, i.mlText && 'за лист ' + i.mlText].filter(Boolean).join(' — ') + tag(p))));
+    block('Жидкостная терапия', parts.flatMap(p => (p.m.fluids ?? []).map(l => l + tag(p))));
+    block('Катетеры', parts.flatMap(p => (p.m.catheters ?? []).map(l => l + tag(p))));
+    block('Палата', parts.flatMap(p => (p.m.wardMoves ?? []).map(l => l + tag(p))));
+    block('Исход', parts.map(p => p.m.outcome));
+  } else {
+    const f = from.getTime(), t = to.getTime(), nowMs = src.now.getTime();
+    const w = Number(String(cur.weightText ?? '').replace(',', '.').replace(/[^\d.]/g, ''));
+    const weightKg = w > 0 ? w : null;
+    block('Инфузии (ИПС)', buildInfusions(src.infEvents).filter(v => v.firstMs < t && (v.stoppedMs ?? nowMs) > f).map(v => {
+      const seg = [...v.segments].reverse().find(s => s.startMs < t) ?? v.segments[0];
+      const tot = infusionTotal(v, f, t, nowMs, weightKg);
+      const marks = [v.firstMs >= f && 'начата ' + hm(v.firstMs), v.stoppedMs != null && inWin(v.stoppedMs, from, to) && 'остановлена ' + hm(v.stoppedMs),
+        ...v.segments.filter(s => s.kind === 'change' && inWin(s.startMs, from, to)).map(s => 'изменена ' + hm(s.startMs)),
+        ...v.pauses.filter(x => inWin(x.startMs, from, to)).map(x => 'пауза ' + hm(x.startMs))].filter(Boolean).join(', ');
+      const ml = tot.ml != null ? fmtMl(tot.ml) + ' мл' : '—';
+      return [seg.solution, rateText(seg) + (seg.additives ? ' · ' + seg.additives : ''), marks, 'за смену ' + ml + (tot.needsWeight ? ' (нужен вес)' : '')].filter(Boolean).join(' — ');
+    }));
+    block('Жидкостная терапия', buildFluidPlans(src.events.filter(e => e.status !== 'void')).flatMap(p => p.steps.filter(s => inWin(new Date(s.time).getTime(), from, to)).flatMap(fluidStepLines)));
+    block('Катетеры', buildCatheters(src.events).flatMap(c => {
+      const name = ['Катетер ' + (c.size ? c.size + 'G' : '—'), siteText(c)].filter(Boolean).join(' · ');
+      return [inWin(+new Date(c.placedAt), from, to) && [name, 'поставлен ' + hm(+new Date(c.placedAt)), c.mode === 'replace' ? 'замена' : '', c.by && 'ставил ' + c.by].filter(Boolean).join(' · '),
+        c.removedAt && inWin(+new Date(c.removedAt), from, to) && [name, 'снят ' + hm(+new Date(c.removedAt)), c.removeReason && 'причина: ' + c.removeReason, c.removedBy].filter(Boolean).join(' · ')].filter((x): x is string => typeof x === 'string');
+    }));
+    block('Палата', parts.flatMap(p => (p.m.wardMoves ?? []).filter(l => { const ms = wardMs(l, p.date); return ms == null || inWin(ms, from, to); })));
+    const o = src.outcome;
+    block('Исход', [o && !o.voidedAt && inWin(new Date(o.time).getTime(), from, to) ? [outcomeLabel(o.kind), hm(new Date(o.time).getTime()), new Date(o.time).toLocaleDateString('ru-RU'), o.doctor].filter(Boolean).join(' · ') : null]);
+  }
   const scales: string[] = [];
   for (const p of parts) for (const s of p.m.scales) {
     const h = hourOf(s.time);

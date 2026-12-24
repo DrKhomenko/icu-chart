@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { InfEvent, MarkEvent, Prescription } from '../db/db';
+import type { InfEvent, MarkEvent, Outcome, Prescription } from '../db/db';
 import { useInitials } from './common';
 import { emptyDraft, givenDrugs, halfDayText, halfRange, infusionsInHalf, LINE_ITEMS, MANUAL_ITEMS, needsLineHint, SYRINGES, type Half, type HalfDraft } from '../core/halfDayBilling';
 import { buildEnoteBillingSummary, buildEnoteDaySummary } from '../core/enoteExport';
@@ -19,14 +19,14 @@ async function copyText(s: string): Promise<boolean> {
 }
 
 /** Выписка суток для E-note: текст правится перед копированием, в данные карты ничего не пишет. */
-export function EnoteExportSheet({ model, prevModel = null, pdfReady = true, now = new Date(), date, rxs, events, infEvents, prevEvents, prevRxs, hasPrev, onClose, onPrint }: { model: PrintSheetModel; prevModel?: PrintSheetModel | null; pdfReady?: boolean; now?: Date; date: string; rxs: Prescription[]; events?: MarkEvent[]; infEvents?: InfEvent[]; prevEvents?: MarkEvent[]; prevRxs?: Prescription[]; hasPrev?: boolean; onClose: () => void; onPrint: () => void }) {
+export function EnoteExportSheet({ model, prevModel = null, pdfReady = true, now = new Date(), date, rxs, events, infEvents, prevEvents, prevRxs, hasPrev, outcome = null, cathEvents = [], onClose, onPrint }: { model: PrintSheetModel; prevModel?: PrintSheetModel | null; pdfReady?: boolean; now?: Date; date: string; rxs: Prescription[]; events?: MarkEvent[]; infEvents?: InfEvent[]; prevEvents?: MarkEvent[]; prevRxs?: Prescription[]; hasPrev?: boolean; outcome?: Outcome | null; cathEvents?: MarkEvent[]; onClose: () => void; onPrint: () => void }) {
   const [tab, setTab] = useState<'day' | 'bill' | 'half'>('day');
   const [day, setDay] = useState(() => buildEnoteDaySummary(model, date));
   const [bill, setBill] = useState(() => buildEnoteBillingSummary(rxs, model, events ?? []));
   const [msg, setMsg] = useState('');
   const [preview, setPreview] = useState(false);
   const [shift, setShift] = useState<Half | null>(() => { const h = now.getHours(); return h >= 9 && h < 19 ? 1 : 0; });
-  const dayText = shift == null ? day : buildEnoteShiftSummary(model, prevModel, date, shift);
+  const dayText = shift == null ? day : buildEnoteShiftSummary(model, prevModel, date, shift, { events: [...(events ?? []), ...(prevEvents ?? []), ...cathEvents], infEvents: infEvents ?? [], outcome, now });
   const text = tab === 'day' ? dayText : bill;
   const copy = async () => { setMsg((await copyText(text)) ? 'Скопировано ✓' : 'Не удалось — выделите текст и скопируйте вручную'); setTimeout(() => setMsg(''), 2500); };
   return (
