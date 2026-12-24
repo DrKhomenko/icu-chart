@@ -72,6 +72,8 @@ describe('выписка суток для E-note', () => {
     expect(s).not.toContain('Омепразол');
     expect(s).not.toContain('Цефазолин');
     expect(s).toContain('NaCl 0,9% — 240 мл');
+    const given = [{ id: 'g1', patientDayId: 'd1', kind: 'rx', rowId: 'c', slot: 2, time: ISO, value: null, status: 'done', authorInitials: 'АК', createdAt: ISO, deviceId: 't' }] as MarkEvent[];
+    expect(buildEnoteBillingSummary(rxs, { infusions: [] }, given)).toContain('Цефазолин');
     expect(buildEnoteBillingSummary([], { infusions: [] })).toBe('');
   });
 });

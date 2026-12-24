@@ -20,7 +20,7 @@ async function copyText(s: string): Promise<boolean> {
 export function EnoteExportSheet({ model, date, rxs, events, infEvents, prevEvents, prevRxs, hasPrev, onClose, onPrint }: { model: PrintSheetModel; date: string; rxs: Prescription[]; events?: MarkEvent[]; infEvents?: InfEvent[]; prevEvents?: MarkEvent[]; prevRxs?: Prescription[]; hasPrev?: boolean; onClose: () => void; onPrint: () => void }) {
   const [tab, setTab] = useState<'day' | 'bill' | 'half'>('day');
   const [day, setDay] = useState(() => buildEnoteDaySummary(model, date));
-  const [bill, setBill] = useState(() => buildEnoteBillingSummary(rxs, model));
+  const [bill, setBill] = useState(() => buildEnoteBillingSummary(rxs, model, events ?? []));
   const [msg, setMsg] = useState('');
   const text = tab === 'day' ? day : bill;
   const copy = async () => { setMsg((await copyText(text)) ? 'Скопировано ✓' : 'Не удалось — выделите текст и скопируйте вручную'); setTimeout(() => setMsg(''), 2500); };

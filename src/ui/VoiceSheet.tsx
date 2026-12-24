@@ -4,7 +4,8 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { addEvent, latestNorms, type MarkEvent, type PatientDay } from '../db/db';
 import { CRT_OPTIONS, formatMucosa, isPmNo, isPmYes, parseMucosa, PM_NO, PM_YES, showPm } from '../core/lists';
 import { flagsFor, groupOf } from '../core/norms';
-import { hourLabel } from '../core/day';
+import { hhmm, hourLabel } from '../core/day';
+import { FEED_OVERRIDE_NOTE, feedBanInSlot } from '../core/feeding';
 import { MON_ROW_BY_ID } from '../core/rows';
 import { isEmptyValue, type MonValue } from '../core/carry';
 import { calcMap, makeBp } from '../core/vitals';
@@ -83,7 +84,7 @@ function useOverflowHint(ref: RefObject<HTMLDivElement | null>, on: boolean) {
 }
 
 /** Голосовой ввод осмотра / переоценки: речь → поля → сверка → «Подтвердить». Прошлые значения не переносятся, ничего не пишется без подтверждения. */
-export function VoiceSheet({ day, slot, events, species, onClose, onBack }: { day: PatientDay; slot: number; events: MarkEvent[]; species?: string; onClose: () => void; onBack: () => void }) {
+export function VoiceSheet({ day, slot, events, feedEvents, species, onClose, onBack }: { day: PatientDay; slot: number; events: MarkEvent[]; feedEvents?: MarkEvent[]; species?: string; onClose: () => void; onBack: () => void }) {
   const [me] = useInitials();
   const norms = useLiveQuery(() => latestNorms(), []);
   const mucosaList = useRefList('mucosa'); const stoolL = useRefList('stool'); const vomitL = useRefList('vomit'); const mentalL = useRefList('mental');
@@ -185,15 +186,19 @@ export function VoiceSheet({ day, slot, events, species, onClose, onBack }: { da
     if (doTouch) touch(scaleKey(i));
   };
 
+  const slotBan = feedBanInSlot(feedEvents ?? [], day.date, slot);
+  const [askOverride, setAskOverride] = useState(false);
   const confirm = async () => {
     if (!canConfirm) return;
+    if (slotBan && toSave.includes('appetite') && !askOverride) { setAskOverride(true); return; }
     setSaving(true);
     try {
       const at = clockNow(); const group = groupOf(day, species);
       for (const id of toSave) {
         const value = vals[id]; const flags = norms && group ? flagsFor(id, value, norms.data, group) : {};
+        const banNote = slotBan && id === 'appetite' ? [FEED_OVERRIDE_NOTE, note.trim()].filter(Boolean).join(' · ') : note.trim();
         await addEvent({ patientDayId: day.id, kind: 'mon', rowId: id, slot, time: at.toISOString(), value, status: 'done', authorInitials: me,
-          ...(note.trim() ? { note: note.trim() } : {}), ...(norms && group ? { normsVersionId: norms.id, flags } : {}) });
+          ...(banNote ? { note: banNote } : {}), ...(norms && group ? { normsVersionId: norms.id, flags } : {}) });
       }
       for (const s of scalesToSave) {
         const def = voiceScaleDef(s.scaleId)!;
@@ -369,6 +374,8 @@ export function VoiceSheet({ day, slot, events, species, onClose, onBack }: { da
         <div className={`vactions${canScrollMore ? ' more' : ''}`}>
           <MeLine />
           {!toSave.length && !scalesToSave.length && <div className="muted small">Нет ни одного значения для записи.</div>}
+          {askOverride && slotBan && <div className="info" style={{ marginTop: 8 }}>Кормление запрещено с {hhmm(slotBan.time)}. Всё равно отметить? В записи останутся ваши инициалы и время.
+            <div className="actions"><button className="btn pri" disabled={!me} onClick={confirm}>Всё равно отметить</button><button className="btn sec" onClick={() => setAskOverride(false)}>Отмена</button></div></div>}
           <div className="actions">
             <button className="btn ok" disabled={!canConfirm} onClick={confirm}>{confirmFieldsLabel(toSave.length + scalesToSave.length)}</button>
             {doubtful.length > 0 && <button type="button" className="vcheck" onClick={scrollFirst}>{checkFieldsLabel(doubtful.length)}</button>}

@@ -732,7 +732,7 @@ export function MonCellSheet({ day, rowId, slot, events, feedEvents, species, we
 }
 
 type Draft = Record<string, MonValue | undefined>;
-export function QuickEntry({ day, slot, events, species, weightKg, onClose, onSlot }: { species?: string; weightKg?: number | null; day: PatientDay; slot: number; events: MarkEvent[]; onClose: () => void; onSlot: (s: number) => void }) {
+export function QuickEntry({ day, slot, events, feedEvents, species, weightKg, onClose, onSlot }: { species?: string; weightKg?: number | null; day: PatientDay; slot: number; events: MarkEvent[]; feedEvents?: MarkEvent[]; onClose: () => void; onSlot: (s: number) => void }) {
   const [me] = useInitials();
   const norms = useLiveQuery(() => latestNorms(), []);
   const mucosaList = useRefList('mucosa'); const stoolL = useRefList('stool'); const vomitL = useRefList('vomit'); const mentalL = useRefList('mental');
@@ -751,17 +751,25 @@ export function QuickEntry({ day, slot, events, species, weightKg, onClose, onSl
   const [note, setNote] = useState(slotNote || '');
   const set = (id: string, v: MonValue) => setDraft({ ...draft, [id]: v });
   const clear = (id: string) => { const n = new Set(cleared); n.add(id); setCleared(n); };
+  const slotBan = feedBanInSlot(feedEvents ?? [], day.date, slot);
+  const [askOverride, setAskOverride] = useState(false);
+  const [pendingNext, setPendingNext] = useState(false);
   const save = async (next: boolean) => {
     const results = applyCarryForward(rows.map(r => r.id).filter(id => !current[id] || current[id].carried || current[id].status === 'void' || !isEmptyValue(draft[id])), draft, prev, cleared);
+    const appetite = results.find(r => r.rowId === FEED_MON_ROW);
+    const appetiteNow = current[FEED_MON_ROW];
+    const appetiteWrites = !!appetite && !(appetiteNow && JSON.stringify(appetiteNow.value) === JSON.stringify(appetite.value) && !!appetiteNow.carried === appetite.carried);
+    if (slotBan && appetiteWrites && !askOverride) { setPendingNext(next); setAskOverride(true); return; }
     const at = clockNow();
     let wrote = 0;
     for (const r of results) {
       const c = current[r.rowId];
       if (c && JSON.stringify(c.value) === JSON.stringify(r.value) && !!c.carried === r.carried) continue;
+      const banNote = slotBan && r.rowId === FEED_MON_ROW ? [FEED_OVERRIDE_NOTE, note.trim()].filter(Boolean).join(' · ') : note.trim();
       const group = groupOf(day, species);
       const flags = norms && group ? flagsFor(r.rowId, r.value, norms.data, group) : {};
       await addEvent({ patientDayId: day.id, kind: 'mon', rowId: r.rowId, slot, time: at.toISOString(), value: r.value, status: 'done', carried: r.carried, authorInitials: me,
-        ...(note.trim() ? { note: note.trim() } : {}), ...(norms && group ? { normsVersionId: norms.id, flags } : {}) });
+        ...(banNote ? { note: banNote } : {}), ...(norms && group ? { normsVersionId: norms.id, flags } : {}) });
       wrote++;
     }
     if (note.trim() && !wrote && (!current['note'] || current['note'].value !== note.trim())) {
@@ -769,7 +777,7 @@ export function QuickEntry({ day, slot, events, species, weightKg, onClose, onSl
     }
     if (next && slot < SLOTS - 1) onSlot(slot + 1); else onClose();
   };
-  if (voice) return <VoiceSheet day={day} slot={slot} events={events} species={species} onClose={onClose} onBack={() => setVoice(false)} />;
+  if (voice) return <VoiceSheet day={day} slot={slot} events={events} feedEvents={feedEvents} species={species} onClose={onClose} onBack={() => setVoice(false)} />;
   const ph = (id: string) => cleared.has(id) ? '' : (() => { const v = prev[id]; return v == null ? '' : typeof v === 'string' ? v : `${v.sys}/${v.dia}`; })();
   return (
     <Sheet key={slot} title={`Мониторинг · ${hourLabel(slot)}:00`} onClose={onClose}
@@ -837,6 +845,8 @@ export function QuickEntry({ day, slot, events, species, weightKg, onClose, onSl
         })}
       </div>
       <Field label="Заметка к этому часу" value={note} onChange={setNote} wide />
+      {askOverride && slotBan && <div className="info" style={{ marginTop: 8 }}>Кормление запрещено с {hhmm(slotBan.time)}. Всё равно отметить? В записи останутся ваши инициалы и время.
+        <div className="actions"><button className="btn pri" disabled={!me} onClick={() => save(pendingNext)}>Всё равно отметить</button><button className="btn sec" onClick={() => setAskOverride(false)}>Отмена</button></div></div>}
       <MeLine />
       <div className="actions"><button className="btn sec" disabled={!me} onClick={() => save(true)}>Сохранить и след. час</button><button className="btn pri" disabled={!me} onClick={() => save(false)}>Сохранить</button></div>
     </Sheet>

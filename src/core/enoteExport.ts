@@ -1,7 +1,7 @@
 // Выписка суток (12:00–11:00) для вставки в E-note: собирается из той же модели, что и PDF листа, — без новых расчётов.
 import { HOURS } from './day';
 import type { PrintCell, PrintGridRow, PrintSheetModel } from './print';
-import type { Prescription } from '../db/db';
+import type { MarkEvent, Prescription } from '../db/db';
 
 const hh = (i: number) => String(HOURS[i]).padStart(2, '0') + ':00';
 const filled = (r: PrintGridRow) => r.cells.map((c, i) => ({ c, i })).filter(x => x.c.kind === 'value' && x.c.text.trim());
@@ -62,9 +62,16 @@ export function buildEnoteDaySummary(m: PrintSheetModel, date: string): string {
   return out.join('\n');
 }
 
-/** Позиции к «Чеку»: как BillingCard — препараты клиники без «Свой» и без отменённых; плюс инфузии суток. */
-export function buildEnoteBillingSummary(rxs: Prescription[], m: Pick<PrintSheetModel, 'infusions'>): string {
-  const lines = rxs.filter(r => !r.cancelledAt && !r.ownerSupply).map(r => '— ' + r.drug + ([r.route, r.frequency].filter(Boolean).length ? ' (' + [r.route, r.frequency].filter(Boolean).join(', ') + ')' : '') + (r.billed ? ' — списан' : ''));
+/** Позиции к «Чеку»: препараты клиники без «Свой». Отменённое при выписке остаётся, если его успели ввести. Плюс инфузии суток. */
+export function buildEnoteBillingSummary(rxs: Prescription[], m: Pick<PrintSheetModel, 'infusions'>, events: readonly MarkEvent[] = []): string {
+  const given = new Set<string>();
+  const latest = new Map<string, MarkEvent>();
+  for (const e of events) if (e.kind === 'rx') {
+    const k = `${e.patientDayId}|${e.rowId}|${e.slot}`; const b = latest.get(k);
+    if (!b || e.createdAt > b.createdAt) latest.set(k, e);
+  }
+  for (const e of latest.values()) if (e.status === 'done') given.add(e.rowId);
+  const lines = rxs.filter(r => !r.ownerSupply && (!r.cancelledAt || given.has(r.id))).map(r => '— ' + r.drug + ([r.route, r.frequency].filter(Boolean).length ? ' (' + [r.route, r.frequency].filter(Boolean).join(', ') + ')' : '') + (r.billed ? ' — списан' : ''));
   for (const i of m.infusions) lines.push('— ' + i.solution + (i.mlText ? ' — ' + i.mlText : ''));
   return lines.length ? 'К списанию:\n' + lines.join('\n') : '';
 }
