@@ -39,7 +39,7 @@ describe('запрет на кормление', () => {
 describe('отметки убранной строки «Кормление»', () => {
   const mon = (rowId: string, slot: number, value: string, min: number, status = 'done'): MarkEvent => ({
     id: `${rowId}-${slot}-${min}`, patientDayId: 'd1', kind: 'mon', rowId, slot, time: at(slot).toISOString(),
-    value, status, authorInitials: 'АХ', createdAt: new Date(at(slot).getTime() + min * 60000).toISOString(), deviceId: 'x',
+    value, status: status as MarkEvent['status'], authorInitials: 'АХ', createdAt: new Date(at(slot).getTime() + min * 60000).toISOString(), deviceId: 'x',
   });
   const appetite = (evs: MarkEvent[], slot: number) => withLegacyFeeding(evs).filter(e => e.kind === 'mon' && e.rowId === 'appetite' && e.slot === slot)
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt)).at(-1);
