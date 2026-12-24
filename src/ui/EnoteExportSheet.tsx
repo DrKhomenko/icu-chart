@@ -100,6 +100,19 @@ function HalfDayDraft({ date, model, rxs, events, infEvents, prevEvents, prevRxs
 function EnoteTransferPreview({ model, date, text }: { model: PrintSheetModel; date: string; text: string }) {
   const [pdf, setPdf] = useState<{ url: string; name: string } | null>(null);
   const [err, setErr] = useState('');
+  const [sent, setSent] = useState('');
+  const send = () => {
+    setSent('Передаю…');
+    let done = false;
+    const onMsg = (ev: MessageEvent) => {
+      const m = ev.data;
+      if (ev.source !== window || !m || m.source !== 'enote-bridge') return;
+      if (m.type === 'ENOTE_HISTORY_STORED') { done = true; setSent('Текст передан мосту. Откройте приём в E-note.'); }
+    };
+    window.addEventListener('message', onMsg);
+    window.postMessage({ source: 'icu-chart', type: 'ENOTE_HISTORY', payload: { name: model.patientName, code: model.code, owner: model.ownerName, dateRu: date.split('-').reverse().join('.'), text } }, location.origin);
+    setTimeout(() => { window.removeEventListener('message', onMsg); if (!done) setSent('Мост не ответил. Нужна версия моста 1.1.0 в этом браузере.'); }, 1500);
+  };
   const make = async () => {
     setErr('');
     try {
@@ -115,7 +128,8 @@ function EnoteTransferPreview({ model, date, text }: { model: PrintSheetModel; d
       <div className="muted small" style={{ marginTop: 6 }}>PDF листа суток → «Сохранённые документы». <button type="button" className="link" onClick={make}>Собрать PDF</button>{pdf && <> · <a href={pdf.url} download={pdf.name}>Скачать {pdf.name}</a></>}{err && <> · {err}</>}</div>
       <div className="muted small">Текст ниже → «Анамнез», поле «Дополнительная информация». Если там уже есть текст, новый дописывается ниже, старый не затирается.</div>
       <pre style={{ whiteSpace: 'pre-wrap', fontFamily: 'inherit', fontSize: 14, lineHeight: 1.4, margin: '8px 0' }}>{text}</pre>
-      <div className="muted small">В E-note пока ничего не передано. Передачу сделает мост, а сохранит запись сотрудник после проверки.</div>
+      <div style={{ marginTop: 8 }}><button type="button" className="btn" onClick={send}>Передать текст в E-note</button>{sent && <span className="muted small" role="status" style={{ marginLeft: 8 }}>{sent}</span>}</div>
+      <div className="muted small" style={{ marginTop: 6 }}>После передачи откройте в E-note приём этого пациента, вкладка «Анамнез», и нажмите «Вставить в „Дополнительная информация“». Проводит запись сотрудник после проверки. PDF пока прикрепляется вручную.</div>
     </div>
   );
 }
