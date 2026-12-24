@@ -141,7 +141,7 @@ export function DayScreen({ dayId, onBack, onOpen, topRight, target }: { dayId: 
   return (
     <>
       <div className="no-print">
-      {enote && <EnoteExportSheet model={printPages.model} date={day.date} rxs={rxs} events={events} infEvents={infEvents.filter(e => patientDayIds.has(e.patientDayId))} prevEvents={prevDay ? allEvents.filter(e => e.patientDayId === prevDay.id) : []} prevRxs={prevDay ? rxsOnDay(prevDay, allRxs, allDays) : []} hasPrev={!!prevDay} onClose={() => setEnote(false)} onPrint={onPrint} />}
+      {enote && <EnoteExportSheet model={printPages.model} date={day.date} rxs={rxs} events={events} infEvents={infEvents.filter(e => patientDayIds.has(e.patientDayId))} pdfReady={now.getTime() >= dayStart(day.date).getTime() + 24 * 3600000} prevModel={prevDay ? buildPages({ day: prevDay, patient, rxs: rxsOnDay(prevDay, allRxs, allDays), events: allEvents.filter(e => e.patientDayId === prevDay.id), infEvents, outcome: null, now, generatedAt: printAt, defaultWindow: win, drugs }).model : null} prevEvents={prevDay ? allEvents.filter(e => e.patientDayId === prevDay.id) : []} prevRxs={prevDay ? rxsOnDay(prevDay, allRxs, allDays) : []} hasPrev={!!prevDay} onClose={() => setEnote(false)} onPrint={onPrint} />}
       <div className="top">
         <button className="back" onClick={onBack}>‹ Пациенты</button>
         <h1>{patient?.name || 'Без клички'} <span className="muted" style={{ fontWeight: 500, fontSize: 17 }}>{patient?.species}</span></h1>

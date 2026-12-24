@@ -1,0 +1,104 @@
+// История за смену врачей для «Анамнез» → «Дополнительная информация» в E-note.
+// Дневная смена 09:00–19:00: утро 09:00–12:00 с листа предыдущих суток, 12:00–19:00 с текущего листа.
+// Ночная смена 19:00–09:00 целиком на текущем листе суток (12:00–11:00).
+import { HOURS } from './day';
+import type { PrintGridRow, PrintSheetModel } from './print';
+import type { Half } from './halfDayBilling';
+import { halfRange } from './halfDayBilling';
+
+const hh = (i: number) => String(HOURS[i]).padStart(2, '0') + ':00';
+const ddmmyyyy = (iso: string) => iso.split('-').reverse().join('.');
+const num = (s: string) => (/^-?\d+(?:[.,]\d+)?[↑↓]?$/.test(s.trim()) ? Number(s.replace(',', '.').replace(/[↑↓]/g, '')) : null);
+
+/** Слоты листа: слот 0 = 12:00 … слот 23 = 11:00. */
+const CURRENT_SLOTS: Record<Half, number[]> = { 0: [0, 1, 2, 3, 4, 5, 6], 1: [7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20] };
+const PREV_SLOTS: Record<Half, number[]> = { 0: [21, 22, 23], 1: [] };
+
+type Part = { m: PrintSheetModel; slots: number[]; date: string };
+const hourOf = (t?: string) => { const m = /^(\d{1,2}):/.exec(t ?? ''); return m ? Number(m[1]) : null; };
+function inShift(time: string | undefined, from: Date, to: Date, partDate: string, slotHour: number): boolean {
+  const h = hourOf(time);
+  if (h == null) return true; // без времени — заметка листа, попадает в обе смены этого листа
+  const d = new Date(partDate + 'T00:00:00');
+  if (slotHour < 12) d.setDate(d.getDate() + 1);
+  d.setHours(h, Number(time!.split(':')[1]) || 0, 0, 0);
+  return d.getTime() >= from.getTime() && d.getTime() < to.getTime();
+}
+
+function monLine(label: string, xs: { i: number; text: string }[]): string | null {
+  if (!xs.length) return null;
+  const last = xs[xs.length - 1];
+  const ns = xs.map(x => num(x.text));
+  if (ns.every(n => n != null)) {
+    const v = ns as number[], f = (n: number) => String(n).replace('.', ','), lo = Math.min(...v), hi = Math.max(...v);
+    return label + ': ' + (lo === hi ? f(lo) : f(lo) + '–' + f(hi)) + ' (посл. ' + hh(last.i) + ' — ' + last.text + '; замеров ' + v.length + ')';
+  }
+  return label + ': посл. ' + hh(last.i) + ' — ' + last.text + (xs.length > 1 ? ' (замеров ' + xs.length + ')' : '');
+}
+
+export function buildEnoteShiftSummary(cur: PrintSheetModel, prev: PrintSheetModel | null, date: string, half: Half): string {
+  const { from, to, label } = halfRange(date, half);
+  const prevDate = (() => { const d = new Date(date + 'T00:00:00'); d.setDate(d.getDate() - 1); return d.toISOString().slice(0, 10); })();
+  const parts: Part[] = [];
+  if (half === 0 && prev) parts.push({ m: prev, slots: PREV_SLOTS[0], date: prevDate });
+  parts.push({ m: cur, slots: CURRENT_SLOTS[half], date });
+
+  const out: string[] = [];
+  const block = (title: string, lines: (string | null | undefined)[]) => {
+    const ls = lines.filter((l): l is string => !!l && !!l.trim());
+    if (ls.length) out.push('', title + ':', ...ls.map(l => '— ' + l));
+  };
+  const shiftDate = half === 0 ? date : date;
+  out.push('ОРИТ — ' + label.toLowerCase() + ', ' + ddmmyyyy(shiftDate) + (half === 1 ? '–' + ddmmyyyy((() => { const d = new Date(date + 'T00:00:00'); d.setDate(d.getDate() + 1); return d.toISOString().slice(0, 10); })()) : ''));
+  out.push([cur.patientName, cur.species, cur.age].filter(Boolean).join(', '));
+  const meta = [cur.ownerName && 'владелец: ' + cur.ownerName, cur.code && '№ карты ' + cur.code, cur.weightText && 'вес ' + cur.weightText].filter(Boolean);
+  if (meta.length) out.push(meta.join(' · '));
+  if (cur.problems) out.push('Проблемы: ' + cur.problems);
+  if (half === 0 && !prev) out.push('Листа за предыдущие сутки нет — утро 09:00–12:00 сюда не попало.');
+
+  const notes: string[] = [];
+  for (const p of parts) for (const n of p.m.notes) {
+    const h = hourOf(n.time);
+    const slotHour = h ?? 12;
+    if (h != null && !p.slots.some(s => HOURS[s] === h)) continue;
+    if (!inShift(n.time, from, to, p.date, slotHour)) continue;
+    notes.push([n.time, n.text].filter(Boolean).join(' — ') + (n.author ? ' · ' + n.author : ''));
+  }
+  block('Состояние и заметки', notes);
+
+  const rows = new Map<string, { label: string; kind: string; id: string; xs: { i: number; text: string }[]; done: string[]; sub?: string; cancelled?: boolean }>();
+  for (const p of parts) for (const r of p.m.gridRows) {
+    if (r.kind === 'section') continue;
+    const key = r.kind + '|' + r.label;
+    const acc = rows.get(key) ?? { label: r.label, kind: r.kind, id: r.id, xs: [], done: [], sub: r.sub, cancelled: r.cancelled };
+    for (const i of p.slots) {
+      const c: PrintGridRow['cells'][number] | undefined = r.cells[i];
+      if (!c) continue;
+      if ((r.kind === 'mon' || r.kind === 'lab') && c.kind === 'value' && c.text.trim()) acc.xs.push({ i, text: c.text + (c.sub ? ' ' + c.sub : '') });
+      if ((r.kind === 'rx' || r.kind === 'order') && (c.kind === 'done' || c.kind === 'ord-done')) {
+        const t = ((c.sub && /\d:\d/.test(c.sub) ? c.sub : hh(i)) + (c.text && c.text !== '✓' ? ' ' + c.text : '')).trim();
+        acc.done.push(t);
+      }
+    }
+    rows.set(key, acc);
+  }
+  const all = [...rows.values()];
+  block('Мониторинг', all.filter(r => r.kind === 'mon' || r.kind === 'lab').map(r => {
+    if (/(^|-)urine$/.test(r.id)) return r.xs.length ? 'Диурез — ' + r.xs.map(x => hh(x.i) + ' ' + x.text).join('; ') : null;
+    return monLine(r.label, r.xs);
+  }));
+  block('Выполненные назначения', all.filter(r => r.kind === 'rx' || r.kind === 'order').map(r => {
+    if (!r.done.length) return null;
+    const own = /(^|·\s)Свой(\s·|$)/.test(r.sub ?? '');
+    const sub = (r.sub ?? '').split(' · ').filter(s => !['Свой', 'Списан', 'Ждёт врача'].includes(s)).join(' · ');
+    return r.label + (own ? ' (свой)' : '') + (sub ? ' — ' + sub : '') + ' — ' + r.done.join(', ') + (r.cancelled ? ' (далее отменено)' : '');
+  }));
+  const scales: string[] = [];
+  for (const p of parts) for (const s of p.m.scales) {
+    const h = hourOf(s.time);
+    if (h != null && !p.slots.some(x => HOURS[x] === h)) continue;
+    scales.push(s.time + ' — ' + s.name + ': ' + s.total + (s.meaning ? ' (' + s.meaning + ')' : '') + (s.author ? ' · ' + s.author : ''));
+  }
+  block('Шкалы', scales);
+  return out.join('\n');
+}

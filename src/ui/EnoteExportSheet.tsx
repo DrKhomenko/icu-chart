@@ -6,6 +6,7 @@ import { buildEnoteBillingSummary, buildEnoteDaySummary } from '../core/enoteExp
 import type { PrintSheetModel } from '../core/print';
 import { Sheet } from './common';
 import { buildSheetPdf } from '../core/sheetPdf';
+import { buildEnoteShiftSummary } from '../core/enoteShift';
 
 async function copyText(s: string): Promise<boolean> {
   try { await navigator.clipboard.writeText(s); return true; } catch { /* iPad по HTTP — ниже */ }
@@ -18,13 +19,15 @@ async function copyText(s: string): Promise<boolean> {
 }
 
 /** Выписка суток для E-note: текст правится перед копированием, в данные карты ничего не пишет. */
-export function EnoteExportSheet({ model, date, rxs, events, infEvents, prevEvents, prevRxs, hasPrev, onClose, onPrint }: { model: PrintSheetModel; date: string; rxs: Prescription[]; events?: MarkEvent[]; infEvents?: InfEvent[]; prevEvents?: MarkEvent[]; prevRxs?: Prescription[]; hasPrev?: boolean; onClose: () => void; onPrint: () => void }) {
+export function EnoteExportSheet({ model, prevModel = null, pdfReady = true, date, rxs, events, infEvents, prevEvents, prevRxs, hasPrev, onClose, onPrint }: { model: PrintSheetModel; prevModel?: PrintSheetModel | null; pdfReady?: boolean; date: string; rxs: Prescription[]; events?: MarkEvent[]; infEvents?: InfEvent[]; prevEvents?: MarkEvent[]; prevRxs?: Prescription[]; hasPrev?: boolean; onClose: () => void; onPrint: () => void }) {
   const [tab, setTab] = useState<'day' | 'bill' | 'half'>('day');
   const [day, setDay] = useState(() => buildEnoteDaySummary(model, date));
   const [bill, setBill] = useState(() => buildEnoteBillingSummary(rxs, model, events ?? []));
   const [msg, setMsg] = useState('');
   const [preview, setPreview] = useState(false);
-  const text = tab === 'day' ? day : bill;
+  const [shift, setShift] = useState<Half | null>(null);
+  const dayText = shift == null ? day : buildEnoteShiftSummary(model, prevModel, date, shift);
+  const text = tab === 'day' ? dayText : bill;
   const copy = async () => { setMsg((await copyText(text)) ? 'Скопировано ✓' : 'Не удалось — выделите текст и скопируйте вручную'); setTimeout(() => setMsg(''), 2500); };
   return (
     <Sheet title="Для E-note" onClose={onClose} wide>
@@ -33,7 +36,7 @@ export function EnoteExportSheet({ model, date, rxs, events, infEvents, prevEven
         {bill && <button type="button" className="link" style={{ opacity: tab === 'bill' ? 1 : 0.5 }} onClick={() => setTab('bill')}>К списанию (Чек)</button>}
         <button type="button" className="link" style={{ opacity: tab === 'half' ? 1 : 0.5 }} onClick={() => setTab('half')}>Списание за смену</button>
       </div>
-      {tab === 'half' ? <HalfDayDraft date={date} model={model} rxs={rxs} events={events ?? []} infEvents={infEvents ?? []} prevEvents={prevEvents ?? []} prevRxs={prevRxs ?? []} hasPrev={!!hasPrev} copyText={copyText} onMsg={setMsg} /> : <textarea value={text} onChange={e => (tab === 'day' ? setDay : setBill)(e.target.value)} rows={18} spellCheck={false}
+      {tab === 'half' ? <HalfDayDraft date={date} model={model} rxs={rxs} events={events ?? []} infEvents={infEvents ?? []} prevEvents={prevEvents ?? []} prevRxs={prevRxs ?? []} hasPrev={!!hasPrev} copyText={copyText} onMsg={setMsg} /> : <textarea value={text} onChange={e => (tab === 'day' ? (shift == null ? setDay : () => {}) : setBill)(e.target.value)} readOnly={tab === 'day' && shift != null} rows={18} spellCheck={false}
         style={{ width: '100%', boxSizing: 'border-box', fontSize: 15, lineHeight: 1.45, fontFamily: 'inherit' }} aria-label="Текст для E-note" />}
       <div style={{ display: 'flex', gap: 12, alignItems: 'center', marginTop: 12, flexWrap: 'wrap' }}>
         {tab !== 'half' && <button type="button" className="btn" onClick={copy}>Скопировать для E-note</button>}
@@ -41,7 +44,11 @@ export function EnoteExportSheet({ model, date, rxs, events, infEvents, prevEven
         {tab === 'day' && <button type="button" className="btn sec" onClick={() => setPreview(v => !v)}>В E-note</button>}
         {msg && <span className="muted small" role="status">{msg}</span>}
       </div>
-      {preview && tab === 'day' && <EnoteTransferPreview model={model} date={date} text={day} />}
+      {tab === 'day' && <div style={{ display: 'flex', gap: 12, marginBottom: 8 }}>
+        <button type="button" className="link" style={{ opacity: shift == null ? 1 : 0.5 }} onClick={() => setShift(null)}>Сутки</button>
+        {([0, 1] as Half[]).map(h => <button key={h} type="button" className="link" style={{ opacity: shift === h ? 1 : 0.5 }} onClick={() => setShift(h)}>{halfRange(date, h).label}</button>)}
+      </div>}
+      {preview && tab === 'day' && <EnoteTransferPreview model={model} date={date} text={dayText} pdfReady={pdfReady} />}
     </Sheet>
   );
 }
@@ -97,7 +104,7 @@ function HalfDayDraft({ date, model, rxs, events, infEvents, prevEvents, prevRxs
 }
 
 /** Предпросмотр переноса суток в E-note. Сам ничего не отправляет: мост пока не умеет писать в E-note. */
-function EnoteTransferPreview({ model, date, text }: { model: PrintSheetModel; date: string; text: string }) {
+function EnoteTransferPreview({ model, date, text, pdfReady }: { model: PrintSheetModel; date: string; text: string; pdfReady: boolean }) {
   const [pdf, setPdf] = useState<{ url: string; name: string } | null>(null);
   const [err, setErr] = useState('');
   const [sent, setSent] = useState('');
@@ -125,7 +132,7 @@ function EnoteTransferPreview({ model, date, text }: { model: PrintSheetModel; d
   return (
     <div style={{ marginTop: 12 }}>
       <div>{[model.patientName, model.code && '№ карты ' + model.code].filter(Boolean).join(' · ')} · сутки {date.split('-').reverse().join('.')} (12:00–11:00)</div>
-      <div className="muted small" style={{ marginTop: 6 }}>PDF листа суток → «Сохранённые документы». <button type="button" className="link" onClick={make}>Собрать PDF</button>{pdf && <> · <a href={pdf.url} download={pdf.name}>Скачать {pdf.name}</a></>}{err && <> · {err}</>}</div>
+      <div className="muted small" style={{ marginTop: 6 }}>PDF листа суток → «Сохранённые документы», вид данных «ОРИТ». {pdfReady ? <button type="button" className="link" onClick={make}>Собрать PDF</button> : <span>Предлагается после 12:00, когда начнутся новые сутки и этот лист закроется.</span>}{pdf && <> · <a href={pdf.url} download={pdf.name}>Скачать {pdf.name}</a></>}{err && <> · {err}</>}</div>
       <div className="muted small">Текст ниже → «Анамнез», поле «Дополнительная информация». Если там уже есть текст, новый дописывается ниже, старый не затирается.</div>
       <pre style={{ whiteSpace: 'pre-wrap', fontFamily: 'inherit', fontSize: 14, lineHeight: 1.4, margin: '8px 0' }}>{text}</pre>
       <div style={{ marginTop: 8 }}><button type="button" className="btn" onClick={send}>Передать текст в E-note</button>{sent && <span className="muted small" role="status" style={{ marginLeft: 8 }}>{sent}</span>}</div>
