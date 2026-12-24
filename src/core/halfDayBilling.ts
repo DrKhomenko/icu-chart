@@ -1,0 +1,96 @@
+// Черновик списания за полусутки для ручного копирования в E-note. Ничего не пишет в E-note и в карту.
+// Препараты — по отметкам «выполнено» в полусутках, включая назначения, отменённые позже при выписке; «Свой» не списывается.
+import type { InfEvent, MarkEvent, Prescription } from '../db/db';
+import { slotStart } from './day';
+import { hhmm } from './day';
+
+export type Half = 0 | 1;
+/** shortcut: граница полусуток — полночь (12:00–00:00 и 00:00–12:00), пока смена не назовёт реальное время двух чеков. */
+export function halfRange(dayKey: string, half: Half): { from: Date; to: Date; label: string } {
+  const from = slotStart(dayKey, half * 12), to = slotStart(dayKey, half * 12 + 12);
+  return { from, to, label: half === 0 ? '12:00–00:00' : '00:00–12:00' };
+}
+const inRange = (iso: string, from: Date, to: Date) => { const t = new Date(iso).getTime(); return t >= from.getTime() && t < to.getTime(); };
+
+export interface GivenDrug { drug: string; route: string; times: string[] }
+
+/** Выполненные введения препаратов клиники за полусутки. Последняя отметка клетки решает: void снимает выполнение. */
+export function givenDrugs(rxs: readonly Prescription[], events: readonly MarkEvent[], from: Date, to: Date): GivenDrug[] {
+  const byId = new Map(rxs.map(r => [r.id, r]));
+  const latest = new Map<string, MarkEvent>();
+  for (const e of events) if (e.kind === 'rx') {
+    const k = `${e.patientDayId}|${e.rowId}|${e.slot}`; const b = latest.get(k);
+    if (!b || e.createdAt > b.createdAt) latest.set(k, e);
+  }
+  const out = new Map<string, GivenDrug>();
+  for (const e of [...latest.values()].sort((a, b) => a.time.localeCompare(b.time))) {
+    if (e.status !== 'done' || !inRange(e.time, from, to)) continue;
+    const rx = byId.get(e.rowId);
+    if (!rx || rx.ownerSupply) continue;
+    const g = out.get(rx.id) ?? { drug: rx.drug, route: rx.route, times: [] };
+    g.times.push(hhmm(e.time));
+    out.set(rx.id, g);
+  }
+  return [...out.values()];
+}
+
+/** Инфузии, которые шли в эти полусутки (хотя бы часть времени), по раствору. */
+export function infusionsInHalf(infEvents: readonly InfEvent[], from: Date, to: Date): string[] {
+  const by = new Map<string, InfEvent[]>();
+  for (const e of infEvents) if (!e.voidedAt) { const l = by.get(e.infusionId) ?? []; l.push(e); by.set(e.infusionId, l); }
+  const out: string[] = [];
+  for (const list of by.values()) {
+    list.sort((a, b) => a.time.localeCompare(b.time) || a.createdAt.localeCompare(b.createdAt));
+    const start = list.find(e => e.kind === 'start');
+    if (!start) continue;
+    const stop = list.find(e => e.kind === 'stop');
+    const s = new Date(start.time).getTime(), e = stop ? new Date(stop.time).getTime() : Infinity;
+    if (s < to.getTime() && e > from.getTime()) out.push(start.solution || list[0].solution);
+  }
+  return out;
+}
+
+/** Постановка в/в катетера или первый старт инфузии в полусутках — повод предложить систему, удлинитель и катетер. */
+export function needsLineHint(events: readonly MarkEvent[], infEvents: readonly InfEvent[], from: Date, to: Date): boolean {
+  const placed = events.some(e => e.kind === 'catheter' && e.status !== 'void' && e.catheter?.op === 'place' && inRange(e.time, from, to));
+  const started = infEvents.some(e => !e.voidedAt && e.kind === 'start' && inRange(e.time, from, to));
+  return placed || started;
+}
+
+export const SYRINGES = ['1', '2', '5', '10', '20'] as const;
+export const MANUAL_ITEMS = ['Паучи', 'Стерильные салфетки', 'Антисептик', 'Марля', 'Пробирки'] as const;
+export const LINE_ITEMS = ['Система для инфузии', 'Удлинитель системы', 'В/в катетер'] as const;
+
+export interface Qty { value: string; editedBy?: string }
+export interface HalfDraft {
+  pads: Qty; gloves: Qty;
+  syringes: Record<string, string>;
+  line: Record<string, string>;
+  manual: Record<string, string>;
+}
+export const emptyDraft = (): HalfDraft => ({
+  pads: { value: '3' }, gloves: { value: '3' },
+  syringes: Object.fromEntries(SYRINGES.map(s => [s, ''])),
+  line: Object.fromEntries(LINE_ITEMS.map(s => [s, ''])),
+  manual: Object.fromEntries(MANUAL_ITEMS.map(s => [s, ''])),
+});
+
+const qtyLine = (name: string, q: Qty, unit: string) => !q.value.trim() ? null
+  : `— ${name}: ${q.value.trim()} ${unit}${q.editedBy ? ` · ${q.editedBy}` : ' (по умолчанию)'}`;
+const listLines = (names: readonly string[], vals: Record<string, string>, unit: (n: string) => string) =>
+  names.filter(n => (vals[n] ?? '').trim()).map(n => `— ${n}: ${vals[n].trim()} ${unit(n)}`.trimEnd());
+
+export function halfDayText(p: { label: string; date: string; patient: string; code?: string; drugs: GivenDrug[]; infusions: string[]; draft: HalfDraft; lineHint: boolean }): string {
+  const d = p.draft;
+  const out = [`Списание за полусутки ${p.label} · сутки ОРИТ ${p.date.split('-').reverse().join('.')}`, [p.patient, p.code && `№ карты ${p.code}`].filter(Boolean).join(' · ')];
+  const block = (title: string, lines: (string | null)[]) => { const ls = lines.filter((l): l is string => !!l); if (ls.length) out.push('', title + ':', ...ls); };
+  block('Препараты (выполнено)', p.drugs.map(g => `— ${g.drug}${g.route ? ' (' + g.route + ')' : ''} — введений: ${g.times.length} (${g.times.join(', ')})`));
+  block('Инфузии', p.infusions.map(s => `— ${s}`));
+  block('Расходники', [
+    qtyLine('Пелёнки', d.pads, 'шт.'), qtyLine('Перчатки', d.gloves, 'пар'),
+    ...SYRINGES.filter(s => d.syringes[s]?.trim()).map(s => `— Шприц ${s} мл: ${d.syringes[s].trim()} шт.`),
+    ...listLines(LINE_ITEMS, d.line, () => 'шт.'),
+    ...listLines(MANUAL_ITEMS, d.manual, n => (n === 'Антисептик' || n === 'Марля' ? '' : 'шт.')),
+  ]);
+  return out.join('\n');
+}

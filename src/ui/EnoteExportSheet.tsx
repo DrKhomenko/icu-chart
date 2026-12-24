@@ -1,5 +1,7 @@
 import { useState } from 'react';
-import type { Prescription } from '../db/db';
+import type { InfEvent, MarkEvent, Prescription } from '../db/db';
+import { useInitials } from './common';
+import { emptyDraft, givenDrugs, halfDayText, halfRange, infusionsInHalf, LINE_ITEMS, MANUAL_ITEMS, needsLineHint, SYRINGES, type Half, type HalfDraft } from '../core/halfDayBilling';
 import { buildEnoteBillingSummary, buildEnoteDaySummary } from '../core/enoteExport';
 import type { PrintSheetModel } from '../core/print';
 import { Sheet } from './common';
@@ -15,8 +17,8 @@ async function copyText(s: string): Promise<boolean> {
 }
 
 /** Выписка суток для E-note: текст правится перед копированием, в данные карты ничего не пишет. */
-export function EnoteExportSheet({ model, date, rxs, onClose, onPrint }: { model: PrintSheetModel; date: string; rxs: Prescription[]; onClose: () => void; onPrint: () => void }) {
-  const [tab, setTab] = useState<'day' | 'bill'>('day');
+export function EnoteExportSheet({ model, date, rxs, events, infEvents, onClose, onPrint }: { model: PrintSheetModel; date: string; rxs: Prescription[]; events?: MarkEvent[]; infEvents?: InfEvent[]; onClose: () => void; onPrint: () => void }) {
+  const [tab, setTab] = useState<'day' | 'bill' | 'half'>('day');
   const [day, setDay] = useState(() => buildEnoteDaySummary(model, date));
   const [bill, setBill] = useState(() => buildEnoteBillingSummary(rxs, model));
   const [msg, setMsg] = useState('');
@@ -24,17 +26,64 @@ export function EnoteExportSheet({ model, date, rxs, onClose, onPrint }: { model
   const copy = async () => { setMsg((await copyText(text)) ? 'Скопировано ✓' : 'Не удалось — выделите текст и скопируйте вручную'); setTimeout(() => setMsg(''), 2500); };
   return (
     <Sheet title="Для E-note" onClose={onClose} wide>
-      {bill && <div style={{ display: 'flex', gap: 16, marginBottom: 10 }}>
+      <div style={{ display: 'flex', gap: 16, marginBottom: 10, flexWrap: 'wrap' }}>
         <button type="button" className="link" style={{ opacity: tab === 'day' ? 1 : 0.5 }} onClick={() => setTab('day')}>Дневник суток</button>
-        <button type="button" className="link" style={{ opacity: tab === 'bill' ? 1 : 0.5 }} onClick={() => setTab('bill')}>К списанию (Чек)</button>
-      </div>}
-      <textarea value={text} onChange={e => (tab === 'day' ? setDay : setBill)(e.target.value)} rows={18} spellCheck={false}
-        style={{ width: '100%', boxSizing: 'border-box', fontSize: 15, lineHeight: 1.45, fontFamily: 'inherit' }} aria-label="Текст для E-note" />
+        {bill && <button type="button" className="link" style={{ opacity: tab === 'bill' ? 1 : 0.5 }} onClick={() => setTab('bill')}>К списанию (Чек)</button>}
+        <button type="button" className="link" style={{ opacity: tab === 'half' ? 1 : 0.5 }} onClick={() => setTab('half')}>Списание за полусутки</button>
+      </div>
+      {tab === 'half' ? <HalfDayDraft date={date} model={model} rxs={rxs} events={events ?? []} infEvents={infEvents ?? []} copyText={copyText} onMsg={setMsg} /> : <textarea value={text} onChange={e => (tab === 'day' ? setDay : setBill)(e.target.value)} rows={18} spellCheck={false}
+        style={{ width: '100%', boxSizing: 'border-box', fontSize: 15, lineHeight: 1.45, fontFamily: 'inherit' }} aria-label="Текст для E-note" />}
       <div style={{ display: 'flex', gap: 12, alignItems: 'center', marginTop: 12, flexWrap: 'wrap' }}>
-        <button type="button" className="btn" onClick={copy}>Скопировать для E-note</button>
+        {tab !== 'half' && <button type="button" className="btn" onClick={copy}>Скопировать для E-note</button>}
         <button type="button" className="btn sec" onClick={() => { onClose(); onPrint(); }}>Печать / PDF суток</button>
         {msg && <span className="muted small" role="status">{msg}</span>}
       </div>
     </Sheet>
+  );
+}
+
+/** Черновик списания за полусутки: сотрудник проверяет и правит, затем копирует в E-note сам. */
+function HalfDayDraft({ date, model, rxs, events, infEvents, copyText, onMsg }: { date: string; model: PrintSheetModel; rxs: Prescription[]; events: MarkEvent[]; infEvents: InfEvent[]; copyText: (s: string) => Promise<boolean>; onMsg: (s: string) => void }) {
+  const [me] = useInitials();
+  const [half, setHalf] = useState<Half>(0);
+  const [drafts, setDrafts] = useState<Record<Half, HalfDraft>>(() => ({ 0: emptyDraft(), 1: emptyDraft() }));
+  const [text, setText] = useState<string | null>(null);
+  const d = drafts[half];
+  const { from, to, label } = halfRange(date, half);
+  const drugs = givenDrugs(rxs, events, from, to);
+  const infusions = infusionsInHalf(infEvents, from, to);
+  const lineHint = needsLineHint(events, infEvents, from, to);
+  const upd = (f: (x: HalfDraft) => HalfDraft) => { setDrafts({ ...drafts, [half]: f(d) }); setText(null); };
+  const auto = halfDayText({ label, date, patient: model.patientName, code: model.code, drugs, infusions, draft: d, lineHint });
+  const shown = text ?? auto;
+  const num = (v: string) => v.replace(/[^\d.,]/g, '');
+  const qty = (name: string, key: 'pads' | 'gloves', unit: string) => (
+    <label className="hd-row"><span>{name}, {unit}</span>
+      <input inputMode="decimal" value={d[key].value} className={d[key].editedBy ? '' : 'hd-default'} onChange={e => upd(x => ({ ...x, [key]: { value: num(e.target.value), editedBy: me || '—' } }))} />
+      {!d[key].editedBy && d[key].value.trim() && <small className="muted">по умолчанию</small>}
+      {d[key].editedBy && <small className="muted">{d[key].editedBy}</small>}
+    </label>);
+  const field = (group: 'syringes' | 'line' | 'manual', name: string, caption: string) => (
+    <label className="hd-row" key={name}><span>{caption}</span>
+      <input inputMode="decimal" value={d[group][name] ?? ''} onChange={e => upd(x => ({ ...x, [group]: { ...x[group], [name]: num(e.target.value) } }))} /></label>);
+  return (
+    <div className="hd">
+      <div style={{ display: 'flex', gap: 12, marginBottom: 8 }}>
+        {([0, 1] as Half[]).map(h => <button key={h} type="button" className="link" style={{ opacity: half === h ? 1 : 0.5 }} onClick={() => { setHalf(h); setText(null); }}>{halfRange(date, h).label}</button>)}
+      </div>
+      <div className="hd-period">{label}</div>
+      {qty('Пелёнки', 'pads', 'шт.')}
+      {qty('Перчатки', 'gloves', 'пар')}
+      <div className="muted small" style={{ marginTop: 8 }}>Шприцы, шт.</div>
+      {SYRINGES.map(s => field('syringes', s, `${s} мл`))}
+      <div className="muted small" style={{ marginTop: 8 }}>{lineHint ? 'В эти полусутки ставили катетер или начинали инфузию — проверьте систему, удлинитель и катетер.' : 'Система, удлинитель, катетер'}</div>
+      {LINE_ITEMS.map(n => field('line', n, n))}
+      <div className="muted small" style={{ marginTop: 8 }}>Добавить вручную</div>
+      {MANUAL_ITEMS.map(n => field('manual', n, n))}
+      <div className="muted small" style={{ marginTop: 8 }}>Обработки и ингаляции: проверьте, были ли они в эти полусутки, и допишите в текст.</div>
+      <textarea value={shown} onChange={e => setText(e.target.value)} rows={12} spellCheck={false}
+        style={{ width: '100%', boxSizing: 'border-box', fontSize: 15, lineHeight: 1.45, fontFamily: 'inherit', marginTop: 10 }} aria-label="Черновик списания за полусутки" />
+      <div className="actions"><button type="button" className="btn" onClick={async () => { onMsg((await copyText(shown)) ? 'Скопировано ✓' : 'Не удалось — выделите текст и скопируйте вручную'); setTimeout(() => onMsg(''), 2500); }}>Скопировать для E-note</button></div>
+    </div>
   );
 }

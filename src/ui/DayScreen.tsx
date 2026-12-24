@@ -139,7 +139,7 @@ export function DayScreen({ dayId, onBack, onOpen, topRight, target }: { dayId: 
   return (
     <>
       <div className="no-print">
-      {enote && <EnoteExportSheet model={printPages.model} date={day.date} rxs={rxs} onClose={() => setEnote(false)} onPrint={onPrint} />}
+      {enote && <EnoteExportSheet model={printPages.model} date={day.date} rxs={rxs} events={events} infEvents={infEvents.filter(e => patientDayIds.has(e.patientDayId))} onClose={() => setEnote(false)} onPrint={onPrint} />}
       <div className="top">
         <button className="back" onClick={onBack}>‹ Пациенты</button>
         <h1>{patient?.name || 'Без клички'} <span className="muted" style={{ fontWeight: 500, fontSize: 17 }}>{patient?.species}</span></h1>
