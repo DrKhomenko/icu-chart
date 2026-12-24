@@ -5,6 +5,7 @@ import { emptyDraft, givenDrugs, halfDayText, halfRange, infusionsInHalf, LINE_I
 import { buildEnoteBillingSummary, buildEnoteDaySummary } from '../core/enoteExport';
 import type { PrintSheetModel } from '../core/print';
 import { Sheet } from './common';
+import { buildSheetPdf } from '../core/sheetPdf';
 
 async function copyText(s: string): Promise<boolean> {
   try { await navigator.clipboard.writeText(s); return true; } catch { /* iPad по HTTP — ниже */ }
@@ -97,10 +98,21 @@ function HalfDayDraft({ date, model, rxs, events, infEvents, prevEvents, prevRxs
 
 /** Предпросмотр переноса суток в E-note. Сам ничего не отправляет: мост пока не умеет писать в E-note. */
 function EnoteTransferPreview({ model, date, text }: { model: PrintSheetModel; date: string; text: string }) {
+  const [pdf, setPdf] = useState<{ url: string; name: string } | null>(null);
+  const [err, setErr] = useState('');
+  const make = async () => {
+    setErr('');
+    try {
+      const blob = await buildSheetPdf();
+      if (pdf) URL.revokeObjectURL(pdf.url);
+      const name = `Лист ОРИТ ${model.patientName} ${date.split('-').reverse().join('.')}.pdf`.replace(/[\\/:*?"<>|]/g, ' ');
+      setPdf({ url: URL.createObjectURL(blob), name });
+    } catch { setErr('Не удалось собрать PDF. Можно сохранить лист через «Печать / PDF суток».'); }
+  };
   return (
     <div style={{ marginTop: 12 }}>
       <div>{[model.patientName, model.code && '№ карты ' + model.code].filter(Boolean).join(' · ')} · сутки {date.split('-').reverse().join('.')} (12:00–11:00)</div>
-      <div className="muted small" style={{ marginTop: 6 }}>PDF листа суток → «Сохранённые документы».</div>
+      <div className="muted small" style={{ marginTop: 6 }}>PDF листа суток → «Сохранённые документы». <button type="button" className="link" onClick={make}>Собрать PDF</button>{pdf && <> · <a href={pdf.url} download={pdf.name}>Скачать {pdf.name}</a></>}{err && <> · {err}</>}</div>
       <div className="muted small">Текст ниже → «Анамнез», поле «Дополнительная информация». Если там уже есть текст, новый дописывается ниже, старый не затирается.</div>
       <pre style={{ whiteSpace: 'pre-wrap', fontFamily: 'inherit', fontSize: 14, lineHeight: 1.4, margin: '8px 0' }}>{text}</pre>
       <div className="muted small">В E-note пока ничего не передано. Передачу сделает мост, а сохранит запись сотрудник после проверки.</div>
