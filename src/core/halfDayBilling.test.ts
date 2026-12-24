@@ -34,6 +34,17 @@ describe('списание за смену', () => {
     expect(givenDrugs(rxs, [morning, nextMorning], day.from, day.to).map(g => g.times)).toEqual([['10:00']]);
     expect(givenDrugs(rxs, [morning, nextMorning], night.from, night.to)).toEqual([]);
   });
+  it('разные дозы одного препарата остаются разными строками, одинаковые дозы сливаются', () => {
+    const rxs = [rx('a', { doseMgKg: '1', concentration: '10', concUnit: 'мг/мл' }), rx('b', { drug: 'Препарат a', doseMgKg: '2', concentration: '10', concUnit: 'мг/мл' }), rx('c', { drug: 'Препарат a', doseMgKg: '1', concentration: '10', concUnit: 'мг/мл' })];
+    const evs = [mark('a', t(D, '10:00'), 'done', 22), mark('b', t(D, '14:00'), 'done', 2), mark('c', t(D, '16:00'), 'done', 4)];
+    const day = halfRange(D, 0);
+    const got = givenDrugs(rxs, evs, day.from, day.to);
+    expect(got).toHaveLength(2);
+    expect(got.map(g => g.times)).toEqual([['10:00', '16:00'], ['14:00']]);
+    const txt = halfDayText({ label: day.label, date: D, patient: 'Тест', drugs: got, infusions: [], draft: emptyDraft(), lineHint: false });
+    expect(txt).toContain('— Препарат a 1 мг/кг · 10 мг/мл (в/в) — введений: 2 (10:00, 16:00)');
+    expect(txt).toContain('— Препарат a 2 мг/кг · 10 мг/мл (в/в) — введений: 1 (14:00)');
+  });
   it('копия курса на следующих сутках не даёт вторую строку того же препарата', () => {
     const rxs = [rx('a'), rx('copy', { drug: 'Препарат a', courseOriginId: 'a' })];
     const evs = [mark('a', t(D, '10:30'), 'done', 22), mark('copy', t(D, '14:00'), 'done', 2)];

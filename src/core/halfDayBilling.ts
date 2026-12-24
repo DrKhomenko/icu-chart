@@ -3,6 +3,7 @@
 import type { InfEvent, MarkEvent, Prescription } from '../db/db';
 import { slotStart } from './day';
 import { hhmm } from './day';
+import { rxParts } from './lists';
 
 export type Half = 0 | 1;
 /** Смены врачей: дневная 09:00–19:00 календарного дня листа, ночная 19:00–09:00 следующего утра.
@@ -16,7 +17,12 @@ export function halfRange(dayKey: string, half: Half): { from: Date; to: Date; l
 }
 const inRange = (iso: string, from: Date, to: Date) => { const t = new Date(iso).getTime(); return t >= from.getTime() && t < to.getTime(); };
 
-export interface GivenDrug { drug: string; route: string; times: string[] }
+export interface GivenDrug { drug: string; route: string; dose: string; times: string[] }
+
+/** Доза и концентрация как в строке назначения, без «нет дозы» и пустых «—». */
+function doseText(rx: Prescription): string {
+  return rxParts(rx).slice(0, 2).map(p => p.text).filter(t => t && t !== '—' && t !== 'нет дозы').join(' · ');
+}
 
 /** Выполненные введения препаратов клиники за полусутки. Последняя отметка клетки решает: void снимает выполнение. */
 export function givenDrugs(rxs: readonly Prescription[], events: readonly MarkEvent[], from: Date, to: Date): GivenDrug[] {
@@ -31,9 +37,10 @@ export function givenDrugs(rxs: readonly Prescription[], events: readonly MarkEv
     if (e.status !== 'done' || !inRange(e.time, from, to)) continue;
     const rx = byId.get(e.rowId);
     if (!rx || rx.ownerSupply) continue;
-    // Курс на следующих сутках — копия с новым id; одно и то же лекарство за смену — одна строка.
-    const k = `${rx.drug}|${rx.route}`;
-    const g = out.get(k) ?? { drug: rx.drug, route: rx.route, times: [] };
+    // Курс на следующих сутках — копия с новым id. Одна строка, только если совпали препарат, путь, доза и концентрация.
+    const dose = doseText(rx);
+    const k = `${rx.drug}|${rx.route}|${dose}`;
+    const g = out.get(k) ?? { drug: rx.drug, route: rx.route, dose, times: [] };
     g.times.push(hhmm(e.time));
     out.set(k, g);
   }
@@ -90,7 +97,7 @@ export function halfDayText(p: { label: string; date: string; patient: string; c
   const d = p.draft;
   const out = [`Списание · ${p.label} · сутки ОРИТ ${p.date.split('-').reverse().join('.')}`, [p.patient, p.code && `№ карты ${p.code}`].filter(Boolean).join(' · ')];
   const block = (title: string, lines: (string | null)[]) => { const ls = lines.filter((l): l is string => !!l); if (ls.length) out.push('', title + ':', ...ls); };
-  block('Препараты (выполнено)', p.drugs.map(g => `— ${g.drug}${g.route ? ' (' + g.route + ')' : ''} — введений: ${g.times.length} (${g.times.join(', ')})`));
+  block('Препараты (выполнено)', p.drugs.map(g => `— ${g.drug}${g.dose ? ' ' + g.dose : ''}${g.route ? ' (' + g.route + ')' : ''} — введений: ${g.times.length} (${g.times.join(', ')})`));
   block('Инфузии', p.infusions.map(s => `— ${s}`));
   block('Расходники', [
     qtyLine('Пелёнки', d.pads, 'шт.'), qtyLine('Перчатки', d.gloves, 'пар'),
