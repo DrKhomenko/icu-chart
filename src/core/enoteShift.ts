@@ -27,6 +27,8 @@ function wardMs(line: string, partDate: string): number | null {
 
 const hh = (i: number) => String(HOURS[i]).padStart(2, '0') + ':00';
 const ddmmyyyy = (iso: string) => iso.split('-').reverse().join('.');
+// Локальная дата: toISOString() в UTC+3 сдвигал её на день назад.
+const ymdLocal = (d: Date) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 const num = (s: string) => (/^-?\d+(?:[.,]\d+)?[↑↓]?$/.test(s.trim()) ? Number(s.replace(',', '.').replace(/[↑↓]/g, '')) : null);
 
 /** Слоты листа: слот 0 = 12:00 … слот 23 = 11:00. */
@@ -57,7 +59,7 @@ function monLine(label: string, xs: { i: number; text: string }[]): string | nul
 
 export function buildEnoteShiftSummary(cur: PrintSheetModel, prev: PrintSheetModel | null, date: string, half: Half, src?: ShiftSrc): string {
   const { from, to, label } = halfRange(date, half);
-  const prevDate = (() => { const d = new Date(date + 'T00:00:00'); d.setDate(d.getDate() - 1); return d.toISOString().slice(0, 10); })();
+  const prevDate = (() => { const d = new Date(date + 'T00:00:00'); d.setDate(d.getDate() - 1); return ymdLocal(d); })();
   const parts: Part[] = [];
   if (half === 0 && prev) parts.push({ m: prev, slots: PREV_SLOTS[0], date: prevDate });
   parts.push({ m: cur, slots: CURRENT_SLOTS[half], date });
@@ -68,7 +70,7 @@ export function buildEnoteShiftSummary(cur: PrintSheetModel, prev: PrintSheetMod
     if (ls.length) out.push('', title + ':', ...ls.map(l => '— ' + l));
   };
   const shiftDate = half === 0 ? date : date;
-  out.push('ОРИТ — ' + label.toLowerCase() + ', ' + ddmmyyyy(shiftDate) + (half === 1 ? '–' + ddmmyyyy((() => { const d = new Date(date + 'T00:00:00'); d.setDate(d.getDate() + 1); return d.toISOString().slice(0, 10); })()) : ''));
+  out.push('ОРИТ — ' + label.toLowerCase() + ', ' + ddmmyyyy(shiftDate) + (half === 1 ? '–' + ddmmyyyy((() => { const d = new Date(date + 'T00:00:00'); d.setDate(d.getDate() + 1); return ymdLocal(d); })()) : ''));
   out.push([cur.patientName, cur.species, cur.age].filter(Boolean).join(', '));
   const meta = [cur.ownerName && 'владелец: ' + cur.ownerName, cur.code && '№ карты ' + cur.code, cur.weightText && 'вес ' + cur.weightText].filter(Boolean);
   if (meta.length) out.push(meta.join(' · '));

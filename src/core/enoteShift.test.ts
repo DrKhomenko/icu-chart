@@ -71,3 +71,12 @@ describe('разделы листа по часам смены', () => {
     for (const x of ['Утро5', 'День5', 'Катетер', '23.12 10:15', '23.12 15:00', 'Выписан']) expect(t).not.toContain(x);
   });
 });
+
+describe('даты листа без сдвига часового пояса', () => {
+  it('утренняя заметка прошлого листа в дневной смене, ночная смена до следующего утра', () => {
+    const prev = { patientName: 'В', notes: [{ time: '10:00', text: 'УТРО-ЗАМЕТКА' }], gridRows: [], scales: [], infusions: [] } as unknown as PrintSheetModel;
+    const cur = { patientName: 'В', notes: [], gridRows: [], scales: [], infusions: [] } as unknown as PrintSheetModel;
+    expect(buildEnoteShiftSummary(cur, prev, '2026-12-23', 0)).toContain('УТРО-ЗАМЕТКА');
+    expect(buildEnoteShiftSummary(cur, prev, '2026-12-23', 1)).toContain('23.12.2026–24.12.2026');
+  });
+});
