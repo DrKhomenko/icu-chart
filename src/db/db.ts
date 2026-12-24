@@ -32,6 +32,8 @@ export interface Patient extends Stamp {
   status?: PatientAdmissionStatus;
   /** Палата: кошачий, собачий или инфекция. Нет у старых записей — тогда палата берётся по виду. */
   ward?: WardId | '';
+  /** Пол: male / female. Нет у старых записей — проверка противоречий молчит. */
+  sex?: 'male' | 'female' | '';
   /** Мягкое скрытие дубля (синхронизируется без DELETE). */
   archivedAt?: string; archivedBy?: string; archivedReason?: string;
 }
@@ -53,6 +55,17 @@ export interface PatientDay extends Stamp {
   chronic?: string; allergies?: string;
   /** Заметка передачи смены (эти сутки). На новые сутки не переносится. */
   handoverNote?: string;
+  /** Дневник суток. Нет у старых записей. */
+  diary?: string;
+  /** Диагноз суток. Нет у старых записей — тогда для проверки берётся поле «Проблемы». */
+  diagnosis?: string;
+  /** План на сутки. Нет у старых записей. */
+  plan?: string;
+  /** Рекомендации. Нет у старых записей. */
+  recommendations?: string;
+  /** Сутки закрыты по документации (не исход). Нет у старых записей. Карта при этом не блокируется. */
+  docClosedAt?: string;
+  docClosedBy?: string;
   /** Момент исхода пациента: после него новых отметок нет. Ставится и снимается вместе с исходом. */
   closedAt?: string;
   /** Мягкое скрытие дубля суток (синхронизируется без DELETE). */
@@ -126,6 +139,10 @@ export interface MarkEvent extends Stamp {
   anesthesia?: import('../core/anesthesia').AnesMeta;
   /** Жидкостная терапия (kind === 'fluid'): шаг мастера; rowId — id плана. Старые клиенты поле и этот kind игнорируют. */
   fluid?: import('../core/fluids').FluidMeta;
+  /** Снимок введения при отметке «сделано»: препарат, доза как в назначении, путь. Нет у старых отметок. */
+  rxGiven?: { drug: string; dose: string; doseUnit: string; route: string };
+  /** Короткий комментарий врача к анализам вне референса. Нет у старых записей. */
+  labComment?: string;
   authorInitials: string; createdAt: string; deviceId: string;
 }
 /** Фото: пациента (scope «patient») или строки/часа листа (scope «row», подпись — например «Рана»). Сжато на устройстве; удаление — только пометка. */
@@ -210,11 +227,12 @@ export const emptyDay = (patientId: string, date: string): PatientDay => ({
   createdAt: nowIso(), deviceId: deviceId(),
 });
 
-export async function createPatientDay(p: { code: string; name: string; species: string } & Pick<Patient, 'birthDate' | 'ageYears' | 'ageMonths' | 'ageAsOf' | 'ownerName' | 'ownerPhone' | 'status' | 'ward'>, date: string, header: Partial<PatientDay>): Promise<PatientDay> {
+export async function createPatientDay(p: { code: string; name: string; species: string } & Pick<Patient, 'birthDate' | 'ageYears' | 'ageMonths' | 'ageAsOf' | 'ownerName' | 'ownerPhone' | 'status' | 'ward' | 'sex'>, date: string, header: Partial<PatientDay>): Promise<PatientDay> {
   const patient: Patient = { id: uuid(), code: p.code, name: p.name, species: p.species, createdAt: nowIso(), deviceId: deviceId() };
   for (const k of ['birthDate', 'ageYears', 'ageMonths', 'ageAsOf', 'ownerName', 'ownerPhone'] as const) if (p[k]) patient[k] = p[k];
   if (p.status === 'planned') patient.status = 'planned';
   if (isWard(p.ward)) patient.ward = p.ward;
+  if (p.sex === 'male' || p.sex === 'female') patient.sex = p.sex;
   const day = { ...emptyDay(patient.id, date), ...header };
   await db.transaction('rw', db.patients, db.days, async () => { await db.patients.add(patient); await db.days.add(day); });
   return day;
@@ -247,6 +265,12 @@ export async function createNextDay(prev: PatientDay, date: string): Promise<Pat
     chronic: prev.chronic ?? '',
     allergies: prev.allergies ?? '',
     handoverNote: '',
+    diary: '',
+    plan: '',
+    recommendations: '',
+    diagnosis: prev.diagnosis ?? prev.problems ?? '',
+    docClosedAt: undefined,
+    docClosedBy: undefined,
     closedAt: undefined,
     archivedAt: undefined,
     archivedBy: undefined,
@@ -363,10 +387,29 @@ export async function addEvent(e: Omit<MarkEvent, 'id' | 'createdAt' | 'deviceId
     if (rx?.awaitingDoctorConfirm) throw new Error(AWAITING_DOCTOR_ERR);
   }
   const ev: MarkEvent = { ...e, id: uuid(), createdAt: nowIso(), deviceId: deviceId() };
+  if (ev.kind === 'rx' && ev.status === 'done' && !ev.rxGiven) {
+    const rx = await db.prescriptions.get(ev.rowId);
+    if (rx) {
+      const { snapshotRxGiven } = await import('../core/docChecks');
+      let drug: { bolusUnit?: string; criUnit?: string } | undefined;
+      try {
+        const drugs = await refList('drugs');
+        drug = drugs.find(d => d.name.toLowerCase() === rx.drug.trim().toLowerCase());
+      } catch { /* справочник ещё пуст */ }
+      ev.rxGiven = snapshotRxGiven(rx, drug);
+    }
+  }
   const late = await lateEntryFor(ev);
   if (late) ev.lateEntry = late;
   await db.events.add(ev);
   return ev;
+}
+
+/** Назначения пишутся только при весе суток больше 0 кг. */
+export async function assertDayWeightForRx(patientDayId: string): Promise<void> {
+  const { latestDayWeightKg, WEIGHT_REQUIRED_MSG } = await import('../core/docChecks');
+  const events = await db.events.where('patientDayId').equals(patientDayId).toArray();
+  if (latestDayWeightKg(events) == null) throw new Error(WEIGHT_REQUIRED_MSG);
 }
 
 /** Сохранить один параметр мониторинга в клетке (slot) без переноса прошлых значений и без касания соседних параметров. */
@@ -655,10 +698,28 @@ export async function voidOutcome(outcomeId: string, by: string, reason: string)
 // ───────── Инфузии ─────────
 export async function addInfEvent(e: Omit<InfEvent, 'id' | 'createdAt' | 'deviceId'>): Promise<InfEvent> {
   if (await activeOutcomeFor(e.patientId)) throw new Error(CLOSED_ERR);
+  if (e.kind === 'start' || e.kind === 'change' || e.kind === 'resume') {
+    const { requireRateUnit } = await import('../core/docChecks');
+    let unit = (e.rateUnit ?? '').trim();
+    if (!unit && e.kind === 'resume') {
+      const prev = buildInfusions(await db.infEvents.where('infusionId').equals(e.infusionId).toArray())[0];
+      unit = (prev?.lastRunning?.rateUnit ?? '').trim();
+    }
+    const miss = requireRateUnit(unit);
+    if (miss) throw new Error(miss);
+    if (e.kind === 'resume' && !(e.rateUnit ?? '').trim()) e = { ...e, rateUnit: unit };
+  }
   const ev: InfEvent = { ...e, id: uuid(), createdAt: nowIso(), deviceId: deviceId() };
   await db.infEvents.add(ev);
   return ev;
 }
+/** Закрыть сутки по документации. Пропуски не блокируют: это только отметка, карта остаётся открытой. */
+export async function closeDayDocs(day: PatientDay, by: string): Promise<void> {
+  if (!by.trim()) throw new Error('Выберите инициалы');
+  if (day.docClosedAt) return;
+  await updateWithLog(db.days, 'сутки', day.id, day, { docClosedAt: nowIso(), docClosedBy: by.trim() }, by);
+}
+
 /** Отменить запись инфузии (ошибка ввода): пометка с записью в журнале, сама запись остаётся. */
 export async function voidInfEvent(ev: InfEvent, by: string): Promise<void> {
   if (await activeOutcomeFor(ev.patientId)) throw new Error(CLOSED_ERR);

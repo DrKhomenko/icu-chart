@@ -206,7 +206,7 @@ export function InfusionSheet({ day, infusionId, weightKg, locked, focusOrderId,
     try {
       await scheduleInfusionRate(day, {
         infusionId: view.infusionId, solution: lastRun.solution, slot: planSlot,
-        rate: planRate, rateUnit: lastRun.rateUnit || 'мл/ч', by: me,
+        rate: planRate, rateUnit: lastRun.rateUnit, by: me,
       });
       onClose();
     } catch (x) { setErr((x as Error).message); }
@@ -336,7 +336,7 @@ export function InfusionSheet({ day, infusionId, weightKg, locked, focusOrderId,
                   {Array.from({ length: SLOTS }, (_, i) => <option key={i} value={i}>{hourLabel(i)}</option>)}
                 </select>
               </div>
-              <Field label={`Новая скорость (${lastRun?.rateUnit || 'мл/ч'})`} value={planRate} inputMode="decimal" className="big" wide onChange={v => { setPlanRate(v.replace(/[^\d.,]/g, '')); setErr(''); }} />
+              <Field label={`Новая скорость (${lastRun?.rateUnit || 'единица не указана'})`} value={planRate} inputMode="decimal" className="big" wide onChange={v => { setPlanRate(v.replace(/[^\d.,]/g, '')); setErr(''); }} />
             </div>
             <div className="muted small" style={{ marginTop: 6 }}>В клетке этого часа появится метка «→ скорость», в нужный час придёт напоминание.</div>
             {err && <div className="err">{err}</div>}
@@ -352,6 +352,7 @@ export function InfusionSheet({ day, infusionId, weightKg, locked, focusOrderId,
                 <div className="w"><div className="muted small" style={{ margin: '4px 2px 6px' }}>Единица скорости</div><div className="seg">{INF_UNITS.map(u => <button key={u} className={f.rateUnit === u ? 'on' : ''} onClick={() => set('rateUnit')(f.rateUnit === u ? '' : u)}>{u}</button>)}</div></div>
                 {ml != null && <div className="info w">≈ {fmtMl(ml)} мл/ч при весе дня {String(weightKg).replace('.', ',')} кг</div>}
                 {criHints.map(h => <div key={h} className="info w">{h}</div>)}
+                {!f.rateUnit ? <div className="banner w">Укажите единицу скорости (например мл/ч) — без единицы сохранить нельзя.</div> : null}
                 <Field label="Добавки" value={f.additives} onChange={set('additives')} wide />
               </>}
               <Field label={kind === 'start' ? 'Время старта' : kind === 'stop' ? 'Время остановки' : 'Время изменения'} type="datetime-local" value={time} onChange={x => { setTime(x); setErr(''); }} wide />
@@ -359,7 +360,7 @@ export function InfusionSheet({ day, infusionId, weightKg, locked, focusOrderId,
             </div>
             {err && err !== outsideDayText(win) && <div className="err">{err}</div>}
             <MeLine />
-            <div className="actions"><button className={`btn ${kind === 'stop' ? 'skip' : 'pri'}`} disabled={!me} onClick={save}>{kind === 'start' ? 'Начать инфузию' : kind === 'stop' ? 'Остановить' : 'Записать изменение'}</button></div>
+            <div className="actions"><button className={`btn ${kind === 'stop' ? 'skip' : 'pri'}`} disabled={!me || (kind !== 'stop' && !f.rateUnit)} onClick={save}>{kind === 'start' ? 'Начать инфузию' : kind === 'stop' ? 'Остановить' : 'Записать изменение'}</button></div>
           </>
         )}
       </>}

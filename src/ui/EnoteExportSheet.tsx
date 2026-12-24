@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { Prescription } from '../db/db';
+import type { MarkEvent, Prescription } from '../db/db';
 import { buildEnoteBillingSummary, buildEnoteDaySummary } from '../core/enoteExport';
 import type { PrintSheetModel } from '../core/print';
 import { Sheet } from './common';
@@ -15,10 +15,10 @@ async function copyText(s: string): Promise<boolean> {
 }
 
 /** Выписка суток для E-note: текст правится перед копированием, в данные карты ничего не пишет. */
-export function EnoteExportSheet({ model, date, rxs, onClose, onPrint }: { model: PrintSheetModel; date: string; rxs: Prescription[]; onClose: () => void; onPrint: () => void }) {
+export function EnoteExportSheet({ model, date, rxs, events, onClose, onPrint }: { model: PrintSheetModel; date: string; rxs: Prescription[]; events?: MarkEvent[]; onClose: () => void; onPrint: () => void }) {
   const [tab, setTab] = useState<'day' | 'bill'>('day');
   const [day, setDay] = useState(() => buildEnoteDaySummary(model, date));
-  const [bill, setBill] = useState(() => buildEnoteBillingSummary(rxs, model));
+  const [bill, setBill] = useState(() => buildEnoteBillingSummary(rxs, model, events));
   const [msg, setMsg] = useState('');
   const text = tab === 'day' ? day : bill;
   const copy = async () => { setMsg((await copyText(text)) ? 'Скопировано ✓' : 'Не удалось — выделите текст и скопируйте вручную'); setTimeout(() => setMsg(''), 2500); };
