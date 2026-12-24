@@ -11,7 +11,7 @@ import { crtShort, mucosaColor, parseMucosa, rxParts, showPm, type Mucosa, type 
 import { monSlots, rowFreqLabel, rxSlots, stateOf, type Task } from '../core/compute';
 import { urineCellDisplay } from '../core/urine';
 import { MON_ROWS } from '../core/rows';
-import { feedBanInSlot, FEED_MON_ROW } from '../core/feeding';
+import { feedBanInSlot, FEED_MON_ROW, legacyFeedingOther, withLegacyFeeding } from '../core/feeding';
 import { severityLabel, severityOf } from '../core/severity';
 import { groupLabel, groupOf } from '../core/norms';
 import type { CellState } from '../core/state';
@@ -87,7 +87,7 @@ export function DayScreen({ dayId, onBack, onOpen, topRight, target }: { dayId: 
     if (patient?.archivedAt) return null;
     const allDays = rawDays.filter(d => !d.archivedAt);
     const rxs = rxsOnDay(day, allRxs, allDays).slice().sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-    return { day, patient, rxs, events, edits, photos: livePhotos(photos), outcomes, infEvents, allDays, allEvents, allRxs };
+    return { day, patient, rxs, events: withLegacyFeeding(events), edits, photos: livePhotos(photos), outcomes, infEvents, allDays, allEvents, allRxs };
   }, [dayId]);
   const [open, setOpenRaw] = useState<Open>(null);
   const [showLog, setShowLog] = useState(false);
@@ -333,7 +333,7 @@ function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen, infViews, 
               const banFirst = !!ban && (i === 0 || !feedBanInSlot(feedEvents, day.date, i - 1) || feedBanInSlot(feedEvents, day.date, i - 1) !== ban);
               return (
                 <button key={i} className={nc(i, `${e?.carried ? 'carried' : ''} ${r.kind === 'text' ? 'txt' : ''} ${r.kind === 'bp' ? 'bp' : ''} ${r.id === 'urine' ? 'urine' : ''} ${val?.oor ? 'oor' : ''} ${ban ? 'feedban' : ''}`)} onClick={() => setOpen({ t: 'mon', rowId: r.id, slot: i })} aria-label={`${r.label} ${hourLabel(i)}`}>
-                  {val ? (r.id === 'mucosa' ? <MucosaCell v={e!.value} list={mucosa} /> : <><span className="oorv">{r.kind === 'pm' && r.id !== 'urine' ? showPm(val.main) : val.main}</span>{val.sub && <span className="sub">{val.sub}</span>}{banFirst && <span className="sub feedban-t">Не кормить</span>}{e?.lateEntry && <span className="sub late-note">{lateEntryText(e).split(' · ').map((x, k) => <span key={k}>{x}</span>)}</span>}</>) : <Dot st={st} small={st === 'planned'} mon />}
+                  {val ? (r.id === 'mucosa' ? <MucosaCell v={e!.value} list={mucosa} /> : <><span className="oorv">{r.kind === 'pm' && r.id !== 'urine' ? showPm(val.main) : val.main}</span>{val.sub && <span className="sub">{val.sub}</span>}{r.id === FEED_MON_ROW && legacyFeedingOther(events, day.id, i) != null && <span className="sub">кормл.: {legacyFeedingOther(events, day.id, i)}</span>}{banFirst && <span className="sub feedban-t">Не кормить</span>}{e?.lateEntry && <span className="sub late-note">{lateEntryText(e).split(' · ').map((x, k) => <span key={k}>{x}</span>)}</span>}</>) : <Dot st={st} small={st === 'planned'} mon />}
                 </button>
               );
             })}

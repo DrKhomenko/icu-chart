@@ -15,7 +15,7 @@ import { MON_ROWS, MON_ROW_BY_ID } from './rows';
 import { resultDetails, scaleById } from './scales';
 import { severityLabel, severityOf } from './severity';
 import { labeledDrugName } from './formulary';
-import { feedBanInSlot, FEED_MON_ROW } from './feeding';
+import { feedBanInSlot, FEED_MON_ROW, legacyFeedingOther, withLegacyFeeding } from './feeding';
 import { rxVolume } from './volume';
 import { anesForDay, anesSpanText } from './anesthesia';
 import { buildFluidPlans, fluidStepLines } from './fluids';
@@ -373,7 +373,8 @@ export function buildPrintSheet(input: {
   /** События запрета на кормление всех суток пациента. */
   feedEvents?: MarkEvent[];
 }): PrintSheetModel {
-  const { day, patient, rxs, events, infEvents, outcome, now, generatedAt, defaultWindow } = input;
+  const { day, patient, infEvents, outcome, now, generatedAt, defaultWindow } = input;
+  const events = withLegacyFeeding(input.events), rxs = input.rxs;
   const drugs = input.drugs ?? [];
   const version = input.moduleVersion ?? MODULE_VERSION;
   const latest = latestByKey(events);
@@ -395,8 +396,11 @@ export function buildPrintSheet(input: {
       const st = planned.includes(i) && !(e && e.status !== 'void')
         ? stateOf({ kind: 'mon', rowId: r.id, slot: i }, day, rxs, events, now, defaultWindow)
         : 'none';
-      const c = monCell(e, r.id, i, planned.includes(i), st, { weightKg, events });
+      let c = monCell(e, r.id, i, planned.includes(i), st, { weightKg, events });
       if (r.id !== FEED_MON_ROW) return c;
+      const other = legacyFeedingOther(events, day.id, i);
+      const c0 = other == null ? c : { ...c, sub: [c.sub, `кормл.: ${other}`].filter(Boolean).join(' ') };
+      c = c0;
       const ban = feedBanInSlot(input.feedEvents ?? events, day.date, i);
       if (!ban) return c;
       const first = i === 0 || feedBanInSlot(input.feedEvents ?? events, day.date, i - 1) !== ban;

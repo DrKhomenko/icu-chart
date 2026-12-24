@@ -12,7 +12,6 @@ export const MON_ROWS: readonly MonRow[] = [
   { id: 'vomit', short: 'Рвота', label: 'Рвота', kind: 'pm' },
   { id: 'mental', short: 'Сознание', label: 'Сознание / боль', kind: 'text' },
   { id: 'appetite', short: 'Аппетит', label: 'Аппетит', kind: 'pm' },
-  { id: 'feeding', short: 'Кормл.', label: 'Кормление', kind: 'pm' },
   { id: 'weight', short: 'Вес', label: 'Вес', unit: 'кг', kind: 'num', decimal: true },
   { id: 'catheter', short: 'Катетер', label: 'Катетер', kind: 'pm' },
   { id: 'qsofa', short: 'qSOFA', label: 'qSOFA', kind: 'num' },

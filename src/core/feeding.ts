@@ -4,7 +4,8 @@ import { addEvent, db, type MarkEvent } from '../db/db';
 import { hhmm, slotIndexOf, slotStart } from './day';
 
 export const FEED_ROW = 'feed';
-export const FEED_MON_ROW = 'feeding';
+export const FEED_MON_ROW = 'appetite';
+export const FEED_LEGACY_ROW = 'feeding'; // убранная строка «Кормление» (bd39094): её отметки показываем в «Аппетите»
 export const FEED_OVERRIDE_NOTE = 'отмечено при запрете на кормление';
 
 const isFeed = (e: MarkEvent) => e.kind === 'note' && e.rowId === FEED_ROW && e.status === 'done' && (e.value === 'ban' || e.value === 'lift');
@@ -32,6 +33,45 @@ export function feedBanLabel(ban: MarkEvent, dayKey: string): string {
   const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   const date = key === dayKey ? '' : `${key.slice(8, 10)}.${key.slice(5, 7)} `;
   return `Не кормить с ${date}${hhmm(d)}`;
+}
+
+const live = (e: MarkEvent | undefined) => !!e && e.status !== 'void';
+
+/** Отметки старой строки «Кормление» видны в «Аппетите»: если в клетке «Аппетита» пусто — как её значение. Если там другое значение, обе отметки показывает legacyFeedingOther. Записи в базе не меняются. */
+export function withLegacyFeeding(events: readonly MarkEvent[]): MarkEvent[] {
+  const extra: MarkEvent[] = [];
+  for (const { f, a } of legacyPairs(events).values())
+    if (live(f) && !live(a)) extra.push({ ...f!, id: `${f!.id}:appetite`, rowId: FEED_MON_ROW });
+  return extra.length ? [...events, ...extra] : events as MarkEvent[];
+}
+
+/** Значение старой отметки «Кормление» в клетке slot, если «Аппетит» там заполнен другим значением; иначе null. */
+export function legacyFeedingOther(events: readonly MarkEvent[], dayId: string, slot: number): string | null {
+  const p = legacyPairs(events).get(`${dayId}|${slot}`);
+  if (!p || !live(p.f) || !live(p.a) || JSON.stringify(p.a!.value) === JSON.stringify(p.f!.value)) return null;
+  return String(p.f!.value ?? '');
+}
+
+/** Есть ли в клетке «Аппетита» живая отметка старой строки «Кормление» (её тоже нужно убрать при удалении). */
+export function hasLegacyFeeding(events: readonly MarkEvent[], slot: number): boolean {
+  for (const p of legacyPairs(events).values()) if (p.f!.slot === slot && live(p.f)) return true;
+  return false;
+}
+
+function legacyPairs(events: readonly MarkEvent[]): Map<string, { f?: MarkEvent; a?: MarkEvent }> {
+  const last = new Map<string, MarkEvent>();
+  for (const e of events) if (e.kind === 'mon' && (e.rowId === FEED_MON_ROW || e.rowId === FEED_LEGACY_ROW)) {
+    const k = `${e.patientDayId}|${e.rowId}|${e.slot}`; const b = last.get(k);
+    if (!b || e.createdAt > b.createdAt) last.set(k, e);
+  }
+  const out = new Map<string, { f?: MarkEvent; a?: MarkEvent }>();
+  for (const [k, e] of last) {
+    const [d, row, slot] = k.split('|');
+    const key = `${d}|${slot}`; const p = out.get(key) ?? {};
+    if (row === FEED_LEGACY_ROW) p.f = e; else p.a = e;
+    out.set(key, p);
+  }
+  return out;
 }
 
 async function feedEvent(dayId: string, at: Date, by: string, value: 'ban' | 'lift', reason = ''): Promise<MarkEvent> {

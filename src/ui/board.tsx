@@ -12,6 +12,7 @@ import { activeOutcome } from '../core/outcome';
 import { isPlannedPatient } from '../core/patientMeta';
 import { BrandMark } from './brand';
 import { useInitials, useNow } from './common';
+import { withLegacyFeeding } from '../core/feeding';
 import { MarkSheet, MonCellSheet, NeedInitials, ShiftCommentCard } from './sheets';
 import { groupPlan, planItems, type PlanItem } from '../core/plan';
 import { matchAnesthesiaForPatient, type LiveAnesthesiaCase } from '../core/anesthesiaLive';
@@ -41,7 +42,7 @@ function useBoardRows(now: Date) {
       const ev = data.events.filter(e => e.patientDayId === day.id);
       const pIds = new Set(pdays.map(d => d.id));
       const catheters = buildCatheters(data.events.filter(e => e.kind === 'catheter' && pIds.has(e.patientDayId)));
-      out.push(buildBoardPatient({ patient: p, day, rxs: rxsOnDay(day, data.rxs, data.days), events: ev, now, today, defaultWindow: win, catheters, feedEvents: data.events.filter(e => e.rowId === 'feed' && data.days.some(d => d.id === e.patientDayId && d.patientId === p.id)) }));
+      out.push(buildBoardPatient({ patient: p, day, rxs: rxsOnDay(day, data.rxs, data.days), events: withLegacyFeeding(ev), now, today, defaultWindow: win, catheters, feedEvents: data.events.filter(e => e.rowId === 'feed' && data.days.some(d => d.id === e.patientDayId && d.patientId === p.id)) }));
     }
     return sortBoard(out);
   }, [data, now, today, win]);
@@ -278,7 +279,7 @@ export function PlanScreen({ onOpen, onList, topRight }: { onOpen: (dayId: strin
       if (p.archivedAt || isPlannedPatient(p) || activeOutcome(data.outcomes.filter(o => o.patientId === p.id))) continue;
       const day = data.days.filter(d => d.patientId === p.id && d.date === today && !d.closedAt && !d.archivedAt).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
       if (!day) continue;
-      const events = data.events.filter(e => e.patientDayId === day.id);
+      const events = withLegacyFeeding(data.events.filter(e => e.patientDayId === day.id));
       const rxs = rxsOnDay(day, data.rxs, data.days);
       const w = events.filter(e => e.kind === 'weight' && e.status !== 'void').sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
       m.set(day.id, { day, rxs, events, species: p.species, weightKg: w ? Number(w.value) : null });
@@ -311,7 +312,7 @@ export function PlanScreen({ onOpen, onList, topRight }: { onOpen: (dayId: strin
         {g.hours.map(h => <div key={h.slot}><div className="plan-h">{h.time}</div>{h.items.map(line)}</div>)}
       </div>
       {open && c && open.kind === 'rx' && <MarkSheet day={c.day} task={{ kind: 'rx', rowId: open.rowId, slot: open.slot }} rxs={c.rxs} events={c.events} weightKg={c.weightKg} now={now} win={win} onClose={() => setOpen(null)} onNext={() => setOpen(null)} />}
-      {open && c && open.kind === 'mon' && <MonCellSheet day={c.day} rowId={open.rowId} slot={open.slot} events={c.events} species={c.species} weightKg={c.weightKg} onClose={() => setOpen(null)} onFreq={() => { setOpen(null); onOpen(open.dayId); }} />}
+      {open && c && open.kind === 'mon' && <MonCellSheet day={c.day} rowId={open.rowId} slot={open.slot} events={c.events} feedEvents={data!.events.filter(e => e.rowId === 'feed' && data!.days.some(d => d.id === e.patientDayId && d.patientId === c.day.patientId))} species={c.species} weightKg={c.weightKg} onClose={() => setOpen(null)} onFreq={() => { setOpen(null); onOpen(open.dayId); }} />}
     </>
   );
 }

@@ -16,7 +16,7 @@ import { parseWeight, validateMark } from '../core/validate';
 import { monSlots, nextRxInHour, stateOf, type Task } from '../core/compute';
 import { STATE_LABEL } from '../core/state';
 import { clockIso, clockNow } from '../core/clock';
-import { FEED_MON_ROW, FEED_OVERRIDE_NOTE, feedBanAt, feedBanInSlot, feedBanLabel, liftFeedBan, setFeedBan } from '../core/feeding';
+import { FEED_LEGACY_ROW, hasLegacyFeeding, FEED_MON_ROW, FEED_OVERRIDE_NOTE, feedBanAt, feedBanInSlot, feedBanLabel, liftFeedBan, setFeedBan } from '../core/feeding';
 import { validateBirth } from '../core/age';
 import { drugDoseHint, type Drug } from '../core/reference';
 import { drugMatches, matchedSynonym } from '../core/drugAdded';
@@ -660,6 +660,7 @@ export function MonCellSheet({ day, rowId, slot, events, feedEvents, species, we
   const remove = async () => {
     if (!me || !existing) return;
     await voidSingleMon(day.id, rowId, slot, me);
+    if (rowId === FEED_MON_ROW && hasLegacyFeeding(events, slot)) await voidSingleMon(day.id, FEED_LEGACY_ROW, slot, me);
     onClose();
   };
 

@@ -11,7 +11,7 @@ export function rxSlots(rx: Prescription, dayKey: string): number[] {
   return rx.slots.filter(s => slotStart(dayKey, s).getTime() < c);
 }
 export function monSlots(day: PatientDay, rowId: string): number[] {
-  const f = day.rowFreq[rowId];
+  const f = day.rowFreq[rowId] ?? (rowId === 'appetite' ? day.rowFreq['feeding'] : undefined); // кратность убранной строки «Кормление»
   const all = f
     ? (Array.isArray(f.slots) && f.slots.length > 0
         ? [...new Set(f.slots.filter(i => Number.isInteger(i) && i >= 0 && i < SLOTS))].sort((a, b) => a - b)
