@@ -26,6 +26,30 @@ function prefixMatch(candidate: string, officialOrTrade: string): boolean {
   return c.startsWith(`${o} `) || c.startsWith(`${o}-`) || c.startsWith(`${o}(`);
 }
 
+/** Опечатки и варианты написания из назначений → название, которое есть в справочнике. Записи назначений не меняются. */
+export const NAME_VARIANTS: Readonly<Record<string, string>> = {
+  'преднизалон': 'Преднизолон',
+  'гапентин': 'Габапентин',
+  'маропитал': 'Маропиталь',
+  'маропииталь': 'Маропиталь',
+  'метоклопрапид': 'Метоклопрамид',
+  'ондасетрон': 'Ондансетрон',
+  'цианкобаламин': 'Цианокобаламин',
+  'клопридогрель': 'Клопидогрел',
+  'клопидогрель': 'Клопидогрел',
+  'токоферол': 'Витамин Е',
+  'ветмедин 1,25': 'Ветмедин таб. 1,25 мг',
+  'витамин е маслянный раствор': 'Витамин Е',
+  'l-тироксин-100': 'L-Тироксин таб. 100 мкг',
+};
+
+function shortNameOf(candidate: string, officialOrTrade: string): boolean {
+  const c = normalizeDrugName(candidate);
+  const o = normalizeDrugName(officialOrTrade);
+  if (c.length < 4 || !o.startsWith(c)) return false;
+  return /^[\s,(\/-]/.test(o.slice(c.length));
+}
+
 type CatalogItem = { name: string; synonyms?: readonly string[] };
 function itemsOf(catalog: readonly CatalogItem[]): readonly CatalogItem[] {
   return catalog.length ? catalog : (approved.drugs as readonly CatalogItem[]);
@@ -37,6 +61,10 @@ export function isOffFormularyName(name: string, catalog: readonly CatalogItem[]
   if (!n) return false;
   const items = itemsOf(catalog);
   if (items.some(d => prefixMatch(n, d.name) || !!d.synonyms?.some(s => prefixMatch(n, s)))) return false;
+  // Короткое имя из назначения («Витамин Е») — начало названия справочника («Витамин Е 10% масляный р-р»).
+  if (items.some(d => shortNameOf(n, d.name) || !!d.synonyms?.some(s => shortNameOf(n, s)))) return false;
+  const alias = NAME_VARIANTS[normalizeDrugName(n)];
+  if (alias && items.some(d => prefixMatch(alias, d.name) || shortNameOf(alias, d.name) || !!d.synonyms?.some(s => prefixMatch(alias, s) || shortNameOf(alias, s)))) return false;
   for (const [trade, official] of Object.entries(TRADE_SYNONYMS)) {
     if (!prefixMatch(n, trade)) continue;
     if (items.some(d => normalizeDrugName(d.name) === normalizeDrugName(official))) return false;
