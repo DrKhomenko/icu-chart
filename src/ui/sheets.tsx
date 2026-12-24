@@ -460,7 +460,7 @@ export function RxSheet({ day, rx, species, weightKg, onClose }: { day: PatientD
                 </div>
               )}
               {addedToRef ? <div className="info w" style={{ marginTop: 6 }}>{addedToRef}</div> : null}
-              {!addedToRef && isOffFormularyName(f.drug, drugs) ? (
+              {!addedToRef && isOffFormularyName(f.drug, drugs, f) ? (
                 <div className="info w" style={{ marginTop: 6, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
                   <span>Нет в справочнике (сохранится с меткой «{OFF_FORMULARY_LABEL}»).</span>
                   <button type="button" className="btn sec sm" disabled={!me} onClick={addOffFormularyToRef}>+ Добавить в справочник</button>

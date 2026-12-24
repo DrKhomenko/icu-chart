@@ -43,3 +43,15 @@ describe('метка «вне справочника» и синонимы в О
     expect(tab[0]).toEqual({ kind: 'text', text: '½ таб · 50 мг' });
   });
 });
+
+describe('короткое имя сверяется с формой и дозировкой', () => {
+  it('«Урсофальк» 250 мг/таб остаётся вне справочника, совпадающая дозировка — нет', () => {
+    expect(isOffFormularyName('Урсофальк', [], { concentration: '250', concUnit: 'мг/таб' })).toBe(true);
+    expect(isOffFormularyName('Урсофальк', [], { concentration: '250мг', concUnit: 'мг/таб' })).toBe(true);
+    expect(isOffFormularyName('Урсофальк', [], { concentration: '60', concUnit: 'мг/таб' })).toBe(true);
+    expect(isOffFormularyName('Марфлоксин', [], { concentration: '20', concUnit: 'мг/таб' })).toBe(false);
+    expect(isOffFormularyName('Марфлоксин', [], { concentration: '100', concUnit: 'мг/мл' })).toBe(true);
+    expect(isOffFormularyName('Витамин Е', [], { concentration: '100', concUnit: 'мг/мл' })).toBe(false);
+    expect(isOffFormularyName('Витамин Е')).toBe(false);
+  });
+});

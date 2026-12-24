@@ -363,7 +363,7 @@ export function buildPrintSheet(input: {
   generatedAt: Date;
   defaultWindow: number | null;
   moduleVersion?: string;
-  drugs?: { name: string; bolusUnit?: string; criUnit?: string }[];
+  drugs?: { name: string; bolusUnit?: string; criUnit?: string; concentration?: string; concUnit?: string }[];
   /** События анестезии всех суток этого пациента (анестезия через 12:00 видна на обоих листах). Без них — как раньше, только события этих суток. */
   anesEvents?: MarkEvent[];
   /** Журнал правок этих суток: из него берутся переводы между стационарами. */
@@ -455,7 +455,7 @@ export function buildPrintSheet(input: {
     gridRows.push({
       id: `rx-${rx.id}`,
       kind: 'rx',
-      label: labeledDrugName(rx.drug, drugs),
+      label: labeledDrugName(rx.drug, drugs, rx),
       sub: parts.join(' · ') || undefined,
       cells,
       cancelled: !!rx.cancelledAt,

@@ -359,7 +359,7 @@ function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen, infViews, 
                   {awaiting ? <span className="pill amber">Ждёт врача</span> : null}
                 </span>
               )}
-              {isOffFormularyName(rx.drug, drugs) ? <span className="pill neutral">{OFF_FORMULARY_LABEL}</span> : null}
+              {isOffFormularyName(rx.drug, drugs, rx) ? <span className="pill neutral">{OFF_FORMULARY_LABEL}</span> : null}
               {cnt ? <span className="tag course-tag">{cnt}{last ? ' · последние сутки' : ''}</span> : null}
               <span className="s rxl"><RxLine rx={rx} volume={(() => { const v = rxVolume(rx, weightKg, drugs.find(d => d.name.toLowerCase() === rx.drug.trim().toLowerCase())); return v?.ok ? v.text : null; })()} /></span>
               {wchg ? <span className="pill amber course-wt">вес изменился — проверьте дозу</span> : null}
