@@ -93,6 +93,12 @@ export function buildEnoteShiftSummary(cur: PrintSheetModel, prev: PrintSheetMod
     const sub = (r.sub ?? '').split(' · ').filter(s => !['Свой', 'Списан', 'Ждёт врача'].includes(s)).join(' · ');
     return r.label + (own ? ' (свой)' : '') + (sub ? ' — ' + sub : '') + ' — ' + r.done.join(', ') + (r.cancelled ? ' (далее отменено)' : '');
   }));
+  const tag = (p: Part) => (parts.length > 1 ? ' (лист ' + ddmmyyyy(p.date) + ')' : '');
+  block('Инфузии (ИПС)', parts.flatMap(p => p.m.infusions.map(i => [i.solution, i.detail, i.mlText && 'за лист ' + i.mlText].filter(Boolean).join(' — ') + tag(p))));
+  block('Жидкостная терапия', parts.flatMap(p => (p.m.fluids ?? []).map(l => l + tag(p))));
+  block('Катетеры', parts.flatMap(p => (p.m.catheters ?? []).map(l => l + tag(p))));
+  block('Палата', parts.flatMap(p => (p.m.wardMoves ?? []).map(l => l + tag(p))));
+  block('Исход', parts.map(p => p.m.outcome));
   const scales: string[] = [];
   for (const p of parts) for (const s of p.m.scales) {
     const h = hourOf(s.time);

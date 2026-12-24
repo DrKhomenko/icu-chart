@@ -33,3 +33,11 @@ describe('история за смену врачей', () => {
     expect(t).toContain('Серения — 20:00, 08:00');
   });
 });
+
+describe('разделы листа в тексте смены', () => {
+  it('инфузии, жидкости, катетеры, палата и исход не теряются', () => {
+    const cur = model({ infusions: [{ solution: 'Стерофундин', detail: '10 мл/ч', mlText: '120 мл' }], fluids: ['Глюкоза 5%'], catheters: ['ПВК'], wardMoves: ['Перевод в ОРИТ'], outcome: 'Выписан' } as Partial<PrintSheetModel>);
+    const t = buildEnoteShiftSummary(cur, null, '2026-12-23', 1);
+    for (const x of ['Стерофундин', 'Глюкоза 5%', 'ПВК', 'Перевод в ОРИТ', 'Выписан']) expect(t).toContain(x);
+  });
+});
