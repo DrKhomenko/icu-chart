@@ -120,6 +120,26 @@ function EnoteTransferPreview({ model, date, text, pdfReady }: { model: PrintShe
     window.postMessage({ source: 'icu-chart', type: 'ENOTE_HISTORY', payload: { name: model.patientName, code: model.code, owner: model.ownerName, dateRu: date.split('-').reverse().join('.'), text } }, location.origin);
     setTimeout(() => { window.removeEventListener('message', onMsg); if (!done) setSent('Мост не ответил. Нужна версия моста 1.1.0 в этом браузере.'); }, 1500);
   };
+  const [pdfSent, setPdfSent] = useState('');
+  const sendPdf = async () => {
+    setPdfSent('Передаю…');
+    try {
+      const blob = await buildSheetPdf();
+      const bytes = new Uint8Array(await blob.arrayBuffer());
+      let bin = ''; for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      const dateRu = date.split('-').reverse().join('.');
+      const fileName = `Лист ОРИТ ${model.patientName} ${dateRu}.pdf`.replace(/[\\/:*?"<>|]/g, ' ');
+      let done = false;
+      const onMsg = (ev: MessageEvent) => {
+        const m = ev.data;
+        if (ev.source !== window || !m || m.source !== 'enote-bridge') return;
+        if (m.type === 'ENOTE_PDF_STORED') { done = true; setPdfSent('PDF передан мосту. Откройте в E-note карточку животного → «Сохранённые документы» → новую запись хранилища.'); }
+      };
+      window.addEventListener('message', onMsg);
+      window.postMessage({ source: 'icu-chart', type: 'ENOTE_PDF', payload: { name: model.patientName, code: model.code, owner: model.ownerName, dateRu, fileName, base64: btoa(bin) } }, location.origin);
+      setTimeout(() => { window.removeEventListener('message', onMsg); if (!done) setPdfSent('Мост не ответил. Нужна версия моста 1.2.0 в этом браузере.'); }, 1500);
+    } catch { setPdfSent('Не удалось собрать PDF.'); }
+  };
   const make = async () => {
     setErr('');
     try {
@@ -132,11 +152,11 @@ function EnoteTransferPreview({ model, date, text, pdfReady }: { model: PrintShe
   return (
     <div style={{ marginTop: 12 }}>
       <div>{[model.patientName, model.code && '№ карты ' + model.code].filter(Boolean).join(' · ')} · сутки {date.split('-').reverse().join('.')} (12:00–11:00)</div>
-      <div className="muted small" style={{ marginTop: 6 }}>PDF листа суток → «Сохранённые документы», вид данных «ОРИТ». {pdfReady ? <button type="button" className="link" onClick={make}>Собрать PDF</button> : <span>Предлагается после 12:00, когда начнутся новые сутки и этот лист закроется.</span>}{pdf && <> · <a href={pdf.url} download={pdf.name}>Скачать {pdf.name}</a></>}{err && <> · {err}</>}</div>
+      <div className="muted small" style={{ marginTop: 6 }}>PDF листа суток → «Сохранённые документы», вид данных «ОРИТ». {pdfReady ? <button type="button" className="link" onClick={make}>Собрать PDF</button> : <span>Предлагается после 12:00, когда начнутся новые сутки и этот лист закроется.</span>}{pdf && <> · <a href={pdf.url} download={pdf.name}>Скачать {pdf.name}</a></>}{pdfReady && <> · <button type="button" className="link" onClick={sendPdf}>Передать PDF в E-note</button></>}{pdfSent && <> · <span role="status">{pdfSent}</span></>}{err && <> · {err}</>}</div>
       <div className="muted small">Текст ниже → «Анамнез», поле «Дополнительная информация». Если там уже есть текст, новый дописывается ниже, старый не затирается.</div>
       <pre style={{ whiteSpace: 'pre-wrap', fontFamily: 'inherit', fontSize: 14, lineHeight: 1.4, margin: '8px 0' }}>{text}</pre>
       <div style={{ marginTop: 8 }}><button type="button" className="btn" onClick={send}>Передать текст в E-note</button>{sent && <span className="muted small" role="status" style={{ marginLeft: 8 }}>{sent}</span>}</div>
-      <div className="muted small" style={{ marginTop: 6 }}>После передачи откройте в E-note приём этого пациента, вкладка «Анамнез», и нажмите «Вставить в „Дополнительная информация“». Проводит запись сотрудник после проверки. PDF пока прикрепляется вручную.</div>
+      <div className="muted small" style={{ marginTop: 6 }}>После передачи откройте в E-note приём этого пациента, вкладка «Анамнез», и нажмите «Вставить в „Дополнительная информация“». Проводит запись сотрудник после проверки. PDF передаётся мосту 1.2.0: в новой записи «Хранилище дополнительных данных» нажмите «Подставить PDF», проверьте вид данных «ОРИТ» и запишите сами.</div>
     </div>
   );
 }
