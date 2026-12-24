@@ -74,4 +74,12 @@ describe('выписка суток для E-note', () => {
     expect(s).toContain('NaCl 0,9% — 240 мл');
     expect(buildEnoteBillingSummary([], { infusions: [] })).toBe('');
   });
+
+  it('рядом со списанием — препарат, доза, путь и время введения', () => {
+    const rxs = [rx({ id: 'a', drug: 'Маропитант', billed: true })];
+    const events = [ev({ id: 'x1', kind: 'rx', rowId: 'a', slot: 2, time: '2026-11-27T14:05:00', rxGiven: { drug: 'Маропитант', dose: '1', doseUnit: 'мг/кг', route: 'в/в' } })];
+    const s = buildEnoteBillingSummary(rxs, { infusions: [] }, events);
+    expect(s).toContain('Маропитант (в/в, SID) — списан');
+    expect(s).toContain('введение: Маропитант · 1 мг/кг · в/в · 14:05');
+  });
 });

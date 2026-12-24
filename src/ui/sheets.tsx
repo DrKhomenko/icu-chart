@@ -4,7 +4,7 @@ import { applyReference, latestNorms, setLastRoute } from '../db/db';
 import { CRT_OPTIONS, doseWithUnit, formatMucosa, infusionMlPerHour, INFUSION_UNITS, initialRoute, isPmNo, isPmYes, parseMucosa, PM_NO, PM_YES, showPm, visibleRoutes } from '../core/lists';
 import { FREQ_KIND_LABEL, freqByLabel, freqMaxSlots, freqSlots, tapHour, type Freq } from '../core/freq';
 import { flagsFor, groupLabel, groupOf, NORM_GROUPS, defaultGroup, type NormGroup } from '../core/norms';
-import { addEvent, addStatusNote, voidStatusNote, db, nowIso, saveSingleMon, updateWithLog, uuid, deviceId, voidSingleMon, type MarkEvent, type Patient, type PatientDay, type Prescription } from '../db/db';
+import { addEvent, addStatusNote, voidStatusNote, db, nowIso, saveSingleMon, updateWithLog, uuid, deviceId, voidSingleMon, assertDayWeightForRx, type MarkEvent, type Patient, type PatientDay, type Prescription } from '../db/db';
 import { calcDiuresisMlKgH, formatUrineValue, parseUrine, prevUrineSlot } from '../core/urine';
 import { applyCourseEdit, cancelCourseFrom, confirmRxByDoctor, ensureCoursesForPatient, setRxBilled } from '../db/courseApply';
 import { COURSE_MAX, COURSE_PRESETS, courseCounterText, isMultiDayCourse, parseCourseInput, slotsToClockHours } from '../core/course';
@@ -13,6 +13,9 @@ import { MON_ROWS, MON_ROW_BY_ID, SPECIES, STATUSES } from '../core/rows';
 import { applyCarryForward, isEmptyValue, previousValues, type MonValue } from '../core/carry';
 import { calcMap, makeBp } from '../core/vitals';
 import { parseWeight, validateMark } from '../core/validate';
+import { dayCloseGaps, dayDiagnosisText, diagnosisBlob, labEventNeedsComment, labPanelOutOfRef, requireDayWeight, requireRateUnit, sexDiagnosisHint, WEIGHT_REQUIRED_MSG } from '../core/docChecks';
+import { closeDayDocs } from '../db/db';
+import { statusNotes as statusNotesOf } from '../core/statusNotes';
 import { monSlots, nextRxInHour, stateOf, type Task } from '../core/compute';
 import { STATE_LABEL } from '../core/state';
 import { clockIso, clockNow } from '../core/clock';
@@ -141,7 +144,9 @@ export function HeaderSheet({ day, patient, onClose }: { day: PatientDay; patien
     cPlace: day.catheter.placement === 'new' || day.catheter.placement === 'replace' ? day.catheter.placement : '',
     cBy: day.catheter.placedBy ?? '', ward: (patient?.ward && (patient.ward === 'cats' || patient.ward === 'dogs' || patient.ward === 'infectious') ? patient.ward : '') as WardId | '',
     code: patient?.code ?? '', name: patient?.name ?? '', species: patient?.species ?? '',
-    birthDate: patient?.birthDate ?? '', ageYears: patient?.ageYears ?? '', ageMonths: patient?.ageMonths ?? '', ownerName: patient?.ownerName ?? '', ownerPhone: patient?.ownerPhone ?? '', admissionStatus: patientAdmissionStatus(patient) as PatientAdmissionStatus, diet: day.diet.diet, chronic: day.chronic ?? '', allergies: day.allergies ?? '' });
+    birthDate: patient?.birthDate ?? '', ageYears: patient?.ageYears ?? '', ageMonths: patient?.ageMonths ?? '', ownerName: patient?.ownerName ?? '', ownerPhone: patient?.ownerPhone ?? '', admissionStatus: patientAdmissionStatus(patient) as PatientAdmissionStatus, diet: day.diet.diet, chronic: day.chronic ?? '', allergies: day.allergies ?? '',
+    sex: (patient?.sex === 'male' || patient?.sex === 'female' ? patient.sex : '') as '' | 'male' | 'female',
+    diary: day.diary ?? '', diagnosis: day.diagnosis ?? '', plan: day.plan ?? '', recommendations: day.recommendations ?? '' });
   const [photoFields, setPhotoFields] = useState<PhotoFieldMap>({});
   const [err, setErr] = useState('');
   const clearPhoto = (k: PhotoFieldKey) => setPhotoFields(cur => { if (!cur[k]) return cur; const n = { ...cur }; delete n[k]; return n; });
@@ -172,12 +177,13 @@ export function HeaderSheet({ day, patient, onClose }: { day: PatientDay; patien
     if (f.cPlace === 'new' || f.cPlace === 'replace') catheter.placement = f.cPlace;
     if (f.cBy.trim()) catheter.placedBy = f.cBy.trim();
     await updateWithLog(db.days, 'сутки', day.id, day, { date: f.date, chronic: f.chronic.trim(), allergies: f.allergies.trim(), diet: { ...day.diet, diet: f.diet.trim() }, hospitalDay: f.hospitalDay, doctor: f.doctor, problems: f.problems, status: f.status, attention: f.attention, normGroup: f.normGroup as NormGroup | '',
+      diary: f.diary.trim(), diagnosis: f.diagnosis.trim(), plan: f.plan.trim(), recommendations: f.recommendations.trim(),
       catheter }, me);
     if (patient) {
       // Дата рождения важнее приблизительного возраста; приблизительный хранится с датой ввода, чтобы возраст шёл дальше.
       const approx = f.birthDate ? { ageYears: '', ageMonths: '', ageAsOf: '' }
         : { ageYears: f.ageYears.trim(), ageMonths: f.ageMonths.trim(), ageAsOf: (f.ageYears.trim() || f.ageMonths.trim()) ? (f.ageYears.trim() === (patient.ageYears ?? '') && f.ageMonths.trim() === (patient.ageMonths ?? '') ? (patient.ageAsOf ?? f.date) : f.date) : '' };
-      await updateWithLog(db.patients, 'пациент', day.id, patient, { code: f.code, name: f.name, species: f.species, birthDate: f.birthDate, ownerName: f.ownerName.trim(), ownerPhone: f.ownerPhone.trim(), status: f.admissionStatus, ward: f.ward, ...approx }, me);
+      await updateWithLog(db.patients, 'пациент', day.id, patient, { code: f.code, name: f.name, species: f.species, birthDate: f.birthDate, ownerName: f.ownerName.trim(), ownerPhone: f.ownerPhone.trim(), status: f.admissionStatus, ward: f.ward, sex: f.sex, ...approx }, me);
     }
     onClose();
   };
@@ -197,6 +203,12 @@ export function HeaderSheet({ day, patient, onClose }: { day: PatientDay; patien
           </div>
         </div>
         <div className="w"><div className={`seg ${photoFieldClass(photoFields, 'species')}`}>{SPECIES.map(x => <button key={x} className={f.species === x ? 'on' : ''} onClick={() => s('species')(x)}>{x}</button>)}</div></div>
+        <div className="w"><div className="muted small" style={{ margin: '4px 2px 6px' }}>Пол</div>
+          <div className="seg">
+            <button type="button" className={f.sex === 'male' ? 'on' : ''} onClick={() => setF(cur => ({ ...cur, sex: cur.sex === 'male' ? '' : 'male' }))}>мужской</button>
+            <button type="button" className={f.sex === 'female' ? 'on' : ''} onClick={() => setF(cur => ({ ...cur, sex: cur.sex === 'female' ? '' : 'female' }))}>женский</button>
+          </div>
+        </div>
         <WardField value={f.ward} onChange={v => s('ward')(v)} />
         <Field label="Дата суток" type="date" value={f.date} onChange={s('date')} />
         <Field label="День стационара" value={f.hospitalDay} inputMode="numeric" onChange={s('hospitalDay')} />
@@ -213,7 +225,12 @@ export function HeaderSheet({ day, patient, onClose }: { day: PatientDay; patien
         <Field label="Хронические проблемы (переносятся на след. сутки)" value={f.chronic} onChange={s('chronic')} wide />
         <Field label="Аллергии (переносятся на след. сутки)" value={f.allergies} onChange={s('allergies')} wide />
         <Field label="Проблемы" value={f.problems} onChange={s('problems')} wide />
+        <Field label="Диагноз" value={f.diagnosis} onChange={s('diagnosis')} wide />
+        <Field label="Дневник" value={f.diary} onChange={s('diary')} wide />
+        <Field label="План" value={f.plan} onChange={s('plan')} wide />
+        <Field label="Рекомендации" value={f.recommendations} onChange={s('recommendations')} wide />
         <Field label="Внимание" value={f.attention} onChange={s('attention')} wide />
+        {(() => { const hint = sexDiagnosisHint(f.sex, diagnosisBlob({ diagnosis: f.diagnosis, problems: f.problems, chronic: f.chronic })); return hint ? <div className="hint-gray w">{hint.text}</div> : null; })()}
         <Field label="Катетер: тип" value={f.cType} onChange={s('cType')} />
         <Field label="Катетер: размер" value={f.cSize} onChange={s('cSize')} />
         <div className="w"><div className="muted small" style={{ margin: '4px 2px 6px' }}>Катетер: постановка</div>
@@ -299,7 +316,7 @@ export function FreqSheet({ day, rowId, onClose }: { day: PatientDay; rowId: str
   );
 }
 
-export function RxSheet({ day, rx, species, weightKg, onClose }: { day: PatientDay; rx?: Prescription; species?: string; weightKg?: number | null; onClose: () => void }) {
+export function RxSheet({ day, rx, species, weightKg, onClose, onNeedWeight }: { day: PatientDay; rx?: Prescription; species?: string; weightKg?: number | null; onClose: () => void; onNeedWeight?: () => void }) {
   const [me] = useInitials();
   const routes = useRefList('routes'); const drugs = useRefList('drugs'); const freqs: readonly Freq[] = useRefList('freqs');
   const routeTouched = useRef(!!rx);
@@ -318,6 +335,7 @@ export function RxSheet({ day, rx, species, weightKg, onClose }: { day: PatientD
   const [moreRoutes, setMoreRoutes] = useState(false);
   const [addedToRef, setAddedToRef] = useState('');
   const [drugFocus, setDrugFocus] = useState(false);
+  const [err, setErr] = useState('');
   const s = (k: keyof typeof f) => (v: string) => setF({ ...f, [k]: v });
   const noSlots = kind === 'prn' || kind === 'cri';
   const curFreq = freqByLabel(freqs, f.frequency);
@@ -327,6 +345,9 @@ export function RxSheet({ day, rx, species, weightKg, onClose }: { day: PatientD
   const pickFreq = (fr: Freq, hour: number | null) => { setKind(fr.kind); setF(x => ({ ...x, frequency: fr.label })); setSlots(freqSlots(fr, hour)); };
   const toggle = (i: number) => setSlots(slots.includes(i) ? slots.filter(x => x !== i) : [...slots, i].sort((a, b) => a - b));
   const save = async () => {
+    const werr = requireDayWeight(weightKg);
+    if (werr) { setErr(werr); return; }
+    try { await assertDayWeightForRx(day.id); } catch (e) { setErr(e instanceof Error ? e.message : WEIGHT_REQUIRED_MSG); return; }
     setLastRoute(f.route);
     const tab = isTabletUnit(f.concUnit);
     // Таблетки: мг и число таблеток вместо мг/кг; остальные препараты — как раньше.
@@ -388,6 +409,13 @@ export function RxSheet({ day, rx, species, weightKg, onClose }: { day: PatientD
       {rx?.confirmedAt && !rx.awaitingDoctorConfirm && (
         <div className="muted small" style={{ marginBottom: 8 }}>Подтверждено врачом · {hhmm(rx.confirmedAt)} · {rx.confirmedBy}</div>
       )}
+      {requireDayWeight(weightKg) && (
+        <div className="banner" role="status">
+          {WEIGHT_REQUIRED_MSG}.
+          {onNeedWeight ? <> <button type="button" className="link" onClick={onNeedWeight}>Ввести вес</button></> : null}
+        </div>
+      )}
+      {err && <div className="err">{err}</div>}
       <NeedInitials />
       <div className="fields">
         {(() => {
@@ -562,7 +590,7 @@ export function RxSheet({ day, rx, species, weightKg, onClose }: { day: PatientD
         {rx && !rx.cancelledAt && (confirmCancel
           ? <button className="btn danger" disabled={!me} onClick={cancelRx}>Точно отменить</button>
           : <button className="btn danger" onClick={() => setConfirmCancel(true)}>{rx && isMultiDayCourse(rx) ? "Отменить с этих суток" : "Отменить назначение"}</button>)}
-        {!rx?.cancelledAt && <button className="btn pri" disabled={!ok} onClick={save}>Сохранить</button>}
+        {!rx?.cancelledAt && <button className="btn pri" disabled={!ok || !!requireDayWeight(weightKg)} onClick={save}>Сохранить</button>}
       </div>
     </Sheet>
   );
@@ -898,7 +926,7 @@ export function MarkSheet({ day, task, rxs, events, weightKg, now, win, onClose,
         <div className="actions"><button className="btn pri" disabled={!me} onClick={async () => { try { await confirmRxByDoctor(rx, day.id, me); setErr(''); } catch (e) { setErr(e instanceof Error ? e.message : String(e)); } }}>Подтвердить (врач)</button></div>
       </> : closed && last ? <>
         <div className="info" style={{ marginTop: 10 }}>
-          {last.status === 'done' ? <>Сделано в <b>{hhmm(last.time)}</b> · <b>{last.authorInitials}</b>{last.value ? <> · {String(last.value)}</> : null}</>
+          {last.status === 'done' ? <>Сделано в <b>{hhmm(last.time)}</b> · <b>{last.authorInitials}</b>{last.value ? <> · {String(last.value)}</> : null}{last.rxGiven ? <div className="muted small" style={{ marginTop: 4 }}>{[last.rxGiven.drug, [last.rxGiven.dose, last.rxGiven.doseUnit].filter(Boolean).join(' '), last.rxGiven.route].filter(Boolean).join(' · ')}</div> : null}</>
             : <>Пропущено · <b>{last.authorInitials}</b> · причина: <b>{last.reason}</b></>}
         </div>
         <NeedInitials />
@@ -935,17 +963,30 @@ export function LabSheet({ day, slot, events, onClose }: { day: PatientDay; slot
   const [me] = useInitials();
   const cur = events.filter(e => e.kind === 'lab' && e.slot === slot).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
   const [v, setV] = useState(cur && cur.status !== 'void' ? String(cur.value ?? '') : '');
+  const [comment, setComment] = useState(cur && cur.status !== 'void' ? (cur.labComment ?? '') : '');
   const [photo, setPhoto] = useState(false);
   const panels = cur && cur.status !== 'void' ? cur.labs ?? [] : [];
   const patient = useLiveQuery(() => db.patients.get(day.patientId), [day.patientId]);
-  const save = async () => { await addEvent({ patientDayId: day.id, kind: 'lab', rowId: 'labs', slot, time: clockIso(), value: v.trim(), status: v.trim() ? 'done' : 'void', authorInitials: me, ...(v.trim() && panels.length ? { labs: panels } : {}) }); onClose(); };
+  const out = panels.some(p => labPanelOutOfRef(p, patient?.species));
+  const save = async () => {
+    await addEvent({
+      patientDayId: day.id, kind: 'lab', rowId: 'labs', slot, time: clockIso(), value: v.trim(), status: v.trim() ? 'done' : 'void', authorInitials: me,
+      ...(v.trim() && panels.length ? { labs: panels } : {}),
+      ...(v.trim() && comment.trim() ? { labComment: comment.trim() } : {}),
+    });
+    onClose();
+  };
   if (photo) return <LabPhotoSheet day={day} slot={slot} cur={cur} onClose={() => setPhoto(false)} onSaved={onClose} />;
   return (
     <Sheet title={`Анализы · ${hourLabel(slot)}:00`} onClose={onClose} wide={panels.length > 0}>
       <NeedInitials />
       <div className="actions" style={{ marginTop: 0, marginBottom: 12 }}><button className="btn pri" onClick={() => setPhoto(true)}>Анализы по фото</button></div>
-      {panels.length > 0 && <div className="labsaved">{panels.map((p, i) => <div key={i} className="lb-sheet-block"><LabBlank m={buildLabBlank(p, { patientName: patient?.name, species: patient?.species, age: ageText(patient, day.date), fallbackTime: cur?.time })} /></div>)}</div>}
+      {panels.length > 0 && <div className="labsaved">{panels.map((p, i) => <div key={i} className={`lb-sheet-block ${labPanelOutOfRef(p, patient?.species) ? 'lab-oor' : ''}`}><LabBlank m={buildLabBlank(p, { patientName: patient?.name, species: patient?.species, age: ageText(patient, day.date), fallbackTime: cur?.time })} /></div>)}</div>}
+      {out && <div className="banner" role="status">Есть результат за пределами референса. Напишите короткий комментарий врача. Без комментария запись сохранится, но останется помеченной.</div>}
+      {cur && labEventNeedsComment(cur, patient?.species) && <div className="banner">Запись помечена: нет комментария к результату вне референса.</div>}
       <Field label="Что взято / результат" value={v} onChange={setV} autoFocus={!panels.length} />
+      {out && <Field label="Комментарий врача (можно пропустить)" value={comment} onChange={setComment} wide />}
+      {cur?.labComment && !out ? <div className="muted small">Комментарий: {cur.labComment}</div> : null}
       <MeLine />
       <div className="actions"><button className="btn pri" disabled={!me} onClick={save}>Сохранить</button></div>
     </Sheet>
@@ -962,7 +1003,14 @@ export function BlockSheet({ day, block, weightKg, onClose }: { day: PatientDay;
   const drugs = useRefList('drugs');
   const patient = useLiveQuery(() => db.patients.get(day.patientId), [day.patientId]);
   const rxs = useLiveQuery(() => db.prescriptions.where('patientDayId').equals(day.id).toArray(), [day.id]) ?? [];
-  const save = async () => { await updateWithLog(db.days, cfg.title.toLowerCase(), day.id, day, { [block]: f } as Partial<PatientDay>, me); onClose(); };
+  const [err, setErr] = useState('');
+  const save = async () => {
+    if (block === 'infusion' && (f.rate ?? '').trim()) {
+      const miss = requireRateUnit(f.rateUnit);
+      if (miss) { setErr(miss); return; }
+    }
+    await updateWithLog(db.days, cfg.title.toLowerCase(), day.id, day, { [block]: f } as Partial<PatientDay>, me); onClose();
+  };
   const ml = block === 'infusion' ? infusionMlPerHour(f.rate ?? '', f.rateUnit ?? '', weightKg) : null;
   const criHints = block === 'infusion' ? [...new Set(rxs.filter(r => !r.cancelledAt && (r.freqKind === 'cri' || r.frequency.toLowerCase() === 'cri')).map(r => {
     const d = drugs.find(x => x.name.toLowerCase() === r.drug.trim().toLowerCase());
@@ -982,8 +1030,38 @@ export function BlockSheet({ day, block, weightKg, onClose }: { day: PatientDay;
         </>}
         {block === 'diet' && cfg.fields.map(([k, l], i) => <Field key={k} label={l} value={f[k] ?? ''} onChange={v => setF({ ...f, [k]: v })} wide={i === 0} />)}
       </div>
+      {err && <div className="err">{err}</div>}
       <MeLine />
       <div className="actions"><button className="btn pri" disabled={!me} onClick={save}>Сохранить</button></div>
+    </Sheet>
+  );
+}
+
+export function CloseDaySheet({ day, events, onClose }: { day: PatientDay; events: MarkEvent[]; onClose: () => void }) {
+  const [me] = useInitials();
+  const notes = statusNotesOf(events.filter(e => e.kind === 'note'));
+  const gaps = dayCloseGaps(day, notes);
+  const [err, setErr] = useState('');
+  const close = async () => {
+    if (!me) { setErr('Выберите инициалы'); return; }
+    try { await closeDayDocs(day, me); onClose(); } catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
+  };
+  return (
+    <Sheet title="Закрыть сутки" onClose={onClose}>
+      <NeedInitials />
+      {day.docClosedAt ? <div className="info">Сутки уже закрыты по документации{day.docClosedBy ? ` · ${day.docClosedBy}` : ''}.</div> : null}
+      {gaps.length ? (
+        <div className="banner" role="status">
+          Не хватает: {gaps.map(g => g.label).join(', ')}. Закрыть сутки можно и с пропусками — это только предупреждение.
+        </div>
+      ) : <div className="info">Дневник, диагноз, план и рекомендации заполнены.</div>}
+      <div className="muted small" style={{ marginTop: 8 }}>Диагноз: {dayDiagnosisText(day) || '—'}</div>
+      {err && <div className="err">{err}</div>}
+      <MeLine />
+      <div className="actions">
+        <button className="btn sec" onClick={onClose}>Не закрывать</button>
+        {!day.docClosedAt && <button className="btn pri" disabled={!me} onClick={() => void close()}>{gaps.length ? 'Закрыть с пропусками' : 'Закрыть сутки'}</button>}
+      </div>
     </Sheet>
   );
 }

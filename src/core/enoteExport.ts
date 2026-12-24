@@ -1,7 +1,9 @@
 // Выписка суток (12:00–11:00) для вставки в E-note: собирается из той же модели, что и PDF листа, — без новых расчётов.
 import { HOURS } from './day';
 import type { PrintCell, PrintGridRow, PrintSheetModel } from './print';
-import type { Prescription } from '../db/db';
+import type { MarkEvent, Prescription } from '../db/db';
+import { formatRxGiven, rxGivenOf } from './docChecks';
+import { hhmm } from './day';
 
 const hh = (i: number) => String(HOURS[i]).padStart(2, '0') + ':00';
 const filled = (r: PrintGridRow) => r.cells.map((c, i) => ({ c, i })).filter(x => x.c.kind === 'value' && x.c.text.trim());
@@ -62,9 +64,28 @@ export function buildEnoteDaySummary(m: PrintSheetModel, date: string): string {
   return out.join('\n');
 }
 
-/** Позиции к «Чеку»: как BillingCard — препараты клиники без «Свой» и без отменённых; плюс инфузии суток. */
-export function buildEnoteBillingSummary(rxs: Prescription[], m: Pick<PrintSheetModel, 'infusions'>): string {
-  const lines = rxs.filter(r => !r.cancelledAt && !r.ownerSupply).map(r => '— ' + r.drug + ([r.route, r.frequency].filter(Boolean).length ? ' (' + [r.route, r.frequency].filter(Boolean).join(', ') + ')' : '') + (r.billed ? ' — списан' : ''));
+function givenLines(rx: Prescription, events: readonly MarkEvent[] | undefined): string[] {
+  if (!events?.length) return [];
+  const latest = new Map<number, MarkEvent>();
+  for (const e of events.filter(x => x.kind === 'rx' && x.rowId === rx.id).sort((a, b) => a.createdAt.localeCompare(b.createdAt))) {
+    if (e.status === 'void') latest.delete(e.slot);
+    else latest.set(e.slot, e);
+  }
+  const done = [...latest.values()].filter(e => e.status === 'done').sort((a, b) => a.time.localeCompare(b.time));
+  return done.map(e => {
+    const snap = rxGivenOf(e, rx);
+    return snap ? '  введение: ' + formatRxGiven(snap, hhmm(e.time)) : '';
+  }).filter(Boolean);
+}
+
+/** Позиции к «Чеку»: как BillingCard — препараты клиники без «Свой» и без отменённых; плюс инфузии суток.
+ *  Рядом со списанием — снимки выполненных введений (препарат, доза, путь, время). */
+export function buildEnoteBillingSummary(rxs: Prescription[], m: Pick<PrintSheetModel, 'infusions'>, events?: readonly MarkEvent[]): string {
+  const lines: string[] = [];
+  for (const r of rxs.filter(r => !r.cancelledAt && !r.ownerSupply)) {
+    lines.push('— ' + r.drug + ([r.route, r.frequency].filter(Boolean).length ? ' (' + [r.route, r.frequency].filter(Boolean).join(', ') + ')' : '') + (r.billed ? ' — списан' : ''));
+    lines.push(...givenLines(r, events));
+  }
   for (const i of m.infusions) lines.push('— ' + i.solution + (i.mlText ? ' — ' + i.mlText : ''));
   return lines.length ? 'К списанию:\n' + lines.join('\n') : '';
 }

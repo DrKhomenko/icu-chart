@@ -157,7 +157,7 @@ function NewPatient({ patients, days, outcomes, allCounts, onOpenExisting, onClo
   const ask = needsAdmitChoice(now);
   const opts = admitOptions(now);
   const [choice, setChoice] = useState<AdmitChoice | ''>('');
-  const [f, setF] = useState({ ownerName: '', ownerPhone: '', admissionStatus: 'active' as PatientAdmissionStatus, birthDate: '', ageYears: '', ageMonths: '', code: '', name: '', species: 'собака', ward: 'dogs' as WardId | '', date: dayKeyFor(now), hospitalDay: '1', doctor: '', status: '', problems: '' });
+  const [f, setF] = useState({ ownerName: '', ownerPhone: '', admissionStatus: 'active' as PatientAdmissionStatus, birthDate: '', ageYears: '', ageMonths: '', code: '', name: '', species: 'собака', ward: 'dogs' as WardId | '', date: dayKeyFor(now), hospitalDay: '1', doctor: '', status: '', problems: '', sex: '' as '' | 'male' | 'female' });
   const [photoFields, setPhotoFields] = useState<PhotoFieldMap>({});
   const [saving, setSaving] = useState(false);
   const dups = useMemo(
@@ -204,6 +204,12 @@ function NewPatient({ patients, days, outcomes, allCounts, onOpenExisting, onClo
         </div>
         <div className="w"><div className="muted small" style={{ margin: '4px 2px 6px' }}>Вид{photoFields.species ? ' · с фото' : ''}</div>
           <div className={`seg ${photoFieldClass(photoFields, 'species')}`}>{SPECIES.map(x => <button key={x} className={f.species === x ? 'on' : ''} onClick={() => onSpecies(x)}>{x}</button>)}</div></div>
+        <div className="w"><div className="muted small" style={{ margin: '4px 2px 6px' }}>Пол</div>
+          <div className="seg">
+            <button type="button" className={f.sex === 'male' ? 'on' : ''} onClick={() => setF(cur => ({ ...cur, sex: cur.sex === 'male' ? '' : 'male' }))}>мужской</button>
+            <button type="button" className={f.sex === 'female' ? 'on' : ''} onClick={() => setF(cur => ({ ...cur, sex: cur.sex === 'female' ? '' : 'female' }))}>женский</button>
+          </div>
+        </div>
         <WardField value={f.ward} onChange={v => setF(cur => ({ ...cur, ward: v }))} />
         {ask ? <div className="w">
           <div className="muted small" style={{ margin: '4px 2px 6px' }}>На какие сутки открыть лист</div>
@@ -246,7 +252,7 @@ function NewPatient({ patients, days, outcomes, allCounts, onOpenExisting, onClo
         if (saving) return;
         setSaving(true);
         try {
-          const d = await createPatientDay({ code: f.code.trim(), name: f.name.trim(), species: f.species, birthDate: f.birthDate || undefined, ageYears: f.birthDate ? undefined : f.ageYears || undefined, ageMonths: f.birthDate ? undefined : f.ageMonths || undefined, ageAsOf: !f.birthDate && (f.ageYears || f.ageMonths) ? f.date : undefined, ownerName: f.ownerName.trim() || undefined, ownerPhone: f.ownerPhone.trim() || undefined, status: f.admissionStatus, ward: f.ward || undefined }, f.date, { hospitalDay: f.hospitalDay, doctor: f.doctor, status: f.status, problems: f.problems });
+          const d = await createPatientDay({ code: f.code.trim(), name: f.name.trim(), species: f.species, birthDate: f.birthDate || undefined, ageYears: f.birthDate ? undefined : f.ageYears || undefined, ageMonths: f.birthDate ? undefined : f.ageMonths || undefined, ageAsOf: !f.birthDate && (f.ageYears || f.ageMonths) ? f.date : undefined, ownerName: f.ownerName.trim() || undefined, ownerPhone: f.ownerPhone.trim() || undefined, status: f.admissionStatus, ward: f.ward || undefined, sex: f.sex || undefined }, f.date, { hospitalDay: f.hospitalDay, doctor: f.doctor, status: f.status, problems: f.problems });
           onCreated(d.id);
         } finally {
           setSaving(false);

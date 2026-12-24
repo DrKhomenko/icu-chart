@@ -79,7 +79,8 @@ export async function scheduleInfusionRate(day: PatientDay, i: { infusionId: str
   if (n == null) throw new Error('Скорость — число больше нуля');
   if (!i.by.trim()) throw new Error('Выберите инициалы');
   const rate = String(n);
-  const rateUnit = (i.rateUnit ?? '').trim() || 'мл/ч';
+  const rateUnit = (i.rateUnit ?? '').trim();
+  if (!rateUnit) throw new Error('Укажите единицу скорости (например мл/ч)');
   const evs = await db.events.where('[patientDayId+kind]').equals([day.id, 'order']).toArray();
   const same = liveOrders(evs).filter(o => o.status === 'open' && o.type === INF_RATE_ORDER_TYPE && o.infusionId === i.infusionId && o.slot === i.slot);
   if (same.some(o => parseRate(o.rate ?? '') === n && (o.rateUnit || 'мл/ч') === rateUnit)) return null;
@@ -103,7 +104,7 @@ export async function applyScheduledInfusionRate(day: PatientDay, o: OrderView, 
     patientId: day.patientId, patientDayId: day.id, infusionId: view.infusionId, kind: 'change',
     time: t.toISOString(), authorInitials: i.by,
     solution: base.solution, additives: base.additives,
-    rate: o.rate.trim().replace(',', '.'), rateUnit: o.rateUnit || base.rateUnit || 'мл/ч',
+    rate: o.rate.trim().replace(',', '.'), rateUnit: (o.rateUnit || base.rateUnit || '').trim(),
   });
   await completeOrder(day, o, { time: hhmm(t), by: i.by });
   return true;

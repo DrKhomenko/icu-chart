@@ -1,7 +1,9 @@
 import { clockNow } from '../core/clock';
 import { useRef, useState } from 'react';
-import { addEvent, type MarkEvent, type PatientDay } from '../db/db';
+import { addEvent, db, type MarkEvent, type PatientDay } from '../db/db';
 import { ANALYZERS, blankItem, labItemProblem, mergeLabCell, parseLabText, stampToIso, type LabAnalyzer, type LabItem, type LabPanel, type LabParse } from '../core/lab';
+import { labItemOutOfRef, labPanelOutOfRef } from '../core/docChecks';
+import { useLiveQuery } from 'dexie-react-hooks';
 import { hourLabel } from '../core/day';
 import { Field, Sheet, useInitials } from './common';
 import { MeLine, NeedInitials } from './sheets';
@@ -25,6 +27,8 @@ export function LabPhotoSheet({ day, slot, cur, onClose, onSaved }: { day: Patie
   const [taken, setTaken] = useState('');
   const [fromBlank, setFromBlank] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [comment, setComment] = useState('');
+  const patient = useLiveQuery(() => db.patients.get(day.patientId), [day.patientId]);
   const camRef = useRef<HTMLInputElement>(null), fileRef = useRef<HTMLInputElement>(null);
   const canOcr = labOcrAvailable();
 
@@ -60,7 +64,7 @@ export function LabPhotoSheet({ day, slot, cur, onClose, onSaved }: { day: Patie
     try {
       const panel: LabPanel = { analyzer, takenAt: taken, items: items.map(i => ({ ...i, code: i.code.trim(), value: i.error ? '' : i.value.trim(), unit: i.unit.trim(), ref: i.ref.trim(), flag: i.flag.trim().toUpperCase() })), confirmedBy: me };
       const m = mergeLabCell(cur && cur.status !== 'void' ? cur : undefined, panel);
-      await addEvent({ patientDayId: day.id, kind: 'lab', rowId: 'labs', slot, time: takenIso, value: m.value, labs: m.labs, status: 'done', authorInitials: me });
+      await addEvent({ patientDayId: day.id, kind: 'lab', rowId: 'labs', slot, time: takenIso, value: m.value, labs: m.labs, status: 'done', authorInitials: me, ...(comment.trim() ? { labComment: comment.trim() } : {}) });
       onSaved();
     } catch (e) { setErr(labOcrErrorText(e)); setSaving(false); }
   };
@@ -96,7 +100,7 @@ export function LabPhotoSheet({ day, slot, cur, onClose, onSaved }: { day: Patie
         {blankDateDiffers && <div className="info" style={{ marginTop: 8 }}>На бланке стоит {ruStamp(taken)}. Проверьте дату: часы анализатора могли сбиться.</div>}
         <div className="labrows">
           {items.map((it, i) => (
-            <div key={i} className={`labrow ${problems[i] ? 'bad' : ''}`}>
+            <div key={i} className={`labrow ${problems[i] ? 'bad' : ''} ${labItemOutOfRef(it, analyzer, patient?.species) ? 'oor' : ''}`}>
               <div className="labmain">
                 <input className="labcode" value={it.code} aria-label="Код показателя" onChange={e => setItem(i, { code: e.target.value, known: false })} />
                 {it.error
@@ -112,9 +116,14 @@ export function LabPhotoSheet({ day, slot, cur, onClose, onSaved }: { day: Patie
               </div>
               {problems[i] && <div className="err" style={{ marginTop: 4 }}>{problems[i]}</div>}
               {!it.known && it.code.trim() && !problems[i] && <div className="muted small" style={{ marginTop: 4 }}>Код не из списка известных — проверьте по бланку.</div>}
+              {labItemOutOfRef(it, analyzer, patient?.species) && <div className="lab-oor-note">Вне референса — проверьте и примите</div>}
             </div>
           ))}
         </div>
+        {labPanelOutOfRef({ analyzer, takenAt: taken, items }, patient?.species) && <>
+          <div className="banner" role="status">Есть результат за пределами референса. Напишите короткий комментарий врача. Без комментария запись сохранится, но останется помеченной.</div>
+          <Field label="Комментарий врача (можно пропустить)" value={comment} onChange={setComment} wide />
+        </>}
         <div className="actions"><button className="btn sec" onClick={() => setItems([...items, blankItem()])}>+ показатель</button></div>
         {unparsed.length > 0 && <details className="info" style={{ marginTop: 10 }}><summary>Не разобрано строк: {unparsed.length}</summary>
           <div className="small" style={{ marginTop: 6, whiteSpace: 'pre-wrap' }}>{unparsed.join('\n')}</div>
