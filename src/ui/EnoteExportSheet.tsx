@@ -22,6 +22,7 @@ export function EnoteExportSheet({ model, date, rxs, events, infEvents, prevEven
   const [day, setDay] = useState(() => buildEnoteDaySummary(model, date));
   const [bill, setBill] = useState(() => buildEnoteBillingSummary(rxs, model, events ?? []));
   const [msg, setMsg] = useState('');
+  const [preview, setPreview] = useState(false);
   const text = tab === 'day' ? day : bill;
   const copy = async () => { setMsg((await copyText(text)) ? 'Скопировано ✓' : 'Не удалось — выделите текст и скопируйте вручную'); setTimeout(() => setMsg(''), 2500); };
   return (
@@ -36,8 +37,10 @@ export function EnoteExportSheet({ model, date, rxs, events, infEvents, prevEven
       <div style={{ display: 'flex', gap: 12, alignItems: 'center', marginTop: 12, flexWrap: 'wrap' }}>
         {tab !== 'half' && <button type="button" className="btn" onClick={copy}>Скопировать для E-note</button>}
         <button type="button" className="btn sec" onClick={() => { onClose(); onPrint(); }}>Печать / PDF суток</button>
+        {tab === 'day' && <button type="button" className="btn sec" onClick={() => setPreview(v => !v)}>В E-note</button>}
         {msg && <span className="muted small" role="status">{msg}</span>}
       </div>
+      {preview && tab === 'day' && <EnoteTransferPreview model={model} date={date} text={day} />}
     </Sheet>
   );
 }
@@ -88,6 +91,19 @@ function HalfDayDraft({ date, model, rxs, events, infEvents, prevEvents, prevRxs
       <textarea value={shown} onChange={e => setText(e.target.value)} rows={12} spellCheck={false}
         style={{ width: '100%', boxSizing: 'border-box', fontSize: 15, lineHeight: 1.45, fontFamily: 'inherit', marginTop: 10 }} aria-label="Черновик списания за смену" />
       <div className="actions"><button type="button" className="btn" onClick={async () => { onMsg((await copyText(shown)) ? 'Скопировано ✓' : 'Не удалось — выделите текст и скопируйте вручную'); setTimeout(() => onMsg(''), 2500); }}>Скопировать для E-note</button></div>
+    </div>
+  );
+}
+
+/** Предпросмотр переноса суток в E-note. Сам ничего не отправляет: мост пока не умеет писать в E-note. */
+function EnoteTransferPreview({ model, date, text }: { model: PrintSheetModel; date: string; text: string }) {
+  return (
+    <div style={{ marginTop: 12 }}>
+      <div>{[model.patientName, model.code && '№ карты ' + model.code].filter(Boolean).join(' · ')} · сутки {date.split('-').reverse().join('.')} (12:00–11:00)</div>
+      <div className="muted small" style={{ marginTop: 6 }}>PDF листа суток → «Сохранённые документы».</div>
+      <div className="muted small">Текст ниже → «Анамнез», поле «Дополнительная информация». Если там уже есть текст, новый дописывается ниже, старый не затирается.</div>
+      <pre style={{ whiteSpace: 'pre-wrap', fontFamily: 'inherit', fontSize: 14, lineHeight: 1.4, margin: '8px 0' }}>{text}</pre>
+      <div className="muted small">В E-note пока ничего не передано. Передачу сделает мост, а сохранит запись сотрудник после проверки.</div>
     </div>
   );
 }
