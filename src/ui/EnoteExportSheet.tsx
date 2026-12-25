@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { InfEvent, MarkEvent, Outcome, Prescription } from '../db/db';
 import { useInitials } from './common';
-import { emptyDraft, givenDrugs, halfDayConsumables, halfDayText, halfRange, infusionsInHalf, LINE_ITEMS, MANUAL_ITEMS, needsLineHint, SYRINGES, type Half, type HalfDraft } from '../core/halfDayBilling';
+import { autoSyringes, billedShift, emptyDraft, givenDrugs, givenMarks, halfDayConsumables, halfDayText, halfRange, infusionsInHalf, LINE_ITEMS, MANUAL_ITEMS, needsLineHint, SYRINGES, withAutoSyringes, type Half, type HalfDraft } from '../core/halfDayBilling';
 import type { PrintSheetModel } from '../core/print';
 import { Sheet } from './common';
 import { buildEnoteShiftSummary, defaultShift } from '../core/enoteShift';
@@ -19,7 +19,7 @@ async function copyText(s: string): Promise<boolean> {
 const SHIFT_BTNS: [Half, string][] = [[0, 'День 09–19'], [1, 'Ночь 19–09']];
 
 /** Передача смены и черновик списания для E-note. В данные карты ничего не пишет. */
-export function EnoteExportSheet({ model, prevModel = null, now = new Date(), date, rxs, events, infEvents, prevEvents, prevRxs, hasPrev, outcome = null, cathEvents = [], onClose, onPrint }: { model: PrintSheetModel; prevModel?: PrintSheetModel | null; now?: Date; date: string; rxs: Prescription[]; events?: MarkEvent[]; infEvents?: InfEvent[]; prevEvents?: MarkEvent[]; prevRxs?: Prescription[]; hasPrev?: boolean; outcome?: Outcome | null; cathEvents?: MarkEvent[]; onClose: () => void; onPrint: () => void }) {
+export function EnoteExportSheet({ model, prevModel = null, now = new Date(), date, rxs, events, infEvents, prevEvents, prevRxs, hasPrev, outcome = null, cathEvents = [], drugs = [], onClose, onPrint }: { model: PrintSheetModel; prevModel?: PrintSheetModel | null; now?: Date; date: string; rxs: Prescription[]; events?: MarkEvent[]; infEvents?: InfEvent[]; prevEvents?: MarkEvent[]; prevRxs?: Prescription[]; hasPrev?: boolean; outcome?: Outcome | null; cathEvents?: MarkEvent[]; drugs?: { name: string; bolusUnit?: string; criUnit?: string }[]; onClose: () => void; onPrint: () => void }) {
   const [tab, setTab] = useState<'day' | 'half'>('day');
   const [shift, setShift] = useState<Half>(() => defaultShift(now));
   const [showText, setShowText] = useState(false);
@@ -69,7 +69,7 @@ export function EnoteExportSheet({ model, prevModel = null, now = new Date(), da
         <button type="button" className="link" style={{ opacity: tab === 'half' ? 1 : 0.45 }} onClick={() => { setTab('half'); setStatus(''); }}>Списание</button>
       </div>
       {tab === 'half' ? (
-        <HalfDayDraft date={date} now={now} model={model} rxs={rxs} events={events ?? []} infEvents={infEvents ?? []} prevEvents={prevEvents ?? []} prevRxs={prevRxs ?? []} hasPrev={!!hasPrev} copyText={copyText} onMsg={setStatus} msg={status} />
+        <HalfDayDraft date={date} now={now} model={model} rxs={rxs} events={events ?? []} infEvents={infEvents ?? []} prevEvents={prevEvents ?? []} prevRxs={prevRxs ?? []} hasPrev={!!hasPrev} drugs={drugs} copyText={copyText} onMsg={setStatus} msg={status} />
       ) : (
         <div>
           <div className="seg" style={{ marginBottom: 14 }}>
@@ -99,7 +99,7 @@ export function EnoteExportSheet({ model, prevModel = null, now = new Date(), da
 }
 
 /** Черновик списания за смену: отдаёт структурированный список мосту E-note, без моста копирует текст. */
-function HalfDayDraft({ date, now, model, rxs, events, infEvents, prevEvents, prevRxs, hasPrev, copyText, onMsg, msg }: { date: string; now: Date; model: PrintSheetModel; rxs: Prescription[]; events: MarkEvent[]; infEvents: InfEvent[]; prevEvents: MarkEvent[]; prevRxs: Prescription[]; hasPrev: boolean; copyText: (s: string) => Promise<boolean>; onMsg: (s: string) => void; msg: string }) {
+function HalfDayDraft({ date, now, model, rxs, events, infEvents, prevEvents, prevRxs, hasPrev, drugs, copyText, onMsg, msg }: { date: string; now: Date; model: PrintSheetModel; rxs: Prescription[]; events: MarkEvent[]; infEvents: InfEvent[]; prevEvents: MarkEvent[]; prevRxs: Prescription[]; hasPrev: boolean; drugs: { name: string; bolusUnit?: string; criUnit?: string }[]; copyText: (s: string) => Promise<boolean>; onMsg: (s: string) => void; msg: string }) {
   const [me] = useInitials();
   const [half, setHalf] = useState<Half>(() => defaultShift(now));
   const [drafts, setDrafts] = useState<Record<Half, HalfDraft>>(() => ({ 0: emptyDraft(), 1: emptyDraft() }));
@@ -111,18 +111,22 @@ function HalfDayDraft({ date, now, model, rxs, events, infEvents, prevEvents, pr
   // Дневная смена начинается в 09:00 — это ещё предыдущий лист ОРИТ.
   const shiftRxs = half === 0 ? [...prevRxs, ...rxs] : rxs;
   const shiftEvents = half === 0 ? [...prevEvents, ...events] : events;
-  const drugs = givenDrugs(shiftRxs, shiftEvents, from, to);
+  const given = givenDrugs(shiftRxs, shiftEvents, from, to);
   const infusions = infusionsInHalf(infEvents, from, to);
+  const marks = givenMarks(shiftRxs, shiftEvents, from, to);
+  const auto = autoSyringes(marks, shiftEvents, drugs);
+  const billed = billedShift({ marks, events: shiftEvents, infEvents, infusions, from, to, now, drugs });
+  const eff = withAutoSyringes(d, auto);
   const lineHint = needsLineHint(shiftEvents, infEvents, from, to);
   const upd = (f: (x: HalfDraft) => HalfDraft) => { setDrafts({ ...drafts, [half]: f(d) }); setText(null); };
-  const auto = halfDayText({ label, date, patient: model.patientName, code: model.code, drugs, infusions, draft: d, lineHint });
-  const shown = text ?? auto;
+  const autoText = halfDayText({ label, date, patient: model.patientName, code: model.code, drugs: given, infusions, draft: eff, lineHint });
+  const shown = text ?? autoText;
   const num = (v: string) => v.replace(/[^\d.,]/g, '');
   const send = () => {
     setSending(true);
     onMsg('Передаю…');
     const copied = copyText(shown);
-    const { items, notes } = halfDayConsumables({ drugs, infusions, draft: d });
+    const { items, notes } = halfDayConsumables({ drugs: given, infusions, draft: eff, billed });
     let done = false;
     const onMsgEv = (ev: MessageEvent) => {
       const m = ev.data;
@@ -155,7 +159,9 @@ function HalfDayDraft({ date, now, model, rxs, events, infEvents, prevEvents, pr
     </label>);
   const field = (group: 'syringes' | 'line' | 'manual', name: string, caption: string) => (
     <label className="hd-row" key={name}><span>{caption}</span>
-      <input inputMode="decimal" value={d[group][name] ?? ''} onChange={e => upd(x => ({ ...x, [group]: { ...x[group], [name]: num(e.target.value) } }))} /></label>);
+      <input inputMode="decimal" value={eff[group][name] ?? ''} className={group === 'syringes' && !d.syringeEdited?.[name] && auto[name] > 0 ? 'hd-default' : ''}
+        onChange={e => upd(x => ({ ...x, [group]: { ...x[group], [name]: num(e.target.value) }, ...(group === 'syringes' ? { syringeEdited: { ...x.syringeEdited, [name]: true } } : {}) }))} />
+      {group === 'syringes' && !d.syringeEdited?.[name] && auto[name] > 0 && <small className="muted">по умолчанию</small>}</label>);
   return (
     <div className="hd">
       <div className="seg" style={{ marginBottom: 10 }}>
