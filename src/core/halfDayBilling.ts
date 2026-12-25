@@ -121,3 +121,32 @@ export function halfDayText(p: { label: string; date: string; patient: string; c
   ]);
   return out.join('\n');
 }
+
+export interface ConsumableItem { name: string; qty: number; unit: string }
+
+const parseQty = (v?: string): number | null => {
+  const n = Number(String(v ?? '').trim().replace(',', '.'));
+  return Number.isFinite(n) && n > 0 ? n : null;
+};
+
+/** Структурированный список расходников с точными названиями E-note и заметки по препаратам/инфузиям без выдуманных количеств. */
+export function halfDayConsumables(p: { drugs: GivenDrug[]; infusions: string[]; draft: HalfDraft }): { items: ConsumableItem[]; notes: string[] } {
+  const d = p.draft;
+  const items: ConsumableItem[] = [];
+  const push = (key: string, raw?: string, nameOverride?: string, unitOverride?: string) => {
+    const qty = parseQty(raw);
+    if (qty == null) return;
+    const m = ENOTE_SUPPLY[key];
+    items.push({ name: nameOverride ?? m?.name ?? key, qty, unit: unitOverride ?? m?.unit ?? '' });
+  };
+  push('Пелёнки', d.pads.value);
+  push('Перчатки', d.gloves.value);
+  for (const s of SYRINGES) push(s, d.syringes[s], `Шприц ${s} мл`, 'шт');
+  for (const n of LINE_ITEMS) push(n, d.line[n]);
+  for (const n of MANUAL_ITEMS) push(n, d.manual[n]);
+  const notes = [
+    ...p.drugs.map(g => `${g.drug}${g.dose ? ' ' + g.dose : ''}${g.route ? ' (' + g.route + ')' : ''} — введений: ${g.times.length}`),
+    ...p.infusions.map(s => `Инфузия: ${s}`),
+  ];
+  return { items, notes };
+}

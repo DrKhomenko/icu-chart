@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { InfEvent, MarkEvent, Outcome, Prescription } from '../db/db';
 import { useInitials } from './common';
-import { emptyDraft, givenDrugs, halfDayText, halfRange, infusionsInHalf, LINE_ITEMS, MANUAL_ITEMS, needsLineHint, SYRINGES, type Half, type HalfDraft } from '../core/halfDayBilling';
+import { emptyDraft, givenDrugs, halfDayConsumables, halfDayText, halfRange, infusionsInHalf, LINE_ITEMS, MANUAL_ITEMS, needsLineHint, SYRINGES, type Half, type HalfDraft } from '../core/halfDayBilling';
 import type { PrintSheetModel } from '../core/print';
 import { Sheet } from './common';
 import { buildEnoteShiftSummary, defaultShift } from '../core/enoteShift';
@@ -98,12 +98,14 @@ export function EnoteExportSheet({ model, prevModel = null, now = new Date(), da
   );
 }
 
-/** Черновик списания за смену: сотрудник проверяет и правит, затем копирует в E-note сам. */
+/** Черновик списания за смену: отдаёт структурированный список мосту E-note, без моста копирует текст. */
 function HalfDayDraft({ date, now, model, rxs, events, infEvents, prevEvents, prevRxs, hasPrev, copyText, onMsg, msg }: { date: string; now: Date; model: PrintSheetModel; rxs: Prescription[]; events: MarkEvent[]; infEvents: InfEvent[]; prevEvents: MarkEvent[]; prevRxs: Prescription[]; hasPrev: boolean; copyText: (s: string) => Promise<boolean>; onMsg: (s: string) => void; msg: string }) {
   const [me] = useInitials();
   const [half, setHalf] = useState<Half>(() => defaultShift(now));
   const [drafts, setDrafts] = useState<Record<Half, HalfDraft>>(() => ({ 0: emptyDraft(), 1: emptyDraft() }));
   const [text, setText] = useState<string | null>(null);
+  const [showText, setShowText] = useState(false);
+  const [sending, setSending] = useState(false);
   const d = drafts[half];
   const { from, to, label } = halfRange(date, half);
   // Дневная смена начинается в 09:00 — это ещё предыдущий лист ОРИТ.
@@ -116,6 +118,35 @@ function HalfDayDraft({ date, now, model, rxs, events, infEvents, prevEvents, pr
   const auto = halfDayText({ label, date, patient: model.patientName, code: model.code, drugs, infusions, draft: d, lineHint });
   const shown = text ?? auto;
   const num = (v: string) => v.replace(/[^\d.,]/g, '');
+  const send = () => {
+    setSending(true);
+    onMsg('Передаю…');
+    const copied = copyText(shown);
+    const { items, notes } = halfDayConsumables({ drugs, infusions, draft: d });
+    let done = false;
+    const onMsgEv = (ev: MessageEvent) => {
+      const m = ev.data;
+      if (ev.source !== window || !m || m.source !== 'enote-bridge') return;
+      if (m.type === 'ENOTE_CONSUMABLES_STORED') {
+        done = true;
+        setSending(false);
+        onMsg('Передано — откройте вкладку «Расходные материалы» в E-note и нажмите «Заполнить».');
+      }
+    };
+    window.addEventListener('message', onMsgEv);
+    window.postMessage({
+      source: 'icu-chart',
+      type: 'ENOTE_CONSUMABLES',
+      payload: { name: model.patientName, code: model.code, owner: model.ownerName, dateRu: date.split('-').reverse().join('.'), shiftLabel: label, items, notes, text: shown },
+    }, location.origin);
+    setTimeout(async () => {
+      window.removeEventListener('message', onMsgEv);
+      if (done) return;
+      setSending(false);
+      if (await copied) onMsg('Скопировано — перенесите в «Расходные материалы» в E-note.');
+      else { setShowText(true); onMsg('Не удалось скопировать — выделите текст ниже вручную.'); }
+    }, 1200);
+  };
   const qty = (name: string, key: 'pads' | 'gloves', unit: string) => (
     <label className="hd-row"><span>{name}, {unit}</span>
       <input inputMode="decimal" value={d[key].value} className={d[key].editedBy ? '' : 'hd-default'} onChange={e => upd(x => ({ ...x, [key]: { value: num(e.target.value), editedBy: me || '—' } }))} />
@@ -130,7 +161,6 @@ function HalfDayDraft({ date, now, model, rxs, events, infEvents, prevEvents, pr
       <div className="seg" style={{ marginBottom: 10 }}>
         {SHIFT_BTNS.map(([h, title]) => <button key={h} type="button" className={half === h ? 'on' : ''} onClick={() => { setHalf(h); setText(null); onMsg(''); }}>{title}</button>)}
       </div>
-      <div className="hd-period">{label}</div>
       {half === 0 && !hasPrev && <div className="muted small">Листа за предыдущие сутки нет — утро 09:00–12:00 в черновик не попало.</div>}
       {qty('Пелёнки', 'pads', 'шт.')}
       {qty('Перчатки', 'gloves', 'пар')}
@@ -140,13 +170,17 @@ function HalfDayDraft({ date, now, model, rxs, events, infEvents, prevEvents, pr
       {LINE_ITEMS.map(n => field('line', n, n))}
       <div className="muted small" style={{ marginTop: 8 }}>Добавить вручную</div>
       {MANUAL_ITEMS.map(n => field('manual', n, n))}
-      <div className="muted small" style={{ marginTop: 8 }}>Обработки и ингаляции: проверьте, были ли они в эту смену, и допишите в текст.</div>
-      <textarea value={shown} onChange={e => setText(e.target.value)} rows={12} spellCheck={false}
-        style={{ width: '100%', boxSizing: 'border-box', fontSize: 15, lineHeight: 1.45, fontFamily: 'inherit', marginTop: 10 }} aria-label="Черновик списания за смену" />
       <div className="actions">
-        <button type="button" className="btn pri full" onClick={async () => { onMsg((await copyText(shown)) ? 'Скопировано ✓' : 'Не удалось — выделите текст и скопируйте вручную'); setTimeout(() => onMsg(''), 2500); }}>Скопировать для E-note</button>
+        <button type="button" className="btn pri full" disabled={sending} onClick={send}>Передать списание в E-note</button>
       </div>
       {msg && <div className="muted small" role="status" style={{ marginTop: 8 }}>{msg}</div>}
+      <div style={{ marginTop: 10 }}>
+        <button type="button" className="link" onClick={() => setShowText(v => !v)}>{showText ? 'Скрыть текст' : 'Показать текст'}</button>
+      </div>
+      {showText && (
+        <textarea value={shown} onChange={e => setText(e.target.value)} rows={12} spellCheck={false}
+          style={{ width: '100%', boxSizing: 'border-box', fontSize: 15, lineHeight: 1.45, fontFamily: 'inherit', marginTop: 8 }} aria-label="Черновик списания за смену" />
+      )}
     </div>
   );
 }

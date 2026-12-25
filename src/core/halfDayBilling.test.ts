@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { InfEvent, MarkEvent, Prescription } from '../db/db';
 import { emptyDraft, givenDrugs, halfDayText, halfRange, infusionsInHalf, needsLineHint } from './halfDayBilling';
+import { halfDayConsumables } from './halfDayBilling';
 
 const D = '2026-12-24';
 const t = (day: string, hm: string) => new Date(`${day}T${hm}:00`).toISOString();
@@ -83,5 +84,32 @@ describe('списание за смену', () => {
     expect(txt).toContain('— Перчатки хирургические: 4 пара · АК');
     expect(txt).toContain('— Шприц 5 мл: 2 шт');
     expect(txt).not.toContain('Шприц 1 мл');
+  });
+});
+
+describe('halfDayConsumables', () => {
+  it('собирает точные позиции расходников для E-note и отдельно заметки по препаратам без выдуманных объёмов', () => {
+    const draft = emptyDraft();
+    draft.pads.value = '4';
+    draft.gloves.value = '2,5';
+    draft.syringes['2'] = '3';
+    draft.line['В/в катетер'] = '1';
+    draft.manual['Паучи'] = '2';
+    const res = halfDayConsumables({
+      drugs: [{ drug: 'Цефтриаксон', route: 'в/в', dose: '250 мг', times: ['12:00', '18:00'] }],
+      infusions: ['Рингера р-р'],
+      draft,
+    });
+    expect(res.items).toEqual([
+      { name: 'Пеленки 90*60', qty: 4, unit: 'шт' },
+      { name: 'Перчатки хирургические', qty: 2.5, unit: 'пара' },
+      { name: 'Шприц 2 мл', qty: 3, unit: 'шт' },
+      { name: 'Катетер в/в ( канюля интравенозная)', qty: 1, unit: 'шт' },
+      { name: 'Пауч физиология', qty: 2, unit: 'шт' },
+    ]);
+    expect(res.notes).toEqual([
+      'Цефтриаксон 250 мг (в/в) — введений: 2',
+      'Инфузия: Рингера р-р',
+    ]);
   });
 });
