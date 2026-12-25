@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildEnoteShiftSummary } from './enoteShift';
+import { buildEnoteShiftSummary, defaultShift } from './enoteShift';
 import type { PrintSheetModel } from './print';
 
 const cells = (bySlot: Record<number, string>) => Array.from({ length: 24 }, (_, i) => (bySlot[i] ? { kind: 'value', text: bySlot[i] } : { kind: 'empty', text: '' })) as PrintSheetModel['gridRows'][number]['cells'];
@@ -78,5 +78,14 @@ describe('даты листа без сдвига часового пояса', 
     const cur = { patientName: 'В', notes: [], gridRows: [], scales: [], infusions: [] } as unknown as PrintSheetModel;
     expect(buildEnoteShiftSummary(cur, prev, '2026-12-23', 0)).toContain('УТРО-ЗАМЕТКА');
     expect(buildEnoteShiftSummary(cur, prev, '2026-12-23', 1)).toContain('23.12.2026–24.12.2026');
+  });
+});
+
+describe('выбор смены по умолчанию', () => {
+  it('утром после ночи — ночная, днём и при вечерней сдаче — дневная', () => {
+    expect(defaultShift(new Date(2026, 11, 25, 10, 0))).toBe(1);
+    expect(defaultShift(new Date(2026, 11, 25, 15, 0))).toBe(0);
+    expect(defaultShift(new Date(2026, 11, 25, 19, 30))).toBe(0);
+    expect(defaultShift(new Date(2026, 11, 25, 22, 0))).toBe(1);
   });
 });

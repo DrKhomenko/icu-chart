@@ -141,7 +141,7 @@ export function DayScreen({ dayId, onBack, onOpen, topRight, target }: { dayId: 
   return (
     <>
       <div className="no-print">
-      {enote && <EnoteExportSheet model={printPages.model} now={now} date={day.date} rxs={rxs} events={events} infEvents={infEvents.filter(e => patientDayIds.has(e.patientDayId))} pdfReady={now.getTime() >= dayStart(day.date).getTime() + 24 * 3600000} prevModel={prevDay ? buildPages({ day: prevDay, patient, rxs: rxsOnDay(prevDay, allRxs, allDays), events: allEvents.filter(e => e.patientDayId === prevDay.id), infEvents, outcome: null, now, generatedAt: printAt, defaultWindow: win, drugs }).model : null} prevEvents={prevDay ? allEvents.filter(e => e.patientDayId === prevDay.id) : []} prevRxs={prevDay ? rxsOnDay(prevDay, allRxs, allDays) : []} hasPrev={!!prevDay} outcome={outcome} cathEvents={allEvents.filter(e => e.kind === 'catheter' && patientDayIds.has(e.patientDayId))} onClose={() => setEnote(false)} onPrint={onPrint} />}
+      {enote && <EnoteExportSheet model={printPages.model} now={now} date={day.date} rxs={rxs} events={events} infEvents={infEvents.filter(e => patientDayIds.has(e.patientDayId))} prevModel={prevDay ? buildPages({ day: prevDay, patient, rxs: rxsOnDay(prevDay, allRxs, allDays), events: allEvents.filter(e => e.patientDayId === prevDay.id), infEvents, outcome: null, now, generatedAt: printAt, defaultWindow: win, drugs }).model : null} prevEvents={prevDay ? allEvents.filter(e => e.patientDayId === prevDay.id) : []} prevRxs={prevDay ? rxsOnDay(prevDay, allRxs, allDays) : []} hasPrev={!!prevDay} outcome={outcome} cathEvents={allEvents.filter(e => e.kind === 'catheter' && patientDayIds.has(e.patientDayId))} onClose={() => setEnote(false)} onPrint={onPrint} />}
       <div className="top">
         <button className="back" onClick={onBack}>‹ Пациенты</button>
         <h1>{patient?.name || 'Без клички'} <span className="muted" style={{ fontWeight: 500, fontSize: 17 }}>{patient?.species}</span></h1>
@@ -196,7 +196,7 @@ export function DayScreen({ dayId, onBack, onOpen, topRight, target }: { dayId: 
             {!locked && <button className="link" type="button" onClick={() => setOpen({ t: 'cath' })}>Катетер</button>}
             {(!locked || anesActive) && <button className="link" type="button" onClick={() => setOpen(anesActive ? { t: 'anes', id: anesActive.id } : { t: 'anesStart' })}>{anesButtonLabel(anesActive)}</button>}
             <button className="link" type="button" onClick={onPrint} aria-label="Печать или сохранить как PDF">PDF</button>
-            <button className="link" type="button" onClick={() => setEnote(true)}>Для E-note</button>
+            <button className="link" type="button" onClick={() => setEnote(true)}>В E-note</button>
             {!outcome && <button className="link" style={{ color: 'var(--red)' }} onClick={() => setOpen({ t: 'outcome' })}>Исход…</button>}</div>
         </div>
         {outcome && <button className="closedbar" onClick={() => setOpen({ t: 'outcome' })}>

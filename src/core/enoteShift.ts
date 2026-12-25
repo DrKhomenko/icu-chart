@@ -153,3 +153,9 @@ export function buildEnoteShiftSummary(cur: PrintSheetModel, prev: PrintSheetMod
   block('Шкалы', scales);
   return out.join('\n');
 }
+
+/** 12:00–20:59 — дневная смена (идёт или только сдаётся), иначе ночная. */
+export function defaultShift(now: Date): Half {
+  const h = now.getHours();
+  return h >= 12 && h < 21 ? 0 : 1;
+}
