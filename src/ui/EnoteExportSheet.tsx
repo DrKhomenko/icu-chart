@@ -35,6 +35,8 @@ export function EnoteExportSheet({ model, prevModel = null, now = new Date(), da
   const send = () => {
     setSending(true);
     setStatus('Передаю…');
+    // Копируем сразу в момент клика, иначе Safari сбросит user gesture за 1,2 с.
+    const copied = copyText(dayText);
     let done = false;
     const onMsg = (ev: MessageEvent) => {
       const m = ev.data;
@@ -55,7 +57,7 @@ export function EnoteExportSheet({ model, prevModel = null, now = new Date(), da
       window.removeEventListener('message', onMsg);
       if (done) return;
       setSending(false);
-      if (await copyText(dayText)) setStatus('Скопировано — вставьте в «Анамнез» в E-note.');
+      if (await copied) setStatus('Скопировано — вставьте в «Анамнез» в E-note.');
       else { setShowText(true); setStatus('Не удалось скопировать — выделите текст ниже вручную.'); }
     }, 1200);
   };
