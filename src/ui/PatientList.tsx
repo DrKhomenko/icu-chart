@@ -20,6 +20,7 @@ import { AnesthesiaLiveBanner, AnesthesiaLiveSheet, useAnesthesiaLive } from './
 import { isPlannedPatient, normalizePhoneHref, type PatientAdmissionStatus } from '../core/patientMeta';
 import type { PatientCardDraft } from '../core/patientCardOcr';
 import { PatientPhotoFill, photoFieldClass, type PhotoFieldKey, type PhotoFieldMap } from './PatientPhotoFill';
+import { labsBadgeText, pendingLabs } from '../core/summary';
 
 export function PatientList({ onOpen, onBoard, onPlan, topRight }: { onOpen: (id: string) => void; onBoard?: () => void; onPlan?: () => void; topRight: ReactNode }) {
   const now = useNow();
@@ -49,7 +50,8 @@ export function PatientList({ onOpen, onBoard, onPlan, topRight }: { onOpen: (id
     const od = last ? overdueSplit(last, rxsOnDay(last, data!.rxs, data!.days), data!.events.filter(e => e.patientDayId === last.id), now, win) : { rx: 0, mon: 0 };
     const hasW = last ? data!.events.some(e => e.patientDayId === last.id && e.kind === 'weight' && e.status !== 'void') : false;
     const outcome = activeOutcome(data!.outcomes.filter(o => o.patientId === p.id));
-    return { p, days, last, od, hasW, outcome, planned };
+    const labs = last ? pendingLabs(last, data!.events, now, !!outcome) : [];
+    return { p, days, last, od, hasW, outcome, planned, labs };
   }).filter(r => r.last);
   // Закрытые исходом уходят из активного списка, но остаются доступными для просмотра.
   const closed = rows.filter(r => r.outcome).sort((a, b) => b.outcome!.time.localeCompare(a.outcome!.time));
@@ -62,21 +64,22 @@ export function PatientList({ onOpen, onBoard, onPlan, topRight }: { onOpen: (id
     <>
       <div className="top"><BrandMark /><h1>Пациенты ОРИТ</h1>{topRight}</div>
       <div className="main">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '4px 4px 14px' }}>
+        <div className="plist-toolbar" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '4px 4px 14px' }}>
           <span className="muted dayrange"><span className="full">Сутки {ruDate(today)} · <span className="nowrap">12:00–11:00</span></span><span className="short">Сутки {ruDateShort(today)} · <span className="nowrap">12–11</span></span></span>
           <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
             {onBoard && <button className="btn sec" type="button" onClick={onBoard}>Доска</button>}
-            {onPlan && <button className="btn sec" type="button" onClick={onPlan}>План по часам</button>}
+            {onPlan && <button className="btn sec plan-open" type="button" onClick={onPlan}>План смены</button>}
             {active.some(r => r.last!.date === today && !r.planned) && <button className="btn sec" type="button" onClick={() => void createPlannedDays(today, plan)}>Листы с 12:00</button>}
             <button className="btn pri" onClick={() => setCreating(true)}>+ Пациент</button>
           </div>
         </div>
         {data && active.length === 0 && plannedPatients.length === 0 && <div className="empty">Пациентов пока нет. Нажмите «+ Пациент».</div>}
         <div className="plist">
-          {active.map(({ p, days, last, od, hasW, planned }) => (
+          {active.map(({ p, days, last, od, hasW, planned, labs }) => (
             <div key={p.id} className={`card pcard sev-${severityOf(last) || 'none'}`}>
               <button style={{ textAlign: 'left' }} onClick={() => onOpen(last!.id)}>
                 <div className="row1"><b>{p.name || 'Без клички'}</b><span className="muted">{p.species}</span>{od.rx + od.mon + (od.ord ?? 0) > 0 && <span className="ovd" style={{ marginLeft: 'auto' }}><b>⏱ {od.rx + od.mon + (od.ord ?? 0)} просрочено</b><small>{overdueText(od)}</small></span>}</div>
+                {labs.length > 0 && <div className="labs-badge in-card">{labsBadgeText(labs)}</div>}
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 6 }}>
                   {last!.status && <span className="tag st">{last!.status}</span>}
                   {p.code && <span className="tag">{p.code}</span>}

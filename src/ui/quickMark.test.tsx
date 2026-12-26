@@ -61,12 +61,18 @@ describe('отметка препарата в один тап и дроби', (
       now: new Date('2026-12-24T12:05:00'), win: null, onClose: () => {}, onNext: () => {},
     }));
     const html = render(rx());
-    expect(html).toContain('✓ Выполнено как назначено');
-    expect(html).toMatch(/<input[^>]*value="1\/6"[^>]*>/);
-    expect(html).toMatch(/aria-label="Факт\. доза \(обязательно\)"[^>]*inputMode="text"|aria-label="Факт\. доза \(обязательно\)"[^>]*inputmode="text"/i);
-    for (const f of MARK_FRACTIONS) expect(html).toContain('>' + f + '</button>');
-    expect(render(rx({ awaitingDoctorConfirm: true }))).not.toContain('✓ Выполнено как назначено');
-    expect(render(rx({ tabQty: '', doseMg: '' }))).not.toContain('✓ Выполнено как назначено');
+    expect(html).toContain('✓ Выполнено · 1/6 таб');
+    expect(html).toContain('Изменить дозу или время');
+    expect(html).toContain('– Пропущено');
+    expect(html).not.toContain('aria-label="Факт. доза (обязательно)"');
+    expect(render(rx({ awaitingDoctorConfirm: true }))).not.toContain('✓ Выполнено ·');
+    const manual = render(rx({ tabQty: '', doseMg: '' }));
+    expect(manual).not.toContain('✓ Выполнено ·');
+    expect(manual).toContain('aria-label="Факт. доза (обязательно)"');
+    for (const f of MARK_FRACTIONS) expect(manual).toContain('>' + f + '</button>');
+    const mismatch = render(rx({ tabQty: '1', doseMg: '5' }));
+    expect(mismatch).not.toContain('✓ Выполнено ·');
+    expect(mismatch).toMatch(/aria-label="Факт\. доза \(обязательно\)"[^>]*inputmode="text"/i);
   });
 
   it('мобильные поля не меньше 16 px, быстрые кнопки и масштаб доступны для нажатия', () => {

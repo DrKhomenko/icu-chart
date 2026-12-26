@@ -640,3 +640,60 @@ label[data-from-draft]:not(.field)::after,.chipbar[data-from-draft]::after,.seg[
   .daynav .navbtn{min-width:44px;padding:0 6px;font-size:13px;white-space:normal;text-align:center}
   .daynav-dt{min-width:0;padding:6px 4px}
 }
+
+.mark-fractions{flex-wrap:wrap;gap:6px}
+.mark-secondary{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:nowrap;margin-top:10px}
+.mark-secondary button{min-height:44px;min-width:44px}
+.mark-secondary .link{color:var(--sub);font-weight:500;font-size:15px}
+
+.day-viewbar{display:flex;align-items:stretch;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.day-view button,.shift-filter button{min-height:44px;min-width:44px;font-size:15px;padding:0 12px}
+.day-view button.on,.shift-filter button.on{background:var(--txt);color:var(--bg)}
+.labs-badge{flex:1 1 220px;min-height:44px;min-width:44px;padding:8px 12px;border-radius:12px;border:1.5px solid var(--txt);background:var(--card);color:var(--txt);font-size:15px;font-weight:650;text-align:left;overflow-wrap:anywhere}
+.labs-badge.in-card{display:block;margin-top:8px;border:0;background:var(--field)}
+.plan-open{min-height:44px;min-width:44px}
+
+.summary{padding:4px 14px 12px;overflow-wrap:anywhere}
+.summary h2{font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--mut);margin:14px 0 2px}
+.sum-row{padding:7px 0;border-bottom:1px solid var(--line);font-size:15px}
+.sum-line{display:flex;align-items:center;gap:4px 10px;flex-wrap:wrap}
+.summary .pill,.shift-plan .pill{white-space:normal;font-size:13px}
+.summary .pill.amber,.shift-plan .pill.amber{color:var(--txt)}
+.sum-name{font-weight:650;text-align:left;min-height:44px;min-width:44px;padding:0;color:var(--txt)}
+.sum-name:disabled,.sum-slot:disabled,.sum-lab:disabled{opacity:1;cursor:default}
+.sum-slots{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+.sum-slot{min-height:44px;min-width:44px;padding:4px 10px;border-radius:10px;border:1px solid var(--line2);background:var(--card);font-size:14px;font-variant-numeric:tabular-nums}
+.sum-slot.done{background:var(--field);border-color:var(--field);color:var(--sub)}
+.sum-slot.skipped{color:var(--mut)}
+.sum-slot.overdue,.sum-late{background:#1e3a8a;border-color:#1e3a8a;color:#fff;font-weight:600}
+.sum-late{display:inline-flex;align-items:center;border-radius:8px;padding:2px 6px;white-space:nowrap}
+.sum-lab{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;min-width:44px;text-align:left;padding:0}
+.sum-vitals{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 14px}
+.sum-vitals>div{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 6px;padding:7px 0;border-bottom:1px solid var(--line);font-size:15px}
+.sum-vitals>div>span:first-child{min-width:0}
+@media(min-width:700px){.sum-vitals{grid-template-columns:repeat(4,minmax(0,1fr))}}
+
+.shift-filter{margin-bottom:8px}
+.shift-back{min-height:44px;min-width:44px}
+.shift-hour{padding:0 12px}
+.shift-row{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line);font-size:15px;overflow-wrap:anywhere}
+.shift-row.late{grid-template-columns:78px minmax(0,1fr) 44px}
+.shift-row:last-child{border-bottom:0}
+.shift-time{font-variant-numeric:tabular-nums;color:var(--sub);font-size:14px}
+.shift-time.sum-late{justify-content:center;justify-self:start;padding:4px 5px;color:#fff}
+.shift-task{min-width:0}
+.shift-patient{display:flex;align-items:center;flex-wrap:wrap;gap:0 8px;min-height:44px;min-width:44px;padding:0;text-align:left;max-width:100%}
+.shift-patient b{text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--line2)}
+.shift-patient span{font-size:13px}
+.shift-done{width:44px;height:44px;min-width:44px;min-height:44px;border:1.5px solid var(--line2);border-radius:12px;background:var(--field);font-size:21px;font-weight:700}
+.shift-plan .err{color:var(--txt)}
+@media(max-width:600px){
+ .day-view{width:100%}
+ .day-view button{flex:1}
+ .labs-badge{flex-basis:100%}
+ .shift-filter{display:grid;grid-template-columns:48px repeat(3,minmax(0,1fr));gap:4px}
+ .shift-filter button{padding:0 2px;font-size:14px}
+}
+
+.plist-toolbar{flex-wrap:wrap;gap:8px}
+.plist-toolbar>div{flex-wrap:wrap;max-width:100%}

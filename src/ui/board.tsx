@@ -11,10 +11,12 @@ import { CLINIC_NAME, footerLine, formatGeneratedAt, MODULE_VERSION } from '../c
 import { activeOutcome } from '../core/outcome';
 import { isPlannedPatient } from '../core/patientMeta';
 import { BrandMark } from './brand';
-import { useInitials, useNow } from './common';
+import { useInitials, useNow, useRefList } from './common';
 import { withLegacyFeeding } from '../core/feeding';
 import { MarkSheet, MonCellSheet, NeedInitials, ShiftCommentCard } from './sheets';
-import { groupPlan, planItems, type PlanItem } from '../core/plan';
+import { shiftPlan, shiftPlanItems, type PlanType, type ShiftPlanItem } from '../core/plan';
+import { OrderSheet } from './OrderSheets';
+import { InfusionSheet } from './lifecycle';
 import { matchAnesthesiaForPatient, type LiveAnesthesiaCase } from '../core/anesthesiaLive';
 import { AnesthesiaLiveBanner, AnesthesiaLiveSheet, useAnesthesiaLive } from './AnesthesiaLiveView';
 import './print.css';
@@ -258,11 +260,12 @@ function HandoverPrint({ rows, today, generatedAt }: { rows: BoardPatient[]; tod
   );
 }
 
-/** «План по часам»: что сделать по всем активным пациентам на текущих сутках. */
+/** «План смены»: незакрытые задачи всех активных пациентов на текущих сутках. */
 export function PlanScreen({ onOpen, onList, topRight }: { onOpen: (dayId: string) => void; onList: () => void; topRight: ReactNode }) {
   const now = useNow();
   const today = dayKeyFor(now);
   const win = getDefaultWindow();
+  const drugs = useRefList('drugs');
   const syncTick = useLiveQuery(() => db.kv.get('syncTick'), []);
   const data = useLiveQuery(async () => {
     const [patients, days, rxs, events, outcomes] = await Promise.all([
@@ -270,49 +273,56 @@ export function PlanScreen({ onOpen, onList, topRight }: { onOpen: (dayId: strin
     ]);
     return { patients, days, rxs, events, outcomes };
   }, [syncTick?.value]);
-  const [open, setOpen] = useState<PlanItem | null>(null);
-  const ctx = useMemo(() => {
-    const m = new Map<string, { day: PatientDay; rxs: Prescription[]; events: MarkEvent[]; species: string; weightKg: number | null }>();
-    const items: PlanItem[] = [];
-    if (!data) return { m, items };
-    for (const p of data.patients) {
-      if (p.archivedAt || isPlannedPatient(p) || activeOutcome(data.outcomes.filter(o => o.patientId === p.id))) continue;
-      const day = data.days.filter(d => d.patientId === p.id && d.date === today && !d.closedAt && !d.archivedAt).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
-      if (!day) continue;
-      const events = withLegacyFeeding(data.events.filter(e => e.patientDayId === day.id));
-      const rxs = rxsOnDay(day, data.rxs, data.days);
-      const w = events.filter(e => e.kind === 'weight' && e.status !== 'void').sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
-      m.set(day.id, { day, rxs, events, species: p.species, weightKg: w ? Number(w.value) : null });
-      items.push(...planItems(day, p.name, rxs, events, now, win));
-    }
-    return { m, items };
-  }, [data, now, today, win]);
-  const g = groupPlan(ctx.items);
-  const tap = (it: PlanItem) => (it.kind === 'order' ? onOpen(it.dayId) : setOpen(it));
-  const line = (it: PlanItem) => (
-    <button key={it.key} type="button" className={'card plan-row' + (it.wait ? ' wait' : it.overdue ? ' late' : '')} onClick={() => tap(it)}>
-      <span className="plan-t">{it.time}</span><b>{it.label}</b><span className="muted"> · {it.patient}</span>
-      {it.wait && <span className="plan-wait">Ждёт врача</span>}
-    </button>
-  );
-  const c = open && ctx.m.get(open.dayId);
+  const [open, setOpen] = useState<ShiftPlanItem | null>(null);
+  const [ward, setWardRaw] = useState<BoardWardFilter>(() => readBoardWard());
+  const setWard = (v: BoardWardFilter) => { setWardRaw(v); saveBoardWard(v); };
+  const [type, setType] = useState<PlanType>('all');
+  const ctx = useMemo(() => data ? shiftPlanItems(data, now, win, drugs) : null, [data, now, win, drugs]);
+  const groups = useMemo(() => shiftPlan(ctx?.items ?? [], ward, type, today, now), [ctx, ward, type, today, now]);
+  const c = open && ctx?.contexts.get(open.dayId);
+  const close = () => setOpen(null);
+  const types: [PlanType, string][] = [['all', 'Все'], ['drugs', 'Препараты'], ['labs', 'Анализы'], ['reassess', 'Переоценка']];
   return (
     <>
-      <div className="top"><BrandMark /><h1>План по часам</h1>{topRight}</div>
-      <div className="main">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '4px 4px 14px', gap: 8 }}>
+      <div className="top"><BrandMark /><h1>План смены</h1>{topRight}</div>
+      <div className="main shift-plan">
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '0 4px 8px', gap: 8 }}>
           <span className="muted dayrange">Сутки {ruDateShort(today)} · <span className="nowrap">12:00–11:00</span></span>
-          <button className="link" type="button" onClick={onList}>Пациенты</button>
+          <button className="link shift-back" type="button" onClick={onList}>Пациенты</button>
+        </div>
+        <div className="seg shift-filter" role="group" aria-label="Стационар">
+          {([{ id: 'all', label: 'Все' }, ...WARDS] as { id: BoardWardFilter; label: string }[]).map(w =>
+            <button type="button" key={w.id} className={ward === w.id ? 'on' : ''} aria-pressed={ward === w.id} onClick={() => setWard(w.id)}>{w.label}</button>)}
+        </div>
+        <div className="seg shift-filter" role="group" aria-label="Тип задачи">
+          {types.map(([id, label]) =>
+            <button type="button" key={id} className={type === id ? 'on' : ''} aria-pressed={type === id} onClick={() => setType(id)}>{label}</button>)}
         </div>
         <NeedInitials />
         {data === undefined && <div className="muted">Загрузка…</div>}
-        {data && ctx.items.length === 0 && <div className="empty">На текущие сутки всё выполнено.</div>}
-        {g.overdue.length > 0 && <div className="plan-h ovd-h">Просрочено · {g.overdue.length}</div>}
-        {g.overdue.map(line)}
-        {g.hours.map(h => <div key={h.slot}><div className="plan-h">{h.time}</div>{h.items.map(line)}</div>)}
+        {data && groups.length === 0 && <div className="empty">Нет задач</div>}
+        {groups.map(h => <section key={h.slot}>
+          <h2 className="plan-h">{h.time}{h.current ? ' · сейчас' : ''}</h2>
+          <div className="card shift-hour">
+            {h.items.length === 0 && <div className="shift-row muted">—</div>}
+            {h.items.map(it => (
+              <div key={it.key} className={'shift-row' + (it.overdue ? ' late' : '')}>
+                <span className={it.overdue ? 'sum-late shift-time' : 'shift-time'}>{it.overdue ? '⏱ ' : ''}{it.time}</span>
+                <div className="shift-task">
+                  <button type="button" className="shift-patient" onClick={() => onOpen(it.dayId)}><b>{it.patient}</b><span className="muted">{it.location}</span></button>
+                  <div>{it.label}{it.wait && <> <span className="pill amber">Ждёт врача</span></>}</div>
+                </div>
+                <button type="button" className="shift-done" aria-label={'Отметить: ' + it.patient + ' · ' + it.label} onClick={() => setOpen(it)}>✓</button>
+              </div>
+            ))}
+          </div>
+        </section>)}
       </div>
-      {open && c && open.kind === 'rx' && <MarkSheet day={c.day} task={{ kind: 'rx', rowId: open.rowId, slot: open.slot }} rxs={c.rxs} events={c.events} weightKg={c.weightKg} now={now} win={win} onClose={() => setOpen(null)} onNext={() => setOpen(null)} />}
-      {open && c && open.kind === 'mon' && <MonCellSheet day={c.day} rowId={open.rowId} slot={open.slot} events={c.events} feedEvents={data!.events.filter(e => e.rowId === 'feed' && data!.days.some(d => d.id === e.patientDayId && d.patientId === c.day.patientId))} species={c.species} weightKg={c.weightKg} onClose={() => setOpen(null)} onFreq={() => { setOpen(null); onOpen(open.dayId); }} />}
+      {open && c && open.kind === 'rx' && <MarkSheet key={open.key} day={c.day} task={{ kind: 'rx', rowId: open.rowId, slot: open.slot }} rxs={c.rxs} events={c.events} weightKg={c.weightKg} now={now} win={win} onClose={close} onNext={close} />}
+      {open && c && open.kind === 'mon' && <MonCellSheet key={open.key} day={c.day} rowId={open.rowId} slot={open.slot} events={c.events} feedEvents={data!.events.filter(e => e.rowId === 'feed' && data!.days.some(d => d.id === e.patientDayId && d.patientId === c.day.patientId))} species={c.species} weightKg={c.weightKg} onClose={close} onFreq={() => { close(); onOpen(open.dayId); }} />}
+      {open && c && open.kind === 'order' && (open.infusionId
+        ? <InfusionSheet key={open.key} day={c.day} infusionId={open.infusionId} weightKg={c.weightKg} locked={!!c.day.closedAt} focusOrderId={open.rowId} onClose={close} />
+        : <OrderSheet key={open.key} day={c.day} orderId={open.rowId} events={c.events} now={now} win={win} onOpen={id => setOpen({ ...open, key: 'ord:' + open.dayId + ':' + id, rowId: id })} onClose={close} />)}
     </>
   );
 }
