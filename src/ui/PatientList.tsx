@@ -1,3 +1,4 @@
+import { QuickMarks, RoundsScreen } from './Rounds';
 import { useMemo, useState, type ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { createNextDay, createPatientDay, createPlannedDays, db, getDefaultWindow, updateWithLog, type Outcome, type Patient, type PatientDay } from '../db/db';
@@ -33,6 +34,7 @@ export function PatientList({ onOpen, onBoard, onPlan, topRight }: { onOpen: (id
     return { patients, days, rxs, events, outcomes, infs };
   }, [syncTick?.value]);
   const [creating, setCreating] = useState(false);
+  const [rounds, setRounds] = useState(false);
   const [sevDay, setSevDay] = useState<string | null>(null);
   const [showClosed, setShowClosed] = useState(false);
   const { cases: anesCases } = useAnesthesiaLive();
@@ -60,6 +62,8 @@ export function PatientList({ onOpen, onBoard, onPlan, topRight }: { onOpen: (id
       { severity: severityOf(a.last), overdue: a.od.rx + a.od.mon + (a.od.ord ?? 0), name: a.p.name },
       { severity: severityOf(b.last), overdue: b.od.rx + b.od.mon + (b.od.ord ?? 0), name: b.p.name }));
 
+  if (rounds && data) return <RoundsScreen patients={active} outcomes={data.outcomes} onClose={() => setRounds(false)} />;
+
   return (
     <>
       <div className="top"><BrandMark /><h1>Пациенты ОРИТ</h1>{topRight}</div>
@@ -68,6 +72,7 @@ export function PatientList({ onOpen, onBoard, onPlan, topRight }: { onOpen: (id
           <span className="muted dayrange"><span className="full">Сутки {ruDate(today)} · <span className="nowrap">12:00–11:00</span></span><span className="short">Сутки {ruDateShort(today)} · <span className="nowrap">12–11</span></span></span>
           <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
             {onBoard && <button className="btn sec" type="button" onClick={onBoard}>Доска</button>}
+            <button className="btn sec rounds-open" type="button" disabled={!data || active.length === 0} onClick={() => setRounds(true)}>Обход</button>
             {onPlan && <button className="btn sec plan-open" type="button" onClick={onPlan}>План смены</button>}
             {active.some(r => r.last!.date === today && !r.planned) && <button className="btn sec" type="button" onClick={() => void createPlannedDays(today, plan)}>Листы с 12:00</button>}
             <button className="btn pri" onClick={() => setCreating(true)}>+ Пациент</button>
@@ -88,6 +93,7 @@ export function PatientList({ onOpen, onBoard, onPlan, topRight }: { onOpen: (id
                 </div>
                 {last!.problems && <div className="muted" style={{ marginTop: 6, fontSize: 15 }}>{last!.problems}</div>}
               </button>
+              <QuickMarks patient={p} />
               {(() => { const live = matchAnesthesiaForPatient(anesCases, p); return live ? <AnesthesiaLiveBanner c={live} compact onView={() => setViewAnes(live)} /> : null; })()}
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
                 <button className={`sevbtn sev-${severityOf(last) || 'none'}`} onClick={() => setSevDay(last!.id)}>{severityOf(last) ? `Тяжесть: ${severityLabel(severityOf(last)).toLowerCase()}` : 'Тяжесть: не задана'}</button>

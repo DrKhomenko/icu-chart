@@ -9,14 +9,15 @@ import type { OutcomeKind } from '../core/outcome';
 import type { InfKind } from '../core/infusion';
 import { activeOutcome, outcomeLabel, validateOutcome } from '../core/outcome';
 import { buildInfusions } from '../core/infusion';
-import { hhmm } from '../core/day';
+import { hhmm, slotStart } from '../core/day';
 import { clockIso, clockNow, clockNowMs } from '../core/clock';
-import { diffNorms, emptyNorms, type Flag, type NormSet, type NormsData } from '../core/norms';
+import { diffNorms, emptyNorms, flagsFor, groupOf, type Flag, type NormSet, type NormsData } from '../core/norms';
 import { SYNC_TABLES, stampMs } from '../sync/core';
 import { notifyLocalChange } from '../sync/bus';
 import { isWard, type WardId } from '../core/ward';
 import { isPlannedPatient, type PatientAdmissionStatus } from '../core/patientMeta';
 import { deterministicDayId } from '../core/duplicates';
+import { ensureCoursesOnDay } from './courseApply';
 
 /** Время последней правки записи (ставится автоматически, нужно синхронизации). У старых записей нет — берётся время создания. */
 export interface Stamp { updatedAt?: string }
@@ -232,7 +233,6 @@ export async function createNextDay(prev: PatientDay, date: string): Promise<Pat
   if (prev.closedAt || await activeOutcomeFor(prev.patientId)) throw new Error('Карта закрыта исходом — новые сутки не создаются');
   const existing = await dayOnDate(prev.patientId, date);
   if (existing) {
-    const { ensureCoursesOnDay } = await import('./courseApply');
     await ensureCoursesOnDay(existing);
     return existing;
   }
@@ -255,7 +255,6 @@ export async function createNextDay(prev: PatientDay, date: string): Promise<Pat
     deviceId: deviceId(),
   };
   await db.days.put(day);
-  const { ensureCoursesOnDay } = await import('./courseApply');
   await ensureCoursesOnDay(day);
   return day;
 }
@@ -343,7 +342,7 @@ async function lateEntryFor(ev: MarkEvent): Promise<MarkEvent['lateEntry']> {
   let measured = new Date(ev.time).getTime();
   if ((ev.kind === 'mon' || ev.kind === 'lab') && ev.slot >= 0) {
     const day = await db.days.get(ev.patientDayId);
-    if (day) { const { slotStart } = await import('../core/day'); measured = slotStart(day.date, ev.slot).getTime(); }
+    if (day) { measured = slotStart(day.date, ev.slot).getTime(); }
   }
   if (!Number.isFinite(measured) || saved - measured <= HOUR) return undefined;
   return { savedAt: ev.createdAt, by: ev.authorInitials || '' };
@@ -380,7 +379,6 @@ export async function saveSingleMon(input: {
   note?: string;
   time?: Date;
 }): Promise<MarkEvent> {
-  const { flagsFor, groupOf } = await import('../core/norms');
   const norms = await latestNorms();
   const group = groupOf(input.day, input.species);
   const flags = norms && group ? flagsFor(input.rowId, input.value, norms.data, group) : {};

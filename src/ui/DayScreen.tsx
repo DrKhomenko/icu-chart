@@ -6,7 +6,7 @@ import { addInfEvent, db, getDefaultWindow, livePhotos, lateEntryText, updateWit
 import { isPlannedPatient, normalizePhoneHref } from '../core/patientMeta';
 import { ensureCoursesOnDay, rxsOnDay, setRxBilled } from '../db/courseApply';
 import { courseCounterText, isLastCourseDay, isMultiDayCourse, weightChanged } from '../core/course';
-import { catheterDay, catheterPlaceLabel, dayStart, ymd, hhmm, hourLabel, isNightSlot, isThirdHour, minutesIntoDay, ruDate, SLOTS, slotIndexOf } from '../core/day';
+import { DAY_START_HOUR, catheterDay, catheterPlaceLabel, dayStart, ymd, hhmm, hourLabel, isNightSlot, isThirdHour, minutesIntoDay, ruDate, SLOTS, slotIndexOf } from '../core/day';
 import { crtShort, mucosaColor, parseMucosa, rxParts, showPm, type Mucosa, type RxLike } from '../core/lists';
 import { monSlots, rowFreqLabel, rxSlots, stateOf, type Task } from '../core/compute';
 import { urineCellDisplay } from '../core/urine';
@@ -31,7 +31,7 @@ import { rxVolume } from '../core/volume';
 import { PhotoSheet } from './PhotoSheet';
 import { HourMenu, OrderCell, OrderPlaceSheet, OrderSheet, pickForCell } from './OrderSheets';
 import { infRateMarkerText, isInfRateOrder, liveOrders, orderState, orderTypeOf, ORDER_TYPES, type OrderView } from '../core/orders';
-import { GRID_ZOOMS, readGridZoom, saveGridZoom, type GridZoom } from '../core/zoom';
+import { GRID_WINDOW_KEY, GRID_ZOOMS, PHONE_QUERY, readGridWindow, readGridZoom, saveGridWindow, saveGridZoom, shiftWindow, windowSlots, windowStart, type GridWindow, type GridZoom } from '../core/zoom';
 import { AnesSheet, AnesStartSheet, anesButtonLabel } from './AnesthesiaSheets';
 import { activeAnes, anesForDay, anesSpanText, liveAnes, type AnesSeg } from '../core/anesthesia';
 import { matchAnesthesiaForPatient } from '../core/anesthesiaLive';
@@ -270,7 +270,25 @@ export function DayScreen({ dayId, onBack, onOpen, topRight, target }: { dayId: 
 }
 
 function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen, infViews, anes, locked, weightKg, drugs, catheters, target, feedEvents }: { feedEvents: MarkEvent[]; target?: { slot: number | null; row: string | null } | null; catheters: CatheterView[]; infViews: InfusionView[]; anes: AnesSeg[]; locked: boolean; weightKg: number | null; day: PatientDay; rxs: Prescription[]; events: MarkEvent[]; photos: Photo[]; now: Date; win: number | null; nowSlot: number | null; setOpen: (o: Open) => void; drugs: { name: string; bolusUnit?: string; criUnit?: string }[] }) {
-  const slots = useMemo(() => Array.from({ length: SLOTS }, (_, i) => i), []);
+  const [phone, setPhone] = useState(() => typeof window !== 'undefined' && !!window.matchMedia?.(PHONE_QUERY).matches);
+  const [chosenWindow, setChosenWindow] = useState<GridWindow | null>(() => {
+    try { const v = localStorage.getItem(GRID_WINDOW_KEY); return v === '6' || v === '24' ? readGridWindow(phone) : null; } catch { return null; }
+  });
+  useEffect(() => {
+    const mq = window.matchMedia?.(PHONE_QUERY);
+    if (!mq) return;
+    const f = () => setPhone(mq.matches);
+    f();
+    mq.addEventListener?.('change', f);
+    return () => mq.removeEventListener?.('change', f);
+  }, []);
+  const gridWindow: GridWindow = chosenWindow ?? (phone ? 6 : 24);
+  const [manualWindow, setManualWindow] = useState<{ dayId: string; start: number } | null>(null);
+  const anchor = nowSlot ?? (now.getHours() - DAY_START_HOUR + 24) % 24;
+  const start = manualWindow?.dayId === day.id ? manualWindow.start : windowStart(anchor);
+  const slots = useMemo(() => gridWindow === 6 ? windowSlots(start) : Array.from({ length: SLOTS }, (_, i) => i), [gridWindow, start]);
+  const offset = gridWindow === 6 ? start : 0;
+  const chooseWindow = (v: GridWindow) => { setChosenWindow(v); saveGridWindow(v); setManualWindow(null); };
   const mins = minutesIntoDay(day.date, now);
   const monLatest = useMemo(() => {
     const m = new Map<string, MarkEvent>();
@@ -311,22 +329,42 @@ function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen, infViews, 
     targeted.current = target;
     scrolled.current = true;
     const slot = target.slot ?? (o_slot(target.row));
-    if (slot != null) {
+    let first = offset;
+    if (slot != null && gridWindow === 6) {
+      if (slot < start || slot >= start + 6) {
+        first = windowStart(slot);
+        setManualWindow({ dayId: day.id, start: first });
+      }
+      el.scrollLeft = 0;
+    } else if (slot != null) {
       const cw = parseFloat(getComputedStyle(el).getPropertyValue('--cw')) || 46;
       el.scrollLeft = Math.max(0, (slot + 0.5) * cw - el.clientWidth / 2);
     }
     if (row) {
       row.scrollIntoView({ block: 'center', behavior: 'smooth' });
       const cells = [...row.children].filter(c => !c.classList.contains('gl')) as HTMLElement[];
-      const cell = slot != null ? cells[slot] : row;
+      const cell = slot != null ? cells[slot - first] : row;
       (cell ?? row).classList.add('push-hit');
       setTimeout(() => (cell ?? row).classList.remove('push-hit'), 6000);
     }
     function o_slot(r: string | null): number | null { if (!r?.startsWith('order:')) return null; return orders.find(x => x.id === r.slice(6))?.slot ?? null; }
   }, [target, orders, orderTypes, waiting]);
+  const shownWindow = gridWindow + ':' + offset + ':' + day.id;
+  const prevWindow = useRef(shownWindow);
+  useEffect(() => {
+    if (prevWindow.current === shownWindow) return;
+    prevWindow.current = shownWindow;
+    const el = wrap.current; if (!el) return;
+    if (gridWindow === 6) el.scrollLeft = 0;
+    else {
+      const cw = parseFloat(getComputedStyle(el).getPropertyValue('--cw')) || 46;
+      el.scrollLeft = Math.max(0, (start + 3) * cw - el.clientWidth / 2);
+    }
+  }, [shownWindow, gridWindow, start]);
   useEffect(() => {
     const el = wrap.current; if (!el || scrolled.current || mins == null) return;
     scrolled.current = true;
+    if (gridWindow === 6) { el.scrollLeft = 0; return; }
     const cw = parseFloat(getComputedStyle(el).getPropertyValue('--cw')) || 46;
     el.scrollLeft = Math.max(0, (mins / 60) * cw - el.clientWidth / 2);
   }, [mins]);
@@ -337,9 +375,20 @@ function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen, infViews, 
   const freqText = (id: string) => rowFreqLabel(day.rowFreq[id]).full;
   const freqShort = (id: string) => rowFreqLabel(day.rowFreq[id]).short;
   return (
+    <div className="grid-window" data-window={gridWindow}>
+      <div className="grid-window-bar">
+        <span className="zoomseg" role="group" aria-label="Окно сетки">
+          {([6, 24] as GridWindow[]).map(v => <button type="button" key={v} className={gridWindow === v ? 'on' : ''} aria-pressed={gridWindow === v} onClick={() => chooseWindow(v)}>{v} ч</button>)}
+        </span>
+        {gridWindow === 6 && <div className="grid-window-nav">
+          <button type="button" aria-label="Предыдущие 6 часов" disabled={start === 0} onClick={() => setManualWindow({ dayId: day.id, start: shiftWindow(start, -1) })}>◀</button>
+          <button type="button" className="grid-window-time" title="К текущему часу" onClick={() => setManualWindow(null)}>{hourLabel(start)}:00–{hourLabel(start + 5)}:59</button>
+          <button type="button" aria-label="Следующие 6 часов" disabled={start >= SLOTS - 6} onClick={() => setManualWindow({ dayId: day.id, start: shiftWindow(start, 1) })}>▶</button>
+        </div>}
+      </div>
     <div className="gridwrap" ref={wrap}>
       <div className="grid">
-        {mins != null && <div className="now" style={{ left: `calc(var(--lw) + var(--cw) * ${mins / 60})` }} />}
+        {mins != null && mins / 60 >= offset && mins / 60 < offset + slots.length && <div className="now" style={{ left: `calc(var(--lw) + var(--cw) * ${mins / 60 - offset})` }} />}
         <div className="gr hr"><div className="gl" />
           {slots.map(i => <button key={i} className={nc(i, nowSlot === i ? 'cur' : '')} onClick={() => setOpen({ t: 'hour', slot: i })} aria-label={`Час ${hourLabel(i)}`}>{hourLabel(i)}</button>)}</div>
         {anes.length > 0 && <div className="gr sec"><div className="gl">Анестезия</div>{slots.map(i => <div key={i} className={nc(i)} style={{ minHeight: 34 }} />)}</div>}
@@ -443,6 +492,7 @@ function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen, infViews, 
         ))}
       </div>
     </div>
+    </div>
   );
 }
 
@@ -491,12 +541,21 @@ function MucosaCell({ v, list }: { v: MonValue | null; list: readonly Mucosa[] }
 }
 
 /** Анестезия — своя полоса на сетке суток: от начала до конца; идущая открыта до «сейчас» и помечена «идёт»; без начала — пунктирная метка «карта открыта». */
+const offsetOf = (slots: number[]) => slots.length === SLOTS ? 0 : slots[0];
+function clipBar(left: number, width: number, slots: number[]): { left: number; width: number } | null {
+  if (slots.length === SLOTS) return { left, width };
+  const start = slots[0], end = start + slots.length;
+  const a = Math.max(left, start), b = Math.min(left + width, end);
+  return b > a ? { left: a - start, width: b - a } : null;
+}
+
 function AnesLane({ sg, day, now, nc, slots, setOpen }: { sg: AnesSeg; day: PatientDay; now: Date; nc: (i: number, extra?: string) => string; slots: number[]; setOpen: (o: Open) => void }) {
   const v = sg.view, from = dayStart(day.date).getTime();
   const left = (sg.fromMs - from) / 3600000, width = Math.max((sg.toMs - sg.fromMs) / 3600000, sg.planned ? 2 : 0.25);
   const open = () => setOpen({ t: 'anes', id: v.id });
+  const bar = clipBar(left, width, slots);
   // Узкая полоса (короткая анестезия): подпись рядом с ней, чтобы время читалось; широкая — внутри.
-  const inside = width >= 3.4, leftSide = left + width > 19;
+  const inside = (bar?.width ?? width) >= 3.4, leftSide = bar ? bar.left + bar.width > (slots.length === SLOTS ? 19 : slots.length - 2) : false;
   const main = sg.planned ? 'карта открыта' : `${hhmm(new Date(sg.fromMs))}${sg.open ? '' : '–' + hhmm(new Date(sg.toMs))}`;
   const sub = sg.open && !sg.planned ? 'идёт' : '';
   return (
@@ -506,13 +565,13 @@ function AnesLane({ sg, day, now, nc, slots, setOpen }: { sg: AnesSeg; day: Pati
         <span className="s">{sg.invalid ? 'проверьте время' : v.procedure || anesSpanText(v)}</span>
       </button>
       {slots.map(i => <div key={i} className={nc(i)} />)}
-      {!sg.invalid && <button className={['abar', sg.open && 'open', sg.planned && 'plan', sg.cutL && 'cutl', sg.cutR && 'cutr'].filter(Boolean).join(' ')}
-        style={{ left: `calc(var(--lw) + var(--cw) * ${left})`, width: `calc(var(--cw) * ${width})` }} onClick={open}
+      {!sg.invalid && bar && <button className={['abar', sg.open && 'open', sg.planned && 'plan', (sg.cutL || left < offsetOf(slots)) && 'cutl', (sg.cutR || left + width > offsetOf(slots) + slots.length) && 'cutr'].filter(Boolean).join(' ')}
+        style={{ left: `calc(var(--lw) + var(--cw) * ${bar.left})`, width: `calc(var(--cw) * ${bar.width})` }} onClick={open}
         title={`Анестезия · ${anesSpanText(v)}${v.procedure ? ' · ' + v.procedure : ''}`} aria-label={`Анестезия ${anesSpanText(v)}`}>
         {inside && <><b>{main}</b>{sub ? <small>{sub}</small> : null}</>}
       </button>}
-      {!sg.invalid && !inside && <button className={`albl ${leftSide ? 'l' : ''}`} onClick={open} aria-hidden="true" tabIndex={-1}
-        style={{ left: `calc(var(--lw) + var(--cw) * ${leftSide ? left : left + width})` }}><b>{main}</b>{sub ? <small>{sub}</small> : null}</button>}
+      {!sg.invalid && bar && !inside && <button className={`albl ${leftSide ? 'l' : ''}`} onClick={open} aria-hidden="true" tabIndex={-1}
+        style={{ left: `calc(var(--lw) + var(--cw) * ${leftSide ? bar.left : bar.left + bar.width})` }}><b>{main}</b>{sub ? <small>{sub}</small> : null}</button>}
     </div>
   );
 }
@@ -551,15 +610,19 @@ function InfLane({ v, day, now, weightKg, win, rateOrders, nc, slots, setOpen }:
       {v.segments.map(sg => {
         const a = Math.max(sg.startMs, from), e = Math.min(segEnd(sg, nowMs), to);
         if (e <= a && sg.endMs != null) return null;
-        const left = (a - from) / 3600000, width = Math.max((e - a) / 3600000, 0.25);
-        return <button key={sg.eventId} className={`ibar ${sg.endMs == null ? 'open' : ''} ${sg.startMs < from ? 'cutl' : ''}`} style={{ left: `calc(var(--lw) + var(--cw) * ${left})`, width: `calc(var(--cw) * ${width})` }}
+        const bar = clipBar((a - from) / 3600000, Math.max((e - a) / 3600000, 0.25), slots);
+        if (!bar) return null;
+        const { left, width } = bar;
+        return <button key={sg.eventId} className={`ibar ${sg.endMs == null ? 'open' : ''} ${sg.startMs < from || (a - from) / 3600000 < offsetOf(slots) ? 'cutl' : ''}`} style={{ left: `calc(var(--lw) + var(--cw) * ${left})`, width: `calc(var(--cw) * ${width})` }}
           onClick={() => setOpen({ t: 'inf', infusionId: v.infusionId })} title={`${sg.solution}${sg.additives ? ' + ' + sg.additives : ''} · ${rateText(sg)} · с ${hhmm(new Date(sg.startMs))}${sg.endMs ? ' до ' + hhmm(new Date(sg.endMs)) : ''}`}>
           <b>{rateText(sg)}</b><small>{hhmm(new Date(sg.startMs))}</small></button>;
       })}
       {v.pauses.map(ps => {
         const a = Math.max(ps.startMs, from), e = Math.min(segEnd(ps, nowMs), to);
         if (e <= a && ps.endMs != null) return null;
-        const left = (a - from) / 3600000, width = Math.max((e - a) / 3600000, 0.25);
+        const bar = clipBar((a - from) / 3600000, Math.max((e - a) / 3600000, 0.25), slots);
+        if (!bar) return null;
+        const { left, width } = bar;
         return <button key={ps.eventId} className={`ibar paused ${ps.endMs == null ? 'open' : ''} ${ps.startMs < from ? 'cutl' : ''}`} style={{ left: `calc(var(--lw) + var(--cw) * ${left})`, width: `calc(var(--cw) * ${width})` }}
           onClick={() => setOpen({ t: 'inf', infusionId: v.infusionId })} title={`Пауза · с ${hhmm(new Date(ps.startMs))}${ps.endMs ? ' до ' + hhmm(new Date(ps.endMs)) : ''}`}>
           <b>пауза</b><small>{hhmm(new Date(ps.startMs))}</small></button>;
