@@ -171,7 +171,7 @@ export function halfDayConsumables(p: { drugs: GivenDrug[]; infusions: string[];
   for (const it of items) {
     const k = `${it.name}|${it.unit}`;
     const b = merged.get(k);
-    if (b) b.qty = roundQty(b.qty + it.qty); else merged.set(k, { ...it });
+    if (b) b.qty = roundQty(b.qty + it.qty, it.unit); else merged.set(k, { ...it });
   }
   const notes = p.billed ? p.billed.notes : [
     ...p.drugs.map(g => `${g.drug}${g.dose ? ' ' + g.dose : ''}${g.route ? ' (' + g.route + ')' : ''} — введений: ${g.times.length}`),
@@ -183,7 +183,7 @@ export function halfDayConsumables(p: { drugs: GivenDrug[]; infusions: string[];
 export interface BilledShift { items: ConsumableItem[]; notes: string[] }
 type DrugRef = { name: string; bolusUnit?: string; criUnit?: string };
 
-const roundQty = (n: number) => { const r = Math.round(n * 100) / 100; return r === 0 && n > 0 ? Math.round(n * 10000) / 10000 : r; };
+const roundQty = (n: number, unit?: string) => { const k = unit === 'таб' ? 1000 : 100; const r = Math.round(n * k) / k; return r === 0 && n > 0 ? Math.round(n * 10000) / 10000 : r; };
 const numOf = (s: string) => { const n = Number(s.trim().replace(',', '.')); return Number.isFinite(n) && n > 0 ? n : null; };
 const routeNorm = (s: string) => s.trim().toLowerCase().replace(/ё/g, 'е').replace(/\s+/g, ' ');
 /** Инъекционные пути листа ОРИТ. CRI, внутрь, зонд, местно, ингаляции, интраназально, ректально — не инъекции шприцем. */
@@ -291,6 +291,6 @@ export function billedShift(p: { marks: readonly GivenMark[]; events: readonly M
     if (m && m.qty === 'ml' && b.ok && b.ml > 0) add(m.name, m.unit, b.ml);
     else notes.push(`Инфузия: ${solution}`);
   }
-  return { items: [...items.values()].map(i => ({ ...i, qty: roundQty(i.qty) })), notes };
+  return { items: [...items.values()].map(i => ({ ...i, qty: roundQty(i.qty, i.unit) })), notes };
 }
 

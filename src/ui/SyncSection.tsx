@@ -1,7 +1,6 @@
 import { clockNowMs } from '../core/clock';
 import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { db } from '../db/db';
 import { getSyncSettings, type SyncSettings } from '../db/syncSettings';
 import { countPending } from '../sync/engine';
 import { isSyncRunning, migrateSyncSettings, onSyncChange, runSync, syncSignIn, syncSignOut } from '../sync/run';
@@ -49,20 +48,25 @@ export function SyncSection() {
   const [pending, setPending] = useState<number | null>(null);
   const [running, setRunning] = useState(isSyncRunning());
   const [online, setOnline] = useState(navigator.onLine);
-  const dbTick = useLiveQuery(() => db.syncSent.count(), []);
-
   useEffect(() => { void migrateSyncSettings(); }, []);
   useEffect(() => { if (s && !filled && s.provider === 'icu') { setEmail(s.email ?? ''); if (s.url) setUrl(s.url); setFilled(true); } }, [s, filled]);
   useEffect(() => {
     let alive = true; let t: ReturnType<typeof setTimeout> | undefined;
-    const refresh = () => { void countPending().then(n => { if (alive) setPending(n); }); };
+    let stale = false;
+    const refresh = () => {
+      if (document.hidden) { stale = true; return; }
+      stale = false;
+      void countPending().then(n => { if (alive) setPending(n); });
+    };
     const later = () => { if (t) clearTimeout(t); t = setTimeout(refresh, 600); };
+    const vis = () => { if (document.hidden) { if (t) { clearTimeout(t); t = undefined; stale = true; } } else if (stale) refresh(); };
     refresh();
-    const off1 = onSyncChange(() => { setRunning(isSyncRunning()); refresh(); }); const off2 = onLocalChange(later);
+    const off1 = onSyncChange(() => { const now = isSyncRunning(); setRunning(now); if (!now) later(); }); const off2 = onLocalChange(later);
     const on = () => setOnline(true), offl = () => setOnline(false);
     window.addEventListener('online', on); window.addEventListener('offline', offl);
-    return () => { alive = false; if (t) clearTimeout(t); off1(); off2(); window.removeEventListener('online', on); window.removeEventListener('offline', offl); };
-  }, [dbTick]);
+    document.addEventListener('visibilitychange', vis);
+    return () => { alive = false; if (t) clearTimeout(t); off1(); off2(); window.removeEventListener('online', on); window.removeEventListener('offline', offl); document.removeEventListener('visibilitychange', vis); };
+  }, []);
   if (!s) return null;
 
   const st = syncStatus(s, running, online, pending);
@@ -130,7 +134,7 @@ export function SyncSection() {
 
 export type LampColor = 'green' | 'amber' | 'red';
 
-/** Цвет индикатора в шапке: зелёный < 1 мин, жёлтый 1–5 мин, красный > 5 мин / не синхронизировано / ошибка. */
+/** Цвет индикатора в шапке: зелёный < 2 мин, жёлтый 2–5 мин, красный > 5 мин / ошибка / офлайн / не настроена. */
 export function syncLamp(s: SyncSettings | null, online: boolean, nowMs: number): { color: LampColor; label: string } {
   if (!s || !s.refreshToken?.trim() || !s.enabled) return { color: 'red', label: 'Синхронизация не настроена' };
   if (s.needsLogin) return { color: 'red', label: 'Нужен повторный вход' };
@@ -139,7 +143,7 @@ export function syncLamp(s: SyncSettings | null, online: boolean, nowMs: number)
   if (!s.lastOkAt) return { color: 'red', label: 'Ещё не синхронизировано' };
   const age = nowMs - Date.parse(s.lastOkAt);
   if (!Number.isFinite(age) || age > 5 * 60_000) return { color: 'red', label: 'Более 5 мин без обмена' };
-  if (age >= 60_000) return { color: 'amber', label: 'Более 1 мин назад' };
+  if (age >= 2 * 60_000) return { color: 'amber', label: 'Более 2 мин назад' };
   return { color: 'green', label: 'Синхронизировано' };
 }
 
@@ -159,15 +163,37 @@ export function SyncIndicator() {
   const [running, setRunning] = useState(isSyncRunning());
   const [online, setOnline] = useState(navigator.onLine);
   const [nowMs, setNowMs] = useState(() => clockNowMs());
+  const [pending, setPending] = useState(0);
 
   useEffect(() => {
     const tick = () => setNowMs(clockNowMs());
-    const iv = setInterval(tick, 15_000);
-    const off = onSyncChange(() => { setRunning(isSyncRunning()); tick(); });
+    let iv: ReturnType<typeof setInterval> | undefined;
+    const vis = () => {
+      if (iv) clearInterval(iv);
+      iv = undefined;
+      if (!document.hidden) { tick(); iv = setInterval(tick, 60_000); }
+    };
+    vis();
+    const off = onSyncChange(() => { setRunning(isSyncRunning()); if (!document.hidden) tick(); });
     const on = () => { setOnline(true); tick(); }, offl = () => { setOnline(false); tick(); };
     window.addEventListener('online', on); window.addEventListener('offline', offl);
-    return () => { clearInterval(iv); off(); window.removeEventListener('online', on); window.removeEventListener('offline', offl); };
+    document.addEventListener('visibilitychange', vis);
+    return () => { if (iv) clearInterval(iv); off(); window.removeEventListener('online', on); window.removeEventListener('offline', offl); document.removeEventListener('visibilitychange', vis); };
   }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    let alive = true;
+    let t: ReturnType<typeof setTimeout> | undefined;
+    const refresh = () => { if (!document.hidden) void countPending().then(n => { if (alive) setPending(n); }); };
+    const later = () => { if (t) clearTimeout(t); t = setTimeout(refresh, 600); };
+    const vis = () => { if (document.hidden) { if (t) clearTimeout(t); } else refresh(); };
+    refresh();
+    const off1 = onSyncChange(() => { if (!isSyncRunning()) later(); });
+    const off2 = onLocalChange(later);
+    document.addEventListener('visibilitychange', vis);
+    return () => { alive = false; if (t) clearTimeout(t); off1(); off2(); document.removeEventListener('visibilitychange', vis); };
+  }, [open]);
 
   const lamp = syncLamp(s, online, nowMs);
   const canSync = !!s?.enabled && !!s?.refreshToken?.trim();
@@ -188,10 +214,14 @@ export function SyncIndicator() {
             <div className="muted small" style={{ marginTop: 6 }}>
               Последний обмен: <b>{fmtSyncTime(s?.lastOkAt, nowMs)}</b>
             </div>
+            {pending > 0 && <div style={{ marginTop: 6 }}><b>Не отправлено: {ruRecords(pending)}</b></div>}
             {s?.lastError && <div className="err" style={{ marginTop: 6 }}>{s.lastError}</div>}
             {!canSync && <div className="muted small" style={{ marginTop: 6 }}>Вход — в Настройках → Синхронизация.</div>}
             <button type="button" className="btn pri full" style={{ marginTop: 12, minHeight: 44 }} disabled={running || !canSync} onClick={() => void runSync({ manual: true })}>
               {running ? 'Синхронизирую…' : 'Синхронизировать сейчас'}
+            </button>
+            <button type="button" className="btn sec full" style={{ marginTop: 8, minHeight: 44 }} disabled={running || !canSync} onClick={() => void runSync({ manual: true, full: true })}>
+              Полная сверка
             </button>
           </div>
         </>

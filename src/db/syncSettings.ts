@@ -17,6 +17,8 @@ export interface SyncSettings {
   localSaveFailed?: boolean;
   /** Id последней полученной строки — для пагинации при одинаковом server_updated_at. */
   cursorId?: string | null;
+  /** Однократная полная сверка после исправления синхронизации. */
+  reconciledV1?: boolean;
 }
 const KEY = 'sync';
 export async function getSyncSettings(d = db): Promise<SyncSettings> {

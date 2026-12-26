@@ -426,14 +426,80 @@ describe('скорость и надёжность забора (страниц�
 describe('лампочка синхронизации в шапке (syncLamp)', () => {
   const now = Date.parse('2026-12-22T10:00:00.000Z');
   const base = { enabled: true, refreshToken: 'tok', lastOkAt: new Date(now - 20_000).toISOString(), lastError: null, needsLogin: false };
-  it('зелёная < 1 мин, жёлтая 1–5 мин, красная > 5 мин / ошибка / офлайн / не настроена', () => {
+  it('зелёная < 2 мин, жёлтая 2–5 мин, красная > 5 мин / ошибка / офлайн / не настроена', () => {
     expect(syncLamp(base, true, now).color).toBe('green');
-    expect(syncLamp({ ...base, lastOkAt: new Date(now - 60_000).toISOString() }, true, now).color).toBe('amber');
+    expect(syncLamp({ ...base, lastOkAt: new Date(now - 120_000).toISOString() }, true, now).color).toBe('amber');
     expect(syncLamp({ ...base, lastOkAt: new Date(now - 5 * 60_000).toISOString() }, true, now).color).toBe('amber');
     expect(syncLamp({ ...base, lastOkAt: new Date(now - 5 * 60_000 - 1).toISOString() }, true, now).color).toBe('red');
     expect(syncLamp({ ...base, lastOkAt: null }, true, now).color).toBe('red');
     expect(syncLamp({ ...base, lastError: 'таймаут' }, true, now).color).toBe('red');
     expect(syncLamp(base, false, now).color).toBe('red');
     expect(syncLamp({ ...base, enabled: false }, true, now).color).toBe('red');
+  });
+});
+
+describe('три устройства: сдвиг часов и восстановление пропущенных записей', () => {
+  const C = new IcuDb('icu-c'); installStampHooks(C);
+  beforeEach(async () => { await Promise.all(C.tables.map(t => t.clear())); });
+
+  it('отложенные офлайн-отметки устройства с отстающими часами доходят до двух уже синхронизированных устройств', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const s = fakeServer();
+    const ev = (id: string, dev: string) => ({ id, patientDayId: 'd1', kind: 'rx' as const, rowId: 'rx1', slot: 2, time: new Date().toISOString(), value: '1/6 таб', status: 'done' as const, authorInitials: 'ТТ', createdAt: new Date().toISOString(), deviceId: dev });
+    vi.setSystemTime(new Date('2026-11-27T00:00:00Z'));
+    await C.events.add(ev('offline-c', 'devC'));
+    await C.infEvents.add({ id: 'inf-c', patientId: 'p1', patientDayId: 'd1', infusionId: 'i1', kind: 'start', time: new Date().toISOString(), solution: 'тест', additives: '', rate: '1', rateUnit: 'мл/ч', authorInitials: 'ТТ', createdAt: new Date().toISOString(), deviceId: 'devC' });
+
+    vi.setSystemTime(new Date('2026-11-27T03:00:00Z'));
+    await A.events.add(ev('a1', 'devA'));
+    const a1 = await syncOnce(s.client, null, A);
+    await B.events.add(ev('b1', 'devB'));
+    const b1 = await syncOnce(s.client, null, B);
+    const a2 = await syncOnce(s.client, a1.cursor, A, a1.cursorId);
+    expect(await A.events.get('offline-c')).toBeUndefined();
+
+    const c1 = await syncOnce(s.client, null, C);
+    const a3 = await syncOnce(s.client, a2.cursor, A, a2.cursorId);
+    const b2 = await syncOnce(s.client, b1.cursor, B, b1.cursorId);
+    for (const d of [A, B, C]) {
+      expect((await d.events.toArray()).map(e => e.id).sort()).toEqual(['a1', 'b1', 'offline-c']);
+      expect(await d.infEvents.get('inf-c')).toBeTruthy();
+      expect(await countPending(d)).toBe(0);
+    }
+    expect(c1.failed).toEqual([]); expect(a3.failed).toEqual([]); expect(b2.failed).toEqual([]);
+  });
+
+  it('сервер отклонил старую локальную правку, а курсор уже впереди — забираем серверную версию', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const s = fakeServer();
+    vi.setSystemTime(new Date('2026-11-27T12:00:00Z'));
+    await B.patients.add(mkPatient('p1', 'Серверная', 'devB'));
+    await syncOnce(s.client, null, B);
+    vi.setSystemTime(new Date('2026-11-27T09:00:00Z'));
+    await A.patients.add(mkPatient('p1', 'Локальная', 'devA'));
+    const r = await syncOnce(s.client, '2026-11-27T01:00:00.000Z', A);
+    expect((await A.patients.get('p1'))!.name).toBe('Серверная');
+    expect(r.conflicts).toBe(1);
+    expect((await pendingRows(A)).map(p => p.t)).toEqual(['edits']); // остаётся отправить только журнал конфликта
+    expect((await A.edits.toArray()).some(e => e.oldValue.includes('Локальная'))).toBe(true);
+  });
+
+  it('ошибка применения записи не сдвигает курсор за неё; следующий проход забирает запись', async () => {
+    const s = fakeServer();
+    await B.patients.add(mkPatient('p1', 'Тест', 'devB'));
+    await syncOnce(s.client, null, B);
+    const spy = vi.spyOn(A.patients, 'put').mockRejectedValue(new Error('временная ошибка IndexedDB'));
+    const pages: string[] = [];
+    const r1 = await syncOnce(s.client, null, A, null, async c => { pages.push(c); });
+    spy.mockRestore();
+    expect(r1.failed.length).toBe(1);
+    expect(r1.cursor).toBeNull();
+    expect(pages).toEqual([]);
+    await B.patients.add(mkPatient('p2', 'Тест 2', 'devB'));
+    await syncOnce(s.client, null, B);
+    s.rows.get('patients:p2')!.server_updated_at = '2026-11-27T02:00:00.000Z';
+    const r2 = await syncOnce(s.client, r1.cursor, A, r1.cursorId);
+    expect(await A.patients.get('p1')).toBeTruthy();
+    expect(r2.failed).toEqual([]);
   });
 });

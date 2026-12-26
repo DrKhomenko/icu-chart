@@ -12,10 +12,17 @@ export function useRefList<K extends RefKind>(kind: K): RefMap[K] { return (useL
 export function useNow(ms = 20000): Date {
   const [now, setNow] = useState(() => clockNow());
   useEffect(() => {
-    const tick = () => setNow(clockNow());
-    const t = setInterval(tick, ms);
+    const tick = () => { if (!document.hidden) setNow(clockNow()); };
+    let t: ReturnType<typeof setInterval> | undefined;
+    const vis = () => {
+      if (t) clearInterval(t);
+      t = undefined;
+      if (!document.hidden) { tick(); t = setInterval(tick, ms); }
+    };
+    if (!document.hidden) t = setInterval(tick, ms);
+    document.addEventListener('visibilitychange', vis);
     const off = onClockChange(tick);
-    return () => { clearInterval(t); off(); };
+    return () => { if (t) clearInterval(t); off(); document.removeEventListener('visibilitychange', vis); };
   }, [ms]);
   return now;
 }

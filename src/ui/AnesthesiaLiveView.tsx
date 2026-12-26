@@ -26,10 +26,14 @@ export function useAnesthesiaLive(pollMs = 25_000): AnesthesiaLiveSnapshot & { r
     const cur = getAnesthesiaLiveSnapshot();
     const lastMs = cur.lastFetchedAt ? Date.parse(cur.lastFetchedAt) : 0;
     if (!lastMs || Date.now() - lastMs > STALE_MS) kick();
-    const iv = setInterval(kick, pollMs);
-    const vis = () => { if (document.visibilityState === 'visible') kick(); };
+    let iv: ReturnType<typeof setInterval> | undefined = document.hidden ? undefined : setInterval(kick, pollMs);
+    const vis = () => {
+      if (iv) clearInterval(iv);
+      iv = undefined;
+      if (!document.hidden) { kick(); iv = setInterval(kick, pollMs); }
+    };
     document.addEventListener('visibilitychange', vis);
-    return () => { off(); clearInterval(iv); document.removeEventListener('visibilitychange', vis); };
+    return () => { off(); if (iv) clearInterval(iv); document.removeEventListener('visibilitychange', vis); };
   }, [pollMs]);
   return { ...snap, refresh: () => { void pullAnesthesiaFeed(); } };
 }

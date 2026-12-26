@@ -621,3 +621,22 @@ label[data-from-draft]:not(.field)::after,.chipbar[data-from-draft]::after,.seg[
 .hd-row span{flex:1}
 .hd-row input{width:72px;font-size:17px;padding:6px 8px}
 .hd-row input.hd-default{color:var(--mut)}
+
+.mark-quick{margin-top:14px;min-height:52px;min-width:44px;white-space:normal;padding:8px 12px}
+.mark-fractions button{min-height:44px;min-width:44px;padding:0 10px}
+@media (max-width:820px), (pointer:coarse){
+  input,select,textarea{font-size:16px !important}
+  .field input,.field textarea,.field select{font-size:19px !important}
+  .field.big input{font-size:28px !important}
+  .note-field textarea,.hd-row input{font-size:17px !important}
+}
+@media (max-width:820px){
+  .h.grid-head{flex-wrap:wrap;gap:6px 12px}
+  .zoomseg{display:flex;width:100%;margin-left:0}
+  .zoomseg button{flex:1;min-height:44px;min-width:44px;font-size:15px}
+}
+@media (max-width:480px){
+  .daynav{gap:4px}
+  .daynav .navbtn{min-width:44px;padding:0 6px;font-size:13px;white-space:normal;text-align:center}
+  .daynav-dt{min-width:0;padding:6px 4px}
+}

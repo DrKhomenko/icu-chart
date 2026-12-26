@@ -11,7 +11,17 @@ export function BackupBanner() {
   const [tick, setTick] = useState(0);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
-  useEffect(() => { const i = setInterval(() => setTick(t => t + 1), 60_000); const v = () => setTick(t => t + 1); document.addEventListener('visibilitychange', v); return () => { clearInterval(i); document.removeEventListener('visibilitychange', v); }; }, []);
+  useEffect(() => {
+    let i: ReturnType<typeof setInterval> | undefined;
+    const start = () => { if (!i) i = setInterval(() => setTick(t => t + 1), 60_000); };
+    const v = () => {
+      if (document.hidden) { if (i) clearInterval(i); i = undefined; }
+      else { setTick(t => t + 1); start(); }
+    };
+    if (!document.hidden) start();
+    document.addEventListener('visibilitychange', v);
+    return () => { if (i) clearInterval(i); document.removeEventListener('visibilitychange', v); };
+  }, []);
   void tick;
   const last = getLastBackupAt();
   if (!bannerVisible({ last, now: clockNow(), dismissedShift: getDismissedShift(), hasData: patients > 0 })) return null;

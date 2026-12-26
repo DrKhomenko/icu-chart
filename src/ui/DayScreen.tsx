@@ -205,7 +205,7 @@ export function DayScreen({ dayId, onBack, onOpen, topRight, target }: { dayId: 
 
         <ShiftCommentCard day={day} />
         <CatheterCard catheters={catheters} now={now} locked={locked} onNew={() => setOpen({ t: 'cath' })} onRemove={c => setOpen({ t: 'cathRemove', id: c.id })} />
-        <div className="h"><span>Сетка суток 12:00 → 11:00</span><span className="muted" style={{ textTransform: 'none', letterSpacing: 0 }}>Сейчас {hhmm(now)}</span>
+        <div className="h grid-head"><span>Сетка суток 12:00 → 11:00</span><span className="muted" style={{ textTransform: 'none', letterSpacing: 0 }}>Сейчас {hhmm(now)}</span>
           <span className="zoomseg" role="group" aria-label="Масштаб сетки">{GRID_ZOOMS.map(([z, l]) => <button key={z} className={zoom === z ? 'on' : ''} aria-pressed={zoom === z} onClick={() => { setZoom(z); saveGridZoom(z); }}>{l}</button>)}</span></div>
         <div className="zoomwrap" data-zoom={zoom}><Grid day={day} rxs={rxs} events={events} photos={photos} now={now} win={win} nowSlot={nowSlot} setOpen={setOpen} infViews={infViews} anes={anesSegs} locked={locked} weightKg={w ? Number(w.value) : null} drugs={drugs} catheters={catheters} target={target} feedEvents={allEvents.filter(e => e.rowId === 'feed' && patientDayIds.has(e.patientDayId))} /></div>
         <div className="legend">

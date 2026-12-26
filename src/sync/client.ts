@@ -21,22 +21,33 @@ async function j(res: Response, step: SyncStep) {
   return body;
 }
 
+const TIMEOUT_MS = 30_000;
 async function send(url: string, init: RequestInit, step: SyncStep): Promise<any> {
-  let res: Response;
-  try { res = await fetch(url, init); }
-  catch (e) { throw new SyncStepError(step, e); }
-  syncClockFromHeader(res.headers.get('date'));
-  return j(res, step);
+  // При смене Wi-Fi запрос может зависнуть и заблокировать все следующие синхронизации.
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
+  try {
+    let res: Response;
+    try { res = await fetch(url, { ...init, signal: ctrl.signal }); }
+    catch (e) { throw new SyncStepError(step, e); }
+    syncClockFromHeader(res.headers.get('date'));
+    try { return await j(res, step); }
+    catch (e) { throw e instanceof SyncHttpError ? e : new SyncStepError(step, e); }
+  } finally { clearTimeout(timer); }
 }
 
-const toSession = (b: any): Session => ({ accessToken: b.access_token, refreshToken: b.refresh_token, expiresAt: Date.now() + (Number(b.expires_in) || 3600) * 1000 });
+const toSession = (b: any, step: SyncStep): Session => {
+  if (!b || typeof b.access_token !== 'string' || !b.access_token.trim() || typeof b.refresh_token !== 'string' || !b.refresh_token.trim())
+    throw new SyncHttpError(502, 'Сервер вернул неожиданный ответ при проверке входа', '', '', step);
+  return { accessToken: b.access_token, refreshToken: b.refresh_token, expiresAt: Date.now() + (Number(b.expires_in) || 3600) * 1000 };
+};
 
 // ---------- Сервер клиники (свой VPS) ----------
 export async function icuSignIn(url: string, email: string, password: string): Promise<Session> {
-  return toSession(await send(`${normalizeUrl(url)}/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password }) }, 'signin'));
+  return toSession(await send(`${normalizeUrl(url)}/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password }) }, 'signin'), 'signin');
 }
 export async function icuRefresh(url: string, refreshToken: string): Promise<Session> {
-  return toSession(await send(`${normalizeUrl(url)}/auth/refresh`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ refresh_token: refreshToken }) }, 'refresh'));
+  return toSession(await send(`${normalizeUrl(url)}/auth/refresh`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ refresh_token: refreshToken }) }, 'refresh'), 'refresh');
 }
 export function icuClient(url: string, accessToken: string): SyncClient {
   const base = normalizeUrl(url);
@@ -45,7 +56,8 @@ export function icuClient(url: string, accessToken: string): SyncClient {
     async push(rows) {
       if (!rows.length) return [];
       const res = await send(`${base}/sync/push`, { method: 'POST', headers: { ...h, 'Content-Type': 'application/json' }, body: JSON.stringify({ rows }) }, 'push');
-      return Array.isArray(res?.rejected) ? res.rejected.map(String) : [];
+      if (!Array.isArray(res?.rejected)) throw new SyncHttpError(502, 'Сервер не подтвердил получение записей', '', clip(JSON.stringify(res) ?? ''), 'push');
+      return res.rejected.map(String);
     },
     async pull({ since, limit, afterId }) {
       const q = new URLSearchParams({ limit: String(limit) });

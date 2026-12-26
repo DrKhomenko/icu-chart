@@ -1,9 +1,9 @@
 import { getSyncSettings, updateSyncSettings, type SyncSettings } from '../db/syncSettings';
 import { db } from '../db/db';
-import type { Session } from './client';
+import type { Session, SyncClient } from './client';
 import { transport } from './transport';
 import { syncOnce, type SyncResult } from './engine';
-import { explainSyncError, needsRelogin, normalizeUrl, validServerUrl, ruRecords, serverKeyOf, DEFAULT_ICU_URL, SyncStepError, UserInputError } from './core';
+import { explainSyncError, needsRelogin, normalizeUrl, validServerUrl, ruRecords, serverKeyOf, DEFAULT_ICU_URL, SyncStepError, UserInputError, SyncHttpError } from './core';
 import { notifyLocalChange, onLocalChange } from './bus';
 import { ensureCoursesForActiveDays } from '../db/courseApply';
 import { clockIso, syncClockFromHeader } from '../core/clock';
@@ -73,23 +73,79 @@ function partialNote(r: SyncResult): string | null {
   return `Не удалось обработать ${ruRecords(n)} (${r.failed[0].step === 'apply' ? 'применение' : 'отправка'}). ${sample}`;
 }
 
+let refreshing: Promise<Session> | null = null;
+/** Один общий refresh для синхронизации и уведомлений. Сервер не отзывает прежние refresh-токены других устройств. */
+function ensureSession(url: string, rejectedAccess?: string): Promise<Session> {
+  if (session && session.expiresAt - Date.now() >= 60_000 && (rejectedAccess === undefined || session.accessToken !== rejectedAccess)) return Promise.resolve(session);
+  if (refreshing) return refreshing;
+  const p = (async () => {
+    const cur = await getSyncSettings();
+    const used = cur.refreshToken;
+    if (!used?.trim()) throw new UserInputError('нет входа — войдите почтой и паролем');
+    let next: Session;
+    try {
+      next = await transport.refresh(url, used);
+    } catch (e) {
+      const latest = await getSyncSettings();
+      // Пока шёл запрос, пользователь или другая вкладка могли обновить вход.
+      if (!(needsRelogin(e) && latest.enabled && latest.url === cur.url && latest.refreshToken && latest.refreshToken !== used))
+        throw e instanceof SyncStepError ? e : new SyncStepError('refresh', e);
+      try { next = await transport.refresh(url, latest.refreshToken); }
+      catch (e2) { throw e2 instanceof SyncStepError ? e2 : new SyncStepError('refresh', e2); }
+    }
+    if (!next?.accessToken?.trim() || !next?.refreshToken?.trim())
+      throw new SyncHttpError(502, 'Сервер вернул неожиданный ответ при проверке входа', '', '', 'refresh');
+    const saved = await db.transaction('rw', db.kv, async () => {
+      const latest = await getSyncSettings();
+      if (latest.refreshToken !== used || latest.url !== cur.url) return false;
+      await updateSyncSettings({ refreshToken: next.refreshToken });
+      return true;
+    });
+    if (!saved) {
+      const latest = await getSyncSettings();
+      if (session && latest.enabled && latest.refreshToken && latest.url === cur.url) return session;
+      throw new UserInputError('Вход изменён — повторите синхронизацию');
+    }
+    session = next;
+    return next;
+  })();
+  refreshing = p;
+  const clear = () => { if (refreshing === p) refreshing = null; };
+  void p.then(clear, clear);
+  return p;
+}
+
 /** Один проход синхронизации. Ошибки не ломают работу листа — попадают в статус с причиной. */
-export function runSync(opts: { manual?: boolean } = {}): Promise<SyncResult | null> {
-  if (running) return running;
+export function runSync(opts: { manual?: boolean; full?: boolean } = {}): Promise<SyncResult | null> {
+  if (running) return opts.full ? running.then(() => runSync(opts)) : running;
   const p: Promise<SyncResult | null> = (async () => {
     const st = await migrateSyncSettings();
     const skip = syncSkipReason(st, navigator.onLine);
+    if (opts.full && st.enabled && st.refreshToken?.trim()) {
+      await updateSyncSettings({ cursor: null, cursorId: null });
+      st.cursor = null; st.cursorId = null;
+    }
     if (skip) { if (opts.manual && st.enabled) await updateSyncSettings({ lastError: `Не выполнено: ${skip}`, lastErrorTech: null, lastAttemptAt: clockIso() }); return null; }
+    // Один раз после обновления забираем записи, которые прежняя версия могла пропустить.
+    if (!st.reconciledV1) {
+      await updateSyncSettings({ cursor: null, cursorId: null, reconciledV1: true });
+      st.cursor = null; st.cursorId = null;
+    }
     await updateSyncSettings({ lastAttemptAt: clockIso() });
     try {
-      if (!session || session.expiresAt - Date.now() < 60_000) {
-        try {
-          session = await transport.refresh(st.url!, st.refreshToken!);
-        } catch (e) { throw e instanceof SyncStepError ? e : new SyncStepError('refresh', e); }
-        await updateSyncSettings({ refreshToken: session.refreshToken });
-      }
+      await ensureSession(st.url!);
+      const withAuth = async <T,>(fn: (c: SyncClient) => Promise<T>): Promise<T> => {
+        const used = await ensureSession(st.url!);
+        try { return await fn(transport.client(st.url!, used.accessToken)); }
+        catch (e) {
+          if (!(e instanceof SyncHttpError) || e.status !== 401) throw e;
+          const fresh = await ensureSession(st.url!, used.accessToken);
+          return fn(transport.client(st.url!, fresh.accessToken));
+        }
+      };
+      const client: SyncClient = { push: rows => withAuth(c => c.push(rows)), pull: opts => withAuth(c => c.pull(opts)) };
       // Курсор сохраняется после каждой страницы: оборванная загрузка продолжится с места, а не с начала.
-      const r = await syncOnce(transport.client(st.url!, session.accessToken), st.cursor ?? null, db, st.cursorId ?? null,
+      const r = await syncOnce(client, st.cursor ?? null, db, st.cursorId ?? null,
         (cursor, cursorId) => updateSyncSettings({ cursor, cursorId }).then(() => undefined));
       const part = partialNote(r);
       await updateSyncSettings({
@@ -101,12 +157,15 @@ export function runSync(opts: { manual?: boolean } = {}): Promise<SyncResult | n
         lastFailedCount: r.failed.length, lastFailedDetail: r.failed[0] ? `${r.failed[0].key}: ${r.failed[0].error}` : null,
         localSaveFailed: false,
       });
-      if (r.pulled > 0) await ensureCoursesForActiveDays();
-      // Экран обновляется по syncTick. notifyLocalChange здесь не зовём: он означает «локальная правка» и запускал бы новую синхронизацию через 8 с — бесконечный цикл pull.
-      await db.kv.put({ key: 'syncTick', value: Date.now() });
+      // Экран обновляется по syncTick. notifyLocalChange здесь не зовём: он означает «локальная правка» и запускал бы новую синхронизацию — бесконечный цикл pull.
+      if (r.pulled > 0) {
+        try { await ensureCoursesForActiveDays(); }
+        finally { await db.kv.put({ key: 'syncTick', value: Date.now() }); }
+      }
       return r;
     } catch (e) {
-      session = null;
+      // Сетевые ошибки и сбои сервера не сбрасывают действующую сессию.
+      if ((e instanceof SyncHttpError && e.status === 401) || needsRelogin(e)) session = null;
       const x = explainSyncError(e, { online: navigator.onLine, provider: 'icu' });
       await updateSyncSettings({ lastError: x.message, lastErrorTech: x.tech, needsLogin: needsRelogin(e) ? true : undefined, localSaveFailed: false });
       return null;
@@ -117,19 +176,62 @@ export function runSync(opts: { manual?: boolean } = {}): Promise<SyncResult | n
   return p;
 }
 
-/** Автосинхронизация: при запуске, раз в 15 секунд, при возвращении сети и на экран, и через 8 секунд после правки. Вернуть функцию остановки. */
+/** Автосинхронизация: при запуске, раз в минуту, при возвращении сети и на экран, и через 2,5 секунды после правки. В скрытой вкладке таймеров нет. */
 export function startAutoSync(): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const kick = () => { void runSync(); };
-  const later = () => { if (timer) clearTimeout(timer); timer = setTimeout(kick, 8000); };
-  const iv = setInterval(kick, 15_000);
-  const vis = () => { if (document.visibilityState === 'visible') kick(); };
-  window.addEventListener('online', kick);
+  let poll: ReturnType<typeof setTimeout> | undefined;
+  let failures = 0, lastStart = -Infinity, dirty = false, stopped = false;
+  const hidden = () => document.hidden;
+  const clearTimers = () => { if (timer) clearTimeout(timer); if (poll) clearTimeout(poll); timer = poll = undefined; };
+  const schedule = () => {
+    if (poll) clearTimeout(poll);
+    poll = undefined;
+    if (stopped || hidden()) return;
+    const delay = Math.min(60_000 * 2 ** failures, 5 * 60_000);
+    poll = setTimeout(() => { poll = undefined; void kick(); }, delay);
+  };
+  const kick = async () => {
+    if (stopped || hidden()) return;
+    if (poll) clearTimeout(poll);
+    poll = undefined;
+    lastStart = Date.now();
+    dirty = false;
+    const r = await runSync().catch(() => null);
+    if (r) failures = 0;
+    else {
+      const s = await getSyncSettings().catch(() => null);
+      failures = s?.enabled && s.refreshToken ? failures + 1 : 0;
+    }
+    schedule();
+  };
+  const later = () => {
+    if (stopped) return;
+    dirty = true;
+    if (hidden()) return;
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => {
+      timer = undefined;
+      if (stopped || hidden()) return;
+      // Текущий проход мог уже отправить свою очередь: дождёмся его и отправим новую правку.
+      if (running) { void running.then(later, later); return; }
+      void kick();
+    }, 2500);
+  };
+  const online = () => { if (!hidden()) void kick(); };
+  const vis = () => {
+    if (hidden()) { clearTimers(); return; }
+    const elapsed = Date.now() - lastStart;
+    if (dirty) later();
+    if (elapsed >= 0 && elapsed < 5000) { if (!poll) schedule(); return; }
+    if (!dirty) void kick();
+    else if (!poll) schedule();
+  };
+  window.addEventListener('online', online);
   document.addEventListener('visibilitychange', vis);
   const off = onLocalChange(later);
-  if (typeof fetch === 'function' && typeof location !== 'undefined') void fetch(location.href, { method: 'HEAD', cache: 'no-store' }).then(r => syncClockFromHeader(r.headers.get('date'))).catch(() => {});
+  if (!hidden() && typeof fetch === 'function' && typeof location !== 'undefined') void fetch(location.href, { method: 'HEAD', cache: 'no-store' }).then(r => syncClockFromHeader(r.headers.get('date'))).catch(() => {});
   void migrateSyncSettings().then(kick, kick);
-  return () => { clearInterval(iv); if (timer) clearTimeout(timer); window.removeEventListener('online', kick); document.removeEventListener('visibilitychange', vis); off(); };
+  return () => { stopped = true; clearTimers(); window.removeEventListener('online', online); document.removeEventListener('visibilitychange', vis); off(); };
 }
 
 /** Для уведомлений: адрес сервера и свежий токен входа (null — синхронизация не настроена или вход не удался). */
@@ -138,10 +240,7 @@ export async function syncAuthForPush(): Promise<{ url: string; token: string } 
   const url = st.url?.trim() || DEFAULT_ICU_URL;
   if (!st.enabled || !st.refreshToken?.trim()) return { url, token: null, reason: 'Сначала войдите на сервер клиники: Настройки → Синхронизация' };
   try {
-    if (!session || session.expiresAt - Date.now() < 60_000) {
-      session = await transport.refresh(url, st.refreshToken);
-      await updateSyncSettings({ refreshToken: session.refreshToken });
-    }
-    return { url, token: session.accessToken };
+    const s = await ensureSession(url);
+    return { url, token: s.accessToken };
   } catch { return { url, token: null, reason: 'Не удалось войти на сервер клиники — проверьте сеть и вход в синхронизации' }; }
 }

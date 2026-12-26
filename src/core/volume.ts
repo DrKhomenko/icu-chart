@@ -1,5 +1,5 @@
 // Объём введения: доза × вес / концентрация. Единицы не угадываем: % и таблетки в мл не переводим.
-import { isFixedMlUnit, isTabletUnit } from './tablets';
+import { isFixedMlUnit, isTabletUnit, tabMg } from './tablets';
 
 export type VolumePer = 'dose' | 'hour';
 export type Volume =
@@ -139,4 +139,40 @@ export function givenVolume(amount: string, unit: string, concentration: string,
   const mapped = u === 'мг' ? 'мг/кг' : u === 'мкг' ? 'мкг/кг' : (u === 'ЕД' || u === 'Ед') ? 'Ед/кг' : '';
   if (!mapped) return null;
   return doseVolume({ dose: amount, doseUnit: mapped, weightKg: 1, concentration, concUnit });
+}
+
+export type MarkDoseRx = { doseMgKg: string; concentration: string; concUnit: string; freqKind?: string; frequency?: string; doseMg?: string; tabQty?: string };
+
+/** Фактическая доза по назначению для отметки в один тап. Неизвестную дозу не придумываем. */
+export function prescribedMarkDose(rx: MarkDoseRx, weightKg: number | null | undefined, drug?: { bolusUnit?: string; criUnit?: string } | null): { dose: string; unit: string } | null {
+  if (isTabletUnit(rx.concUnit)) {
+    const q = (rx.tabQty ?? '').trim().replace(/\s*таб\.?$/i, '').trim();
+    if (q) return { dose: q, unit: 'таб' };
+    const mg = tabMg(rx).replace(/\s*мг\.?$/i, '').trim();
+    return mg ? { dose: mg, unit: 'мг' } : null;
+  }
+  const vol = rxVolume(rx, weightKg, drug);
+  if (vol?.ok && vol.per === 'dose') return { dose: formatMl(vol.ml), unit: 'мл' };
+  const text = (rx.doseMgKg ?? '').trim();
+  if (!text) {
+    const mg = (rx.doseMg ?? '').trim();
+    return mg ? { dose: mg, unit: 'мг' } : null;
+  }
+  if (/[A-Za-zА-Яа-яЁё]/.test(text)) return { dose: text, unit: '' };
+  const n = Number(text.replace(',', '.'));
+  if (Number.isFinite(n) && n <= 0) return null;
+  if (isFixedMlUnit(rx.concUnit)) return { dose: text, unit: 'мл' };
+  const unit = doseUnitOf(rx, drug);
+  // Единица CRI неизвестна — не подставляем другую.
+  if (!unit) return null;
+  return { dose: text, unit };
+}
+
+export const MARK_FRACTIONS = ['1/8', '1/6', '1/4', '1/3', '1/2', '3/4', '1'] as const;
+export function fractionalDoseInput(unit: string, rx: Pick<MarkDoseRx, 'concUnit' | 'doseMgKg' | 'tabQty'>): boolean {
+  const pieces = /таб|капс|шт/i;
+  if (pieces.test(unit)) return true;
+  const prescribed = `${rx.tabQty ?? ''} ${rx.doseMgKg ?? ''}`;
+  if (pieces.test(rx.concUnit ?? '') || pieces.test(prescribed)) return unit === '';
+  return /\d\s*[/⁄]\s*\d|[¼½¾⅓⅔⅛]/.test(prescribed);
 }

@@ -105,7 +105,7 @@ describe('транспорт сервера клиники', () => {
     vi.stubGlobal('fetch', vi.fn(async () => json(401, { error_code: 'refresh_token_not_found', message: 'Invalid Refresh Token: session expired' })));
     const e2 = await icuRefresh('https://icu.example', 'r').catch(e => e); expect(needsRelogin(e2)).toBe(true);
     vi.stubGlobal('fetch', vi.fn(async () => json(401, { error_code: 'invalid_token', message: 'session expired: войдите заново' })));
-    const e3 = await icuClient('https://icu.example', 't').pull({ since: null, limit: 1 }).catch(e => e); expect(needsRelogin(e3)).toBe(true);
+    const e3 = await icuClient('https://icu.example', 't').pull({ since: null, limit: 1 }).catch(e => e); expect(needsRelogin(e3)).toBe(false);
     vi.stubGlobal('fetch', vi.fn(async () => json(429, { error_code: 'too_many_attempts', message: 'Слишком много неудачных попыток входа. Повторите через 15 мин.' })));
     const e4 = await icuSignIn('https://icu.example', 'a@b.c', 'x').catch(e => e); expect(describeSyncError(e4, { provider: 'icu' })).toMatch(/Слишком много/);
     vi.stubGlobal('fetch', vi.fn(async () => json(404, { error_code: 'not_found', message: 'Not found' })));

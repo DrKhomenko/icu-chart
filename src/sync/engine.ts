@@ -29,7 +29,7 @@ function failOf(key: string, e: unknown, step: 'push' | 'apply'): SyncFail {
 function isolatable(e: unknown): boolean {
   if (isNetworkError(e)) return false;
   if (needsRelogin(e)) return false;
-  if (e instanceof SyncHttpError && (e.status === 401 || e.status === 403)) return false;
+  if (e instanceof SyncHttpError && ([401, 403, 408, 429, 502, 503, 504].includes(e.status))) return false;
   return true;
 }
 
@@ -51,12 +51,12 @@ async function pushIsolating(client: SyncClient, items: { t: SyncTable; row: Row
       const mid = Math.ceil(chunk.length / 2);
       try { await run(chunk.slice(0, mid)); }
       catch (e1) {
-        if (mid === 1 || chunk.length === 1) failed.push(failOf(keyOf(chunk[0].t, chunk[0].row.id), e1, 'push'));
+        if (isolatable(e1) && (mid === 1 || chunk.length === 1)) failed.push(failOf(keyOf(chunk[0].t, chunk[0].row.id), e1, 'push'));
         else throw e1;
       }
       try { await run(chunk.slice(mid)); }
       catch (e2) {
-        if (chunk.length - mid === 1) failed.push(failOf(keyOf(chunk[mid].t, chunk[mid].row.id), e2, 'push'));
+        if (isolatable(e2) && chunk.length - mid === 1) failed.push(failOf(keyOf(chunk[mid].t, chunk[mid].row.id), e2, 'push'));
         else throw e2;
       }
     }
@@ -83,6 +83,7 @@ async function applyRow(d: IcuDbType, r: RemoteRow): Promise<{ pulled: number; c
     pulled = 1;
   }
   if (dec !== 'keepLocal') await d.syncSent.put({ key: keyOf(r.tbl, r.id), ms: Date.parse(r.updated_at) || 0 });
+  else if (local && sent === stampMs(local)) await d.syncSent.delete(keyOf(r.tbl, r.id)); // на сервере старая версия — отправить локальную повторно
   return { pulled, conflict };
 }
 
@@ -106,11 +107,13 @@ export async function syncOnce(client: SyncClient, cursor: string | null, d: Icu
     curBatch.push(item); curBytes += item.bytes;
   }
   if (curBatch.length) batches.push(curBatch);
+  let anyRejected = false;
   for (const ready of batches) {
     let rejected = new Set<string>();
     try {
       const r = await pushIsolating(client, ready);
       rejected = r.rejected;
+      if (rejected.size) anyRejected = true;
       failed.push(...r.failed);
     } catch (e) {
       throw e instanceof SyncStepError || e instanceof SyncHttpError ? e : new SyncStepError('push', e);
@@ -123,8 +126,10 @@ export async function syncOnce(client: SyncClient, cursor: string | null, d: Icu
   }
   let newest = cursor;
   let newestId = cursorId;
-  let since = cursorBack(cursor);
+  // Отклонённая отправка: серверная версия новее и могла остаться позади курсора — забираем всё заново.
+  let since = anyRejected ? null : cursorBack(cursor);
   let afterId: string | null = null; // после отступа на 120 с идём по времени, без id
+  let held = false;
   for (;;) {
     let rows: RemoteRow[];
     try { rows = await client.pull({ since, limit: PAGE, afterId }); }
@@ -132,6 +137,7 @@ export async function syncOnce(client: SyncClient, cursor: string | null, d: Icu
     if (!rows.length) break;
     received += rows.length;
     // Вся страница — одна транзакция (быстро на iPad); если она не прошла, та же страница по одной записи, чтобы одна плохая запись не блокировала остальные.
+    const failedBefore = failed.length;
     const good: RemoteRow[] = [];
     for (const raw of rows) {
       const r = normalizeRemote(raw);
@@ -153,7 +159,9 @@ export async function syncOnce(client: SyncClient, cursor: string | null, d: Icu
     }
     const last = rows[rows.length - 1];
     const lastAt = last.server_updated_at ?? null;
-    if (lastAt && (!newest || Date.parse(lastAt) >= Date.parse(newest))) { newest = lastAt; newestId = last.id ?? newestId; await onPage?.(newest, newestId ?? null); }
+    // Непрочитанная запись должна прийти снова при следующей синхронизации.
+    if (failed.length > failedBefore) held = true;
+    if (!held && lastAt && (!newest || Date.parse(lastAt) >= Date.parse(newest))) { newest = lastAt; newestId = last.id ?? newestId; await onPage?.(newest, newestId ?? null); }
     if (rows.length < PAGE || !lastAt || (lastAt === since && last.id === afterId)) break;
     since = lastAt;
     afterId = last.id ?? null;

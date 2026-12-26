@@ -111,7 +111,7 @@ export function stepOf(e: unknown): SyncStep {
   return 'unknown';
 }
 
-const NET_RE = /failed to fetch|networkerror|load failed|network request failed|the internet connection appears to be offline|отказ в подключении|networkerror when attempting to fetch/i;
+const NET_RE = /failed to fetch|networkerror|load failed|network request failed|the internet connection appears to be offline|отказ в подключении|networkerror when attempting to fetch|network connection was lost|connection (was )?(lost|reset)|timed out/i;
 
 /** Настоящий сетевой сбой: отказ fetch / NetworkError / нет сети. Обычный TypeError сюда не входит. */
 export function isNetworkError(e: unknown, online = true): boolean {
@@ -153,7 +153,7 @@ export function explainSyncError(e: unknown, opts?: { online?: boolean; step?: S
     const raw = `${e.message}${e.status ? ` (HTTP ${e.status})` : ''}`;
     let message: string;
     if (/invalid login|invalid_credentials/i.test(e.message) || e.code === 'invalid_credentials') message = `Неверная почта или пароль ${at}. ${raw}`;
-    else if (/refresh_token|invalid refresh|session.*(expired|not found)/i.test(e.message) || e.code === 'refresh_token_not_found') message = `Вход устарел — войдите заново. ${raw}`;
+    else if (needsRelogin(e)) message = `Вход устарел — войдите заново. ${raw}`;
     else if (e.status === 401 || e.status === 403) message = `Нет доступа ${at} (вход не принят сервером или запрещено правилами доступа). ${raw}`;
     else if (e.status === 429) message = `${e.message} (HTTP 429)`;
     else if (e.status === 404 || e.status === 405) message = `Сервер клиники не нашёл нужный адрес ${at} — проверьте адрес сервера в Настройках. ${raw}`;
@@ -179,7 +179,13 @@ export function describeSyncError(e: unknown, opts?: { online?: boolean; step?: 
 }
 
 /** Ошибка, после которой нужен новый вход (токен недействителен). */
-export const needsRelogin = (e: unknown): boolean => e instanceof SyncHttpError && (/refresh_token|invalid refresh|session.*(expired|not found)/i.test(e.message) || e.code === 'refresh_token_not_found' || (e.status === 400 && /refresh/i.test(e.message)));
+export const needsRelogin = (e: unknown): boolean => {
+  if (e instanceof SyncStepError) return needsRelogin(e.cause);
+  if (!(e instanceof SyncHttpError) || ![400, 401, 403].includes(e.status)) return false;
+  // 401 на push/pull означает только недействительный access-токен: его можно обновить по refresh-токену.
+  if (e.step === 'push' || e.step === 'pull') return false;
+  return /refresh_token|invalid refresh|session.*(expired|not found)/i.test(e.message) || e.code === 'refresh_token_not_found' || (e.status === 400 && /refresh/i.test(e.message));
+};
 
 export function normalizeUrl(u: string): string { return u.trim().replace(/\/+$/, ''); }
 /** Только https; http допустим лишь для localhost (проверка на своём компьютере). */
