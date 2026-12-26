@@ -53,15 +53,14 @@ export function Sheet({ title, onClose, children, right, wide, className, draft 
   );
 }
 
-export function Field({ label, value, onChange, placeholder, type = 'text', inputMode, className, wide, autoFocus, onClear }: {
+export function Field({ label, value, onChange, placeholder, type = 'text', inputMode, className, wide, autoFocus }: {
   label: string; value: string; onChange: (v: string) => void; placeholder?: string; type?: string;
-  inputMode?: 'decimal' | 'numeric' | 'text'; className?: string; wide?: boolean; autoFocus?: boolean; onClear?: () => void;
+  inputMode?: 'decimal' | 'numeric' | 'text'; className?: string; wide?: boolean; autoFocus?: boolean;
 }) {
   return (
     <div className={`field ${className ?? ''} ${wide ? 'w' : ''}`}>
       <label>{label}</label>
       <input type={type} value={value} placeholder={placeholder} inputMode={inputMode} autoFocus={autoFocus} onChange={e => onChange(e.target.value)} />
-      {onClear && <button className="x" aria-label="Не переносить" onClick={onClear}>×</button>}
     </div>
   );
 }

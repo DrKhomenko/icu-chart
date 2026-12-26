@@ -549,7 +549,7 @@ export function buildPrintSheet(input: {
   if ((day.handoverNote ?? '').trim()) notes.push({ text: `Комментарий смены: ${day.handoverNote!.trim()}` });
   for (const n of statusNotes(events)) notes.push({ time: n.time, author: n.author, text: `Заметка (${n.shift}): ${n.text}` });
   const slotNotes = events
-    .filter(e => e.kind !== 'note' && e.note && e.note.trim() && e.status !== 'void')
+    .filter(e => e.kind !== 'note' && e.note && e.note.trim() && e.status !== 'void' && (e.kind !== 'mon' || latest.get(`mon|${e.rowId}|${e.slot}`)?.id === e.id))
     .sort((a, b) => a.time.localeCompare(b.time) || a.createdAt.localeCompare(b.createdAt));
   const seen = new Set<string>();
   for (const e of slotNotes) {

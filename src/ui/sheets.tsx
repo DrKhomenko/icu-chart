@@ -4,13 +4,14 @@ import { applyReference, latestNorms, setLastRoute } from '../db/db';
 import { CRT_OPTIONS, doseWithUnit, formatMucosa, infusionMlPerHour, INFUSION_UNITS, initialRoute, isPmNo, isPmYes, parseMucosa, PM_NO, PM_YES, showPm, visibleRoutes } from '../core/lists';
 import { FREQ_KIND_LABEL, freqByLabel, freqMaxSlots, freqSlots, tapHour, type Freq } from '../core/freq';
 import { flagsFor, groupLabel, groupOf, NORM_GROUPS, defaultGroup, type NormGroup } from '../core/norms';
-import { addEvent, addStatusNote, voidStatusNote, db, nowIso, saveSingleMon, updateWithLog, uuid, deviceId, voidSingleMon, type MarkEvent, type Patient, type PatientDay, type Prescription } from '../db/db';
+import { addEvent, addStatusNote, voidStatusNote, db, nowIso, saveSingleMon, updateWithLog, uuid, deviceId, voidSingleMon, voidMonSlot, type MarkEvent, type Patient, type PatientDay, type Prescription } from '../db/db';
 import { calcDiuresisMlKgH, formatUrineValue, parseUrine, prevUrineSlot } from '../core/urine';
 import { applyCourseEdit, cancelCourseFrom, confirmRxByDoctor, ensureCoursesForPatient, setRxBilled } from '../db/courseApply';
 import { COURSE_MAX, COURSE_PRESETS, courseCounterText, isMultiDayCourse, parseCourseInput, slotsToClockHours } from '../core/course';
 import { HOURS, hhmm, hourLabel, SLOTS, slotStart, slotsEvery, slotIndexOf } from '../core/day';
 import { MON_ROWS, MON_ROW_BY_ID, SPECIES, STATUSES } from '../core/rows';
-import { applyCarryForward, isEmptyValue, previousValues, type MonValue } from '../core/carry';
+import { isEmptyValue, previousValues, type MonValue } from '../core/carry';
+import { errorText } from './errorText';
 import { calcMap, makeBp } from '../core/vitals';
 import { parseWeight, validateMark } from '../core/validate';
 import { monSlots, nextRxInHour, stateOf, type Task } from '../core/compute';
@@ -648,7 +649,8 @@ export function MonCellSheet({ day, rowId, slot, events, feedEvents, species, we
   const [reason, setReason] = useState('');
   const [askOverride, setAskOverride] = useState(false);
   const save = async () => {
-    if (!me || isEmptyValue(val)) return;
+    if (!me) return;
+    if (isEmptyValue(val)) { if (existing) await remove(); return; }
     if (slotBan && !askOverride) { setAskOverride(true); return; }
     const n = slotBan ? [FEED_OVERRIDE_NOTE, note.trim()].filter(Boolean).join(' · ') : note;
     await saveSingleMon({ day, rowId, slot, value: val!, authorInitials: me, species, note: n });
@@ -725,7 +727,7 @@ export function MonCellSheet({ day, rowId, slot, events, feedEvents, species, we
       <MeLine />
       <div className="actions">
         {existing && <button className="btn sec" disabled={!me} onClick={remove}>Убрать запись</button>}
-        <button className="btn pri" disabled={!me || isEmptyValue(val)} onClick={save}>Сохранить</button>
+        <button className="btn pri" disabled={!me || (isEmptyValue(val) && !existing)} onClick={save}>Сохранить</button>
       </div>
     </Sheet>
   );
@@ -742,71 +744,139 @@ export function QuickEntry({ day, slot, events, feedEvents, species, weightKg, o
   const current = useMemo(() => { const c: Record<string, MarkEvent> = {}; for (const e of mon) if (e.slot === slot && (!c[e.rowId] || e.createdAt > c[e.rowId].createdAt)) c[e.rowId] = e; return c; }, [mon, slot]);
   const plannedRows = MON_ROWS.filter(r => monSlots(day, r.id).includes(slot));
   const [all, setAll] = useState(plannedRows.length === 0);
-  const rows = all ? MON_ROWS : plannedRows;
-  const [draft, setDraft] = useState<Draft>(() => { const d: Draft = {}; for (const [k, e] of Object.entries(current)) if (e.status !== 'void' && !e.carried) d[k] = e.value ?? undefined; return d; });
-  const [cleared, setCleared] = useState<Set<string>>(new Set());
-  const [voice, setVoice] = useState(false);
-  const slotNote = mon.filter(e => e.slot === slot && e.note && e.status !== 'void').sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]?.note
+  const activeMon = Object.values(current).filter(e => e.status !== 'void');
+  const slotNote = activeMon.filter(e => e.note).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]?.note
     ?? (current['note'] && current['note'].status !== 'void' ? String(current['note'].value ?? '') : '');
+  const [initial] = useState(() => ({ current, note: slotNote }));
+  const rows = all ? MON_ROWS : MON_ROWS.filter(r => plannedRows.includes(r) || (initial.current[r.id] && initial.current[r.id].status !== 'void'));
+  const [draft, setDraft] = useState<Draft>(() => { const d: Draft = {}; for (const [k, e] of Object.entries(current)) if (e.status !== 'void') d[k] = e.value ?? undefined; return d; });
+  const [cleared, setCleared] = useState<Set<string>>(new Set());
+  const [urineReset, setUrineReset] = useState(0);
+  const [voice, setVoice] = useState(false);
   const [note, setNote] = useState(slotNote || '');
   const set = (id: string, v: MonValue) => setDraft({ ...draft, [id]: v });
-  const clear = (id: string) => { const n = new Set(cleared); n.add(id); setCleared(n); };
+  const clear = (id: string) => {
+    setDraft({ ...draft, [id]: '' });
+    setCleared(new Set(cleared).add(id));
+    if (id === 'urine') setUrineReset(n => n + 1);
+  };
   const slotBan = feedBanInSlot(feedEvents ?? [], day.date, slot);
   const [askOverride, setAskOverride] = useState(false);
   const [pendingNext, setPendingNext] = useState(false);
-  const save = async (next: boolean) => {
-    const results = applyCarryForward(rows.map(r => r.id).filter(id => !current[id] || current[id].carried || current[id].status === 'void' || !isEmptyValue(draft[id])), draft, prev, cleared);
-    const appetite = results.find(r => r.rowId === FEED_MON_ROW);
-    const appetiteNow = current[FEED_MON_ROW];
-    const appetiteWrites = !!appetite && !(appetiteNow && JSON.stringify(appetiteNow.value) === JSON.stringify(appetite.value) && !!appetiteNow.carried === appetite.carried);
-    if (slotBan && appetiteWrites && !askOverride) { setPendingNext(next); setAskOverride(true); return; }
-    const at = clockNow();
-    let wrote = 0;
-    for (const r of results) {
-      const c = current[r.rowId];
-      if (c && JSON.stringify(c.value) === JSON.stringify(r.value) && !!c.carried === r.carried) continue;
-      const banNote = slotBan && r.rowId === FEED_MON_ROW ? [FEED_OVERRIDE_NOTE, note.trim()].filter(Boolean).join(' · ') : note.trim();
-      const group = groupOf(day, species);
-      const flags = norms && group ? flagsFor(r.rowId, r.value, norms.data, group) : {};
-      await addEvent({ patientDayId: day.id, kind: 'mon', rowId: r.rowId, slot, time: at.toISOString(), value: r.value, status: 'done', carried: r.carried, authorInitials: me,
-        ...(banNote ? { note: banNote } : {}), ...(norms && group ? { normsVersionId: norms.id, flags } : {}) });
-      wrote++;
-    }
-    if (note.trim() && !wrote && (!current['note'] || current['note'].value !== note.trim())) {
-      await addEvent({ patientDayId: day.id, kind: 'mon', rowId: 'note', slot, time: at.toISOString(), value: note.trim(), status: 'done', authorInitials: me, note: note.trim() });
-    }
-    if (next && slot < SLOTS - 1) onSlot(slot + 1); else onClose();
+  const [confirmClear, setConfirmClear] = useState(false);
+  const [error, setError] = useState('');
+  const busy = useRef(false);
+  const [saving, setSaving] = useState(false);
+
+  const run = async (fn: () => Promise<void>) => {
+    if (!me || busy.current) return;
+    busy.current = true; setSaving(true); setError('');
+    try { await fn(); } catch (e) { setError(errorText(e)); }
+    finally { busy.current = false; setSaving(false); }
   };
+
+  const save = async (next: boolean) => run(async () => {
+    const results = rows.filter(r => !isEmptyValue(draft[r.id])).map(r => ({ rowId: r.id, value: draft[r.id]!, carried: false }))
+      .filter(r => {
+        const before = initial.current[r.rowId];
+        return !(before && before.status !== 'void' && JSON.stringify(before.value) === JSON.stringify(r.value));
+      });
+    const removals = MON_ROWS.filter(r => {
+      const before = initial.current[r.id];
+      return before && before.status !== 'void' && isEmptyValue(draft[r.id]) && (!isEmptyValue(before.value) || cleared.has(r.id));
+    }).map(r => r.id);
+    const appetite = results.find(r => r.rowId === FEED_MON_ROW);
+    if (slotBan && appetite && !askOverride) { setPendingNext(next); setAskOverride(true); return; }
+    const at = clockNow();
+    const newNote = note.trim();
+    const oldNote = initial.note.trim();
+    await db.transaction('rw', db.days, db.events, async () => {
+      for (const id of removals) {
+        await voidSingleMon(day.id, id, slot, me);
+        if (id === FEED_MON_ROW && hasLegacyFeeding(events, slot)) await voidSingleMon(day.id, FEED_LEGACY_ROW, slot, me);
+      }
+      for (const r of results) {
+        const before = initial.current[r.rowId];
+        // Отдельная заметка показателя сохраняется, если общую заметку часа не меняли.
+        const ownNote = before && before.status !== 'void' && before.note && newNote === oldNote ? before.note : newNote;
+        const banNote = slotBan && r.rowId === FEED_MON_ROW ? [...new Set([FEED_OVERRIDE_NOTE, ownNote].filter(Boolean))].join(' · ') : ownNote;
+        const group = groupOf(day, species);
+        const flags = norms && group ? flagsFor(r.rowId, r.value, norms.data, group) : {};
+        await addEvent({ patientDayId: day.id, kind: 'mon', rowId: r.rowId, slot, time: at.toISOString(), value: r.value, status: 'done', carried: false, authorInitials: me,
+          ...(banNote ? { note: banNote } : {}), ...(norms && group ? { normsVersionId: norms.id, flags } : {}) });
+      }
+
+      const latest = new Map<string, MarkEvent>();
+      for (const e of await db.events.where('[patientDayId+kind]').equals([day.id, 'mon']).toArray()) {
+        if (e.slot !== slot) continue;
+        const b = latest.get(e.rowId);
+        if (!b || e.createdAt > b.createdAt) latest.set(e.rowId, e);
+      }
+      const active = [...latest.values()].filter(e => e.status !== 'void');
+      const noteOf = (e: MarkEvent) => (e.note ?? (e.rowId === 'note' && typeof e.value === 'string' ? e.value : '')).trim();
+      const remaining = new Set<string>();
+      for (const e of active) {
+        const n = noteOf(e);
+        const changedNote = newNote !== oldNote && !!oldNote && (n === oldNote || n === `${FEED_OVERRIDE_NOTE} · ${oldNote}`);
+        if (!changedNote) { if (n) remaining.add(n); continue; }
+        if (e.rowId === 'note') { await voidSingleMon(day.id, 'note', slot, me); continue; }
+        const { id: _id, createdAt: _created, deviceId: _device, updatedAt: _updated, lateEntry: _late, note: _note, ...rest } = e;
+        const keepOverride = n.startsWith(FEED_OVERRIDE_NOTE) ? FEED_OVERRIDE_NOTE : '';
+        const replacement = [keepOverride, newNote].filter(Boolean).join(' · ');
+        await addEvent({ ...rest, authorInitials: me, ...(replacement ? { note: replacement } : {}) });
+        if (replacement) remaining.add(replacement);
+      }
+      const hasNew = !newNote || [...remaining].some(n => n === newNote || n === `${FEED_OVERRIDE_NOTE} · ${newNote}`);
+      if (!hasNew) {
+        await addEvent({ patientDayId: day.id, kind: 'mon', rowId: 'note', slot, time: at.toISOString(), value: newNote, status: 'done', authorInitials: me, note: newNote });
+      }
+    });
+    if (next && slot < SLOTS - 1) onSlot(slot + 1); else onClose();
+  });
+
+  const clearHour = () => run(async () => {
+    await voidMonSlot(day.id, slot, me);
+    onClose();
+  });
+
   if (voice) return <VoiceSheet day={day} slot={slot} events={events} feedEvents={feedEvents} species={species} onClose={onClose} onBack={() => setVoice(false)} />;
-  const ph = (id: string) => cleared.has(id) ? '' : (() => { const v = prev[id]; return v == null ? '' : typeof v === 'string' ? v : `${v.sys}/${v.dia}`; })();
+  const ph = (id: string) => { const v = prev[id]; return v == null ? '' : typeof v === 'string' ? v : `${v.sys}/${v.dia}`; };
+  const ql = (r: typeof MON_ROWS[number]) => {
+    const before = initial.current[r.id];
+    const saved = !!before && before.status !== 'void';
+    const filled = !isEmptyValue(draft[r.id]);
+    return <div className="ql">{r.label}{r.unit && <small>{r.unit}</small>}
+      {saved && filled && <button type="button" className="link qclear" aria-label={`Убрать: ${r.label}`} onClick={() => clear(r.id)}>× Убрать</button>}
+      {saved && !filled && (!isEmptyValue(before.value) || cleared.has(r.id)) && <small>Уберётся после сохранения</small>}
+    </div>;
+  };
   return (
     <Sheet key={slot} title={`Мониторинг · ${hourLabel(slot)}:00`} onClose={onClose}
       right={plannedRows.length > 0 ? <button className="link" onClick={() => setAll(!all)}>{all ? 'По плану' : 'Все строки'}</button> : undefined}>
       <NeedInitials />
       <div className="actions" style={{ marginTop: 0, marginBottom: 10 }}><button className="btn sec" onClick={() => setVoice(true)}>🎙 Надиктовать</button></div>
-      <div className="muted small" style={{ marginBottom: 10 }}>Серым — прошлое значение. Пустое поле перенесётся по «Далее», × — не переносить. Стул не переносится: балл выбирают заново.</div>
+      <div className="muted small" style={{ marginBottom: 10 }}>Серым — прошлое значение, только для подсказки. Сохраняются только заполненные поля. Чтобы убрать сохранённое значение, очистите поле и нажмите «Сохранить».</div>
       <div className="qe">
         {rows.map(r => {
-          const v = draft[r.id]; const p = ph(r.id); const canClear = !!p && isEmptyValue(v);
+          const v = draft[r.id]; const p = ph(r.id);
           if (r.kind === 'bp') {
             const bp = (typeof v === 'object' && v) ? v : { sys: '', dia: '', map: '', mapManual: false };
-            const pv = cleared.has(r.id) ? null : (typeof prev[r.id] === 'object' ? prev[r.id] as Exclude<MonValue, string> : null);
+            const pv = typeof prev[r.id] === 'object' ? prev[r.id] as Exclude<MonValue, string> : null;
             const upd = (k: 'sys' | 'dia' | 'map', x: string) => { const n = { ...bp, [k]: x }; set(r.id, makeBp(n.sys, n.dia, k === 'map' ? x : (bp.mapManual ? bp.map : ''))); };
             const auto = calcMap(bp.sys, bp.dia);
-            return <div className="qrow" key={r.id}><div className="ql">{r.label}<small>{r.unit}</small></div><div className="bp3">
+            return <div className="qrow" key={r.id}>{ql(r)}<div className="bp3">
               <Field label="САД" value={bp.sys} inputMode="numeric" placeholder={pv?.sys} onChange={x => upd('sys', x)} />
               <Field label="ДАД" value={bp.dia} inputMode="numeric" placeholder={pv?.dia} onChange={x => upd('dia', x)} />
-              <Field label={bp.mapManual ? 'МАД вручную' : 'МАД авто'} value={bp.mapManual ? bp.map : ''} inputMode="numeric" placeholder={auto != null ? String(auto) : pv?.map} onChange={x => upd('map', x)}
-                onClear={canClear ? () => clear(r.id) : undefined} />
+              <Field label={bp.mapManual ? 'МАД вручную' : 'МАД авто'} value={bp.mapManual ? bp.map : ''} inputMode="numeric" placeholder={auto != null ? String(auto) : pv?.map} onChange={x => upd('map', x)} />
             </div></div>;
           }
           const sv = typeof v === 'string' ? v : '';
           const opts = simple[r.id] ?? [];
           if (r.id === 'urine') {
-            return <div className="qrow col" key={r.id}><div className="ql">{r.label}</div><UrineInput value={sv} onChange={x => set(r.id, x)} slot={slot} weightKg={weightKg} events={events} /></div>;
+            return <div className="qrow col" key={r.id}>{ql(r)}<UrineInput key={urineReset} value={sv} onChange={x => set(r.id, x)} slot={slot} weightKg={weightKg} events={events} /></div>;
           }
           if (r.id === 'stool') {
-            return <div className="qrow col" key={r.id}><div className="ql">{r.label}</div><div>
+            return <div className="qrow col" key={r.id}>{ql(r)}<div>
               <StoolPicker score={stoolScoreOf(sv)} onPick={n => set(r.id, n == null ? '' : stoolValue(n))} />
               <div className="seg" style={{ marginTop: 8 }}>
                 <button type="button" className={isPmNo(sv) ? 'on' : ''} onClick={() => set(r.id, isPmNo(sv) ? '' : PM_NO)}>{PM_NO}</button>
@@ -817,19 +887,18 @@ export function QuickEntry({ day, slot, events, feedEvents, species, weightKg, o
           if (r.id === 'mucosa') {
             const m = parseMucosa(sv);
             const setM = (mu: string, crt: string) => set(r.id, formatMucosa(mu, crt));
-            return <div className="qrow col" key={r.id}><div className="ql">{r.label}</div><div>
+            return <div className="qrow col" key={r.id}>{ql(r)}<div>
               <div className="muted small" style={{ marginBottom: 6 }}>Слизистые</div>
               <div className="swgrid">{mucosaList.map(x => <button key={x.name} className={`swb ${m.mucosa === x.name ? 'on' : ''}`} onClick={() => setM(m.mucosa === x.name ? '' : x.name, m.crt)}><i style={{ background: x.color }} />{x.name}</button>)}</div>
               {mucosaList.length === 0 && <Field label="Слизистые (текст)" value={m.mucosa} onChange={x => setM(x, m.crt)} />}
               <div className="muted small" style={{ margin: '12px 0 6px' }}>СНК (капиллярное наполнение)</div>
               <div className="crt">{CRT_OPTIONS.map(c => <button key={c} className={m.crt === c ? 'on' : ''} onClick={() => setM(m.mucosa, m.crt === c ? '' : c)}>{c}</button>)}</div>
-              {canClear && <div className="muted small" style={{ marginTop: 8 }}>Прошлое: {p} <button className="link" style={{ minHeight: 0 }} onClick={() => clear(r.id)}>не переносить ×</button></div>}
-              {!canClear && isEmptyValue(v) && p && <div className="muted small" style={{ marginTop: 8 }}>Прошлое: {p}</div>}
+              {isEmptyValue(v) && p && <div className="muted small" style={{ marginTop: 8 }}>Прошлое: {p}</div>}
             </div></div>;
           }
           const pmOn = (yes: boolean) => r.kind === 'pm' && (yes ? isPmYes(sv) : isPmNo(sv));
           const chosen = r.kind === 'pm' ? (isPmYes(sv) || isPmNo(sv) || opts.includes(sv)) : opts.includes(sv);
-          return <div className="qrow" key={r.id}><div className="ql">{r.label}{r.unit && <small>{r.unit}</small>}</div>
+          return <div className="qrow" key={r.id}>{ql(r)}
             {r.kind === 'pm' || (r.id === 'mental' && opts.length > 0)
               ? <div>
                   <div className="seg">{r.kind === 'pm' ? <>
@@ -838,17 +907,27 @@ export function QuickEntry({ day, slot, events, feedEvents, species, weightKg, o
                   </> : null}
                   {opts.map(x => <button key={x} className={sv === x ? 'on' : ''} onClick={() => set(r.id, sv === x ? '' : x)}>{x}</button>)}</div>
                   {sv && !chosen && <div className="muted small" style={{ marginTop: 6 }}>Сейчас: {showPm(sv)}</div>}
-                  {canClear && <div className="muted small" style={{ marginTop: 6 }}>Прошлое: {showPm(p)} <button className="link" style={{ minHeight: 0 }} onClick={() => clear(r.id)}>не переносить ×</button></div>}
+                  {isEmptyValue(v) && p && <div className="muted small" style={{ marginTop: 6 }}>Прошлое: {showPm(p)}</div>}
                 </div>
-              : <Field label={r.label} value={sv} placeholder={p} inputMode={r.kind === 'num' ? (r.decimal ? 'decimal' : 'numeric') : 'text'} onChange={x => set(r.id, x)} onClear={canClear ? () => clear(r.id) : undefined} />}
+              : <Field label={r.label} value={sv} placeholder={p} inputMode={r.kind === 'num' ? (r.decimal ? 'decimal' : 'numeric') : 'text'} onChange={x => set(r.id, x)} />}
           </div>;
         })}
       </div>
       <Field label="Заметка к этому часу" value={note} onChange={setNote} wide />
+      {initial.note && note && <button type="button" className="link qclear" onClick={() => setNote('')}>× Убрать заметку</button>}
+      {activeMon.length > 0 && (confirmClear
+        ? <div className="info" style={{ marginTop: 12 }} role="alert">Убрать все показатели и заметки мониторинга за {hourLabel(slot)}:00? Отмена останется в истории с вашими инициалами.
+            <div className="actions">
+              <button type="button" className="btn sec" disabled={!me || saving} onClick={clearHour}>Подтвердить очистку</button>
+              <button type="button" className="btn sec" disabled={saving} onClick={() => setConfirmClear(false)}>Не очищать</button>
+            </div>
+          </div>
+        : <div className="actions"><button type="button" className="btn sec" disabled={!me || saving} onClick={() => setConfirmClear(true)}>Очистить этот час</button></div>)}
+      {error && <div className="err" role="alert" style={{ marginTop: 8 }}>{error}</div>}
       {askOverride && slotBan && <div className="info" style={{ marginTop: 8 }}>Кормление запрещено с {hhmm(slotBan.time)}. Всё равно отметить? В записи останутся ваши инициалы и время.
-        <div className="actions"><button className="btn pri" disabled={!me} onClick={() => save(pendingNext)}>Всё равно отметить</button><button className="btn sec" onClick={() => setAskOverride(false)}>Отмена</button></div></div>}
+        <div className="actions"><button className="btn pri" disabled={!me || saving} onClick={() => save(pendingNext)}>Всё равно отметить</button><button className="btn sec" onClick={() => setAskOverride(false)}>Отмена</button></div></div>}
       <MeLine />
-      <div className="actions"><button className="btn sec" disabled={!me} onClick={() => save(true)}>Сохранить и след. час</button><button className="btn pri" disabled={!me} onClick={() => save(false)}>Сохранить</button></div>
+      <div className="actions"><button className="btn sec" disabled={!me || saving} onClick={() => save(true)}>Сохранить и след. час</button><button className="btn pri" disabled={!me || saving} onClick={() => save(false)}>Сохранить</button></div>
     </Sheet>
   );
 }

@@ -97,7 +97,6 @@ input,textarea,select{font:inherit;color:inherit;background:none;border:0;outlin
 .field input,.field textarea,.field select{font-size:19px;font-weight:600;min-height:28px;resize:none}
 .field input::placeholder,.field textarea::placeholder{color:var(--mut);opacity:.55;font-weight:500}
 .field.big input{font-size:28px}
-.field .x{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:34px;height:34px;border-radius:17px;color:var(--mut);font-size:18px}
 .seg{display:flex;gap:6px;flex-wrap:wrap}
 .seg button{min-height:44px;min-width:52px;padding:0 14px;border-radius:12px;background:var(--field);font-size:17px;font-weight:600}
 .seg button.on{background:var(--blue);color:#fff}
@@ -766,3 +765,5 @@ label[data-from-draft]:not(.field)::after,.chipbar[data-from-draft]::after,.seg[
 .zoomwrap[data-zoom=large] .grid-window[data-window="6"] .gc{font-size:16px}
 input,select,textarea{font-size:16px}
 .grid-window[data-window="6"] .gr.sec .gl{white-space:normal;overflow-wrap:break-word;letter-spacing:0;font-size:10px;text-transform:none}
+
+.qclear{display:block;min-height:44px;min-width:44px;padding:0 8px 0 0;font-size:14px;text-align:left}

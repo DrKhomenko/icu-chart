@@ -362,6 +362,14 @@ export async function addEvent(e: Omit<MarkEvent, 'id' | 'createdAt' | 'deviceId
     if (rx?.awaitingDoctorConfirm) throw new Error(AWAITING_DOCTOR_ERR);
   }
   const ev: MarkEvent = { ...e, id: uuid(), createdAt: nowIso(), deviceId: deviceId() };
+  if (e.kind === 'mon') {
+    // Сетка выбирает запись по createdAt: новая отметка или отмена должна быть строго позже предыдущей.
+    const prev = await db.events.where('[patientDayId+kind]').equals([e.patientDayId, 'mon']).toArray();
+    for (const p of prev) {
+      if (p.rowId === e.rowId && p.slot === e.slot && p.createdAt >= ev.createdAt)
+        ev.createdAt = new Date(Date.parse(p.createdAt) + 1).toISOString();
+    }
+  }
   const late = await lateEntryFor(ev);
   if (late) ev.lateEntry = late;
   await db.events.add(ev);
@@ -410,6 +418,7 @@ export async function voidStatusNote(dayId: string, noteId: string, by: string):
 
 /** Аннулировать ошибочную запись одного параметра мониторинга (append-only void). */
 export async function voidSingleMon(dayId: string, rowId: string, slot: number, authorInitials: string): Promise<MarkEvent> {
+  if (!authorInitials.trim()) throw new Error('Выберите, кто отмечает');
   return addEvent({
     patientDayId: dayId,
     kind: 'mon',
@@ -419,6 +428,20 @@ export async function voidSingleMon(dayId: string, rowId: string, slot: number, 
     value: null,
     status: 'void',
     authorInitials,
+  });
+}
+
+/** Аннулировать все действующие записи мониторинга за час, включая заметки. */
+export async function voidMonSlot(dayId: string, slot: number, authorInitials: string): Promise<void> {
+  if (!authorInitials.trim()) throw new Error('Выберите, кто отмечает');
+  await db.transaction('rw', db.days, db.events, async () => {
+    const events = await db.events.where('[patientDayId+kind]').equals([dayId, 'mon']).toArray();
+    const latest = new Map<string, MarkEvent>();
+    for (const e of events) if (e.slot === slot) {
+      const b = latest.get(e.rowId);
+      if (!b || e.createdAt > b.createdAt) latest.set(e.rowId, e);
+    }
+    for (const e of latest.values()) if (e.status !== 'void') await voidSingleMon(dayId, e.rowId, slot, authorInitials);
   });
 }
 
