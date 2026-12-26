@@ -722,6 +722,7 @@ label[data-from-draft]:not(.field)::after,.chipbar[data-from-draft]::after,.seg[
 .round-fields select{color:var(--txt);background:var(--field)}
 .round-fields select:has(option[value=""]:checked){color:var(--mut)}
 .round-bp{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.rounds .round-fields>.round-cath{grid-column:1/-1;align-self:center;overflow-wrap:anywhere}
 .round-pain{display:grid;grid-template-columns:minmax(0,1fr);gap:6px}
 .round-actions{position:sticky;bottom:0;z-index:5;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:8px;margin:10px -12px -12px;padding:10px 12px calc(env(safe-area-inset-bottom) + 10px);background:var(--card);border-top:1px solid var(--line);border-radius:0 0 18px 18px}
 .round-actions button{min-width:44px;min-height:48px;padding:4px 8px;font-size:16px;white-space:normal;text-align:center}

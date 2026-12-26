@@ -118,6 +118,25 @@ function positive(rowId: QuickMarkId, v: MonValue | null): boolean {
   return !isPmNo(v);
 }
 
+/** Все действующие быстрые отметки текущего часа — по данным БД, а не по последнему нажатию. */
+export function activeQuickMarks(days: readonly PatientDay[], events: readonly MarkEvent[], patientId: string, at: Date): Partial<Record<QuickMarkId, MarkEvent>> {
+  const key = dayKeyFor(at);
+  const slot = slotIndexOf(key, at);
+  const out: Partial<Record<QuickMarkId, MarkEvent>> = {};
+  if (slot == null) return out;
+  const ownDays = days.filter(d => d.patientId === patientId && !d.archivedAt);
+  const candidates = ownDays.filter(d => d.date === key);
+  if (!candidates.length) return out;
+  const ids = new Set(ownDays.map(d => d.id));
+  const all = events.filter(e => ids.has(e.patientDayId));
+  const day = candidates.length === 1 ? candidates[0] : sortDaysNewest(candidates, countsByDay(candidates, all, [], []))[0];
+  for (const q of QUICK_MARKS) {
+    const e = cellOf(all, day.id, q.id, slot);
+    if (live(e) && !e.carried && positive(q.id, e.value)) out[q.id] = e;
+  }
+  return out;
+}
+
 export interface QuickMarkResult { event: MarkEvent; previous?: MarkEvent; created: boolean }
 
 export async function quickMark(patientId: string, rowId: QuickMarkId, author: string, feedOverride = false, at = clockNow()): Promise<QuickMarkResult> {
@@ -158,7 +177,7 @@ export async function undoQuickMark(mark: QuickMarkResult, author: string): Prom
   });
 }
 
-export const ROUND_ROWS = ['temp', 'pulse', 'rr', 'bp', 'mucosa', 'urine', 'stool', 'appetite', 'vomit'] as const;
+export const ROUND_ROWS = ['temp', 'pulse', 'rr', 'bp', 'mucosa', 'urine', 'stool', 'appetite', 'vomit', 'glucose', 'catheter', 'qsofa'] as const;
 export interface RoundInput {
   values: Record<string, MonValue | undefined>;
   pain?: { scaleId: string; score: string };
@@ -185,7 +204,9 @@ export async function saveRound(patientId: string, input: RoundInput, author: st
     if (isEmptyValue(raw)) continue;
     const v = typeof raw === 'string' ? raw.trim() : raw!;
     const row = MON_ROW_BY_ID[id];
-    if (row.kind === 'num' && (typeof v !== 'string' || !numeric(v))) throw new Error(row.label + ': введите число больше 0');
+    if (id === 'qsofa') {
+      if (typeof v !== 'string' || !/^[0-3]$/.test(v)) throw new Error('qSOFA: выберите балл от 0 до 3');
+    } else if (row.kind === 'num' && (typeof v !== 'string' || !numeric(v))) throw new Error(row.label + ': введите число больше 0');
     if (row.kind === 'bp' && (typeof v !== 'object' || [v.sys, v.dia, v.map].some(x => x.trim() !== '' && !numeric(x)))) throw new Error('АД: введите числа больше 0');
     if (id === 'urine' && (typeof v !== 'string' || !parseUrine(v))) throw new Error('Моча: введите объём в мл или выберите «было» / «не было»');
     entries.push([id, id === 'urine' && typeof v === 'string' ? formatUrineValue(parseUrine(v)!) : v]);

@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { db, type Outcome, type Patient } from '../db/db';
+import { db, type MarkEvent, type Outcome, type Patient } from '../db/db';
+import { clockNow } from '../core/clock';
+import { activeCatheters, buildCatheters, catheterLine } from '../core/catheter';
 import { lastPatientValues, monText, NeedsConfirm, QUICK_MARKS, quickMark, roundPatients, saveRound, undoQuickMark, type QuickMarkId, type QuickMarkResult } from '../db/rounds';
 import { dayKeyFor, hhmm, hourLabel, slotIndexOf } from '../core/day';
 import { CRT_OPTIONS, formatMucosa, parseMucosa, PM_NO, PM_YES } from '../core/lists';
@@ -15,28 +17,38 @@ import { Field, InitialsPicker, useInitials, useNow, useRefList } from './common
 import { useBackGuard } from './draftUi';
 import { errorText } from './errorText';
 
-export function QuickMarks({ patient }: { patient: Patient }) {
+export function QuickMarks({ patient, active }: { patient: Patient; active: Partial<Record<QuickMarkId, MarkEvent>> }) {
   const [me] = useInitials();
-  const [last, setLast] = useState<QuickMarkResult | null>(null);
+  const [undoable, setUndoable] = useState<QuickMarkResult[]>([]);
+  const [notice, setNotice] = useState<QuickMarkResult | null>(null);
   const [error, setError] = useState('');
   const [needMe, setNeedMe] = useState(false);
   const [confirm, setConfirm] = useState<{ id: QuickMarkId; text: string } | null>(null);
-  const busy = useRef(false);
+  const queue = useRef<Promise<void>>(Promise.resolve());
+  const pending = useRef(0);
   const [saving, setSaving] = useState(false);
+  const undoTarget = undoable[undoable.length - 1];
+  const last = notice ?? undoTarget;
 
-  const run = async (fn: () => Promise<void>) => {
-    if (busy.current) return;
-    busy.current = true; setSaving(true); setError('');
-    try { await fn(); } catch (e) { setError(errorText(e)); }
-    finally { busy.current = false; setSaving(false); }
+  // Быстрые нажатия подряд не теряются: отметки записываются по очереди.
+  const run = (fn: () => Promise<void>) => {
+    if (pending.current === 0) setError('');
+    pending.current++; setSaving(true);
+    queue.current = queue.current.then(async () => {
+      try { await fn(); } catch (e) { setError(errorText(e)); }
+      finally { pending.current--; if (pending.current === 0) setSaving(false); }
+    });
   };
   const mark = (id: QuickMarkId, override = false) => {
     if (!me) { setNeedMe(true); return; }
     setNeedMe(false);
-    void run(async () => {
+    const at = clockNow();
+    run(async () => {
       try {
-        setLast(await quickMark(patient.id, id, me, override));
-        setConfirm(null);
+        const result = await quickMark(patient.id, id, me, override, at);
+        if (result.created) { setUndoable(h => [...h, result]); setNotice(null); }
+        else setNotice(result);
+        setConfirm(c => c?.id === id ? null : c);
       } catch (e) {
         if (e instanceof NeedsConfirm) setConfirm({ id, text: e.message });
         else throw e;
@@ -48,17 +60,21 @@ export function QuickMarks({ patient }: { patient: Patient }) {
     <div className="quick-marks-wrap" onClick={e => e.stopPropagation()}>
       <div className="quick-marks" role="group" aria-label={'Быстрые отметки: ' + (patient.name || 'пациент')}>
         {QUICK_MARKS.map(q => {
-          const on = last?.event.rowId === q.id;
-          return <button type="button" key={q.id} className={on ? 'on' : ''} aria-pressed={on} disabled={saving} onClick={e => { e.stopPropagation(); mark(q.id); }}>
-            <span>{q.label}</span>{on && <small>✓ {hhmm(last!.event.time)}</small>}
+          const e = active[q.id];
+          return <button type="button" key={q.id} className={e ? 'on' : ''} aria-pressed={!!e} onClick={ev => { ev.stopPropagation(); mark(q.id); }}>
+            <span>{q.label}</span>{e && <small>✓ {hhmm(e.time)}</small>}
           </button>;
         })}
       </div>
       {last && <div className="quick-feedback" role="status">
         <span>{QUICK_MARKS.find(q => q.id === last.event.rowId)?.label} · {monText(last.event.value)} · {hhmm(last.event.time)}{last.created ? '' : ' · уже отмечено'}</span>
-        {last.created
-          ? <button type="button" className="link" disabled={saving} onClick={() => void run(async () => { await undoQuickMark(last, me); setLast(null); })}>Отменить</button>
-          : <button type="button" className="link" onClick={() => setLast(null)}>Закрыть</button>}
+        {undoTarget
+          ? <button type="button" className="link" disabled={saving} onClick={() => run(async () => {
+              await undoQuickMark(undoTarget, me);
+              setUndoable(h => h.filter(x => x.event.id !== undoTarget.event.id));
+              setNotice(null);
+            })}>{notice ? 'Отменить: ' + QUICK_MARKS.find(q => q.id === undoTarget.event.rowId)?.label : 'Отменить'}</button>
+          : <button type="button" className="link" onClick={() => setNotice(null)}>Закрыть</button>}
       </div>}
       {needMe && !me && <InitialsPicker compact />}
       {confirm && <div className="banner" role="alert">{confirm.text}
@@ -162,12 +178,17 @@ function RoundForm({ patient, onNext, onDirty, onSaving, onDiscard }: { patient:
   const scale = scales.find(s => s.id === scaleId);
   const prevPain = data?.last['scale:' + scaleId]?.scale;
 
+  const caths = activeCatheters(buildCatheters(data?.events ?? []), now);
   const weights = (data?.events ?? []).filter(e => (e.kind === 'weight' || (e.kind === 'mon' && e.rowId === 'weight')) && e.status !== 'void' && !isEmptyValue(e.value))
     .sort((a, b) => b.time.localeCompare(a.time) || b.createdAt.localeCompare(a.createdAt));
   const weight = weights[0] ? monText(weights[0].value) : '';
   const ban = data ? feedBanAt(data.events, now) : null;
   const today = dayKeyFor(now);
   const slot = slotIndexOf(today, now) ?? 0;
+  const legacyCath = data?.days.filter(d => d.date <= today).sort((a, b) => b.date.localeCompare(a.date))[0]?.catheter;
+  const cathText = caths.length ? caths.map(c => catheterLine(c, now)).join('; ')
+    : legacyCath && (legacyCath.type || legacyCath.size) ? 'Катетер ' + [legacyCath.type, legacyCath.size].filter(Boolean).join(' ')
+    : data ? 'Катетер не записан' : '';
 
   const save = async (override = false) => {
     if (busy.current) return;
@@ -228,6 +249,10 @@ function RoundForm({ patient, onNext, onDirty, onSaving, onDiscard }: { patient:
         <Choice label="Стул" value={str('stool')} previous={prev('stool')} options={[...pm, ...stoolOptions().map(o => [stoolValue(o.score), stoolValue(o.score)] as [string, string]), ...extra(stoolL)]} onChange={x => set('stool', x)} />
         <Choice label="Аппетит" value={str('appetite')} previous={prev('appetite')} options={pm} onChange={x => set('appetite', x)} />
         <Choice label="Рвота" value={str('vomit')} previous={prev('vomit')} options={[...pm, ...extra(vomitL)]} onChange={x => set('vomit', x)} />
+        {num('glucose', 'Глюкоза, ммоль/л', true)}
+        <Choice label="qSOFA, 0–3" value={str('qsofa')} previous={prev('qsofa')} options={['0', '1', '2', '3'].map(x => [x, x])} onChange={x => set('qsofa', x)} />
+        <Choice label="Катетер" value={str('catheter')} previous={prev('catheter')} options={pm} onChange={x => set('catheter', x)} />
+        <div className="muted small round-cath">{cathText}</div>
       </fieldset>
       {error && <div className="round-error" role="alert">{error}</div>}
       {confirm && <div className="info" role="alert" style={{ marginTop: 10 }}>{confirm.message}

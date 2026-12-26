@@ -1,4 +1,5 @@
 import { QuickMarks, RoundsScreen } from './Rounds';
+import { activeQuickMarks } from '../db/rounds';
 import { useMemo, useState, type ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { createNextDay, createPatientDay, createPlannedDays, db, getDefaultWindow, updateWithLog, type Outcome, type Patient, type PatientDay } from '../db/db';
@@ -93,7 +94,7 @@ export function PatientList({ onOpen, onBoard, onPlan, topRight }: { onOpen: (id
                 </div>
                 {last!.problems && <div className="muted" style={{ marginTop: 6, fontSize: 15 }}>{last!.problems}</div>}
               </button>
-              <QuickMarks patient={p} />
+              <QuickMarks patient={p} active={activeQuickMarks(days, data!.events, p.id, now)} />
               {(() => { const live = matchAnesthesiaForPatient(anesCases, p); return live ? <AnesthesiaLiveBanner c={live} compact onView={() => setViewAnes(live)} /> : null; })()}
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
                 <button className={`sevbtn sev-${severityOf(last) || 'none'}`} onClick={() => setSevDay(last!.id)}>{severityOf(last) ? `Тяжесть: ${severityLabel(severityOf(last)).toLowerCase()}` : 'Тяжесть: не задана'}</button>

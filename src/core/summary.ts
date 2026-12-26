@@ -212,6 +212,7 @@ export function buildSummary(input: {
     ? { id: 'pain', label: 'Боль', value: painScoreText(pain.scale.scaleId, pain.scale.total, pain.scale.totalMax), time: hhmm(pain.time) }
     : { id: 'pain', label: 'Боль', value: '—', time: '' });
   addMon('urine', 'Моча'); addMon('stool', 'Стул'); addMon('appetite', 'Аппетит'); addMon('vomit', 'Рвота');
+  addMon('glucose', 'Глюкоза'); addMon('catheter', 'Катетер'); addMon('qsofa', 'qSOFA');
 
   return { meds, infusions, labs, vitals };
 }
