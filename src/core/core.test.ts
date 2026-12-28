@@ -156,8 +156,8 @@ describe('выбор суток при заведении до 12:00', () => {
   });
   it('подписи: текущие — с 12:00 вчера, следующие — с 12:00 сегодня', () => {
     const [cur, nxt] = admitOptions(morning);
-    expect(cur).toMatchObject({ id: 'current', key: '2026-11-26', title: 'Текущие сутки', detail: 'с 12:00 вчера, 26.11.2026' });
-    expect(nxt).toMatchObject({ id: 'next', key: '2026-11-27', title: 'Следующие сутки', detail: 'с 12:00 сегодня, 27.11.2026' });
+    expect(cur).toMatchObject({ id: 'current', key: '2026-11-26', title: 'На сейчас (до 12:00)', detail: 'сутки 26.11.2026 — пациент уже в ОРИТ, отметки сразу' });
+    expect(nxt).toMatchObject({ id: 'next', key: '2026-11-27', title: 'Заранее с 12:00', detail: 'сутки 27.11.2026 — на следующую смену' });
     expect(admitOptions(early)[0].key).toBe('2026-11-26');
     expect(admitOptions(early)[1].key).toBe('2026-11-27');
     expect(ruDateLong('2026-11-26')).toBe('26.11.2026');

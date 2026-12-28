@@ -9,7 +9,7 @@ import type { OutcomeKind } from '../core/outcome';
 import type { InfKind } from '../core/infusion';
 import { activeOutcome, outcomeLabel, validateOutcome } from '../core/outcome';
 import { buildInfusions } from '../core/infusion';
-import { hhmm, slotStart } from '../core/day';
+import { dayKeyFor, hhmm, slotStart } from '../core/day';
 import { clockIso, clockNow, clockNowMs } from '../core/clock';
 import { diffNorms, emptyNorms, flagsFor, groupOf, type Flag, type NormSet, type NormsData } from '../core/norms';
 import { SYNC_TABLES, stampMs } from '../sync/core';
@@ -273,6 +273,51 @@ export async function createPlannedDays(today: string, next: string): Promise<nu
     await createNextDay(d, next); n++;
   }
   return n;
+}
+
+/** Пациент только с будущим листом: пустой лист переносим на текущие сутки, заполненный оставляем как есть. */
+export async function openFutureDayNow(dayId: string, author: string): Promise<string> {
+  return db.transaction('rw', db.tables, async () => {
+    const day = await db.days.get(dayId);
+    const patient = day ? await db.patients.get(day.patientId) : undefined;
+    if (!day || day.archivedAt || !patient || patient.archivedAt) throw new Error('Лист не найден или скрыт');
+    if (day.closedAt || await activeOutcomeFor(day.patientId)) throw new Error(CLOSED_ERR);
+    const today = dayKeyFor(clockNow());
+    const existing = await dayOnDate(day.patientId, today);
+    if (existing) return existing.id;
+    if (day.date <= today) return day.id;
+    const by = author.trim() || '—';
+    const counts = await Promise.all([
+      db.events.where('patientDayId').equals(day.id).count(),
+      db.prescriptions.where('patientDayId').equals(day.id).count(),
+      db.infEvents.where('patientId').equals(day.patientId).count(),
+      db.photos.where('patientDayId').equals(day.id).count(),
+      db.outcomes.where('patientId').equals(day.patientId).filter(o => o.patientDayId === day.id).count(),
+    ]);
+    // Детерминированный id будущего листа позже может перезаписать createNextDay — такой лист не переносим.
+    const empty = counts.every(c => c === 0) && day.id !== deterministicDayId(day.patientId, day.date);
+    if (empty) {
+      await updateWithLog(db.days, 'сутки', day.id, day, { date: today }, by);
+      return day.id;
+    }
+    const det = deterministicDayId(day.patientId, today);
+    const current: PatientDay = {
+      ...day, id: await db.days.get(det) ? uuid() : det, date: today,
+      handoverNote: '', createdAt: nowIso(), deviceId: deviceId(),
+    };
+    await db.days.add(current);
+    // Новый лист раньше по времени: будущие сутки становятся следующими днями стационара.
+    for (const d of await db.days.where('patientId').equals(day.patientId).toArray()) {
+      if (d.archivedAt || d.date <= today) continue;
+      const n = Number(d.hospitalDay);
+      if (d.hospitalDay && Number.isFinite(n)) await updateWithLog(db.days, 'сутки', d.id, d, { hospitalDay: String(n + 1) }, by);
+    }
+    await db.edits.add({
+      id: uuid(), entity: 'сутки', entityId: current.id, patientDayId: current.id, field: 'создано',
+      oldValue: '', newValue: today, authorInitials: by, at: nowIso(), deviceId: deviceId(),
+    });
+    return current.id;
+  });
 }
 
 /** Мягкое синхронизируемое скрытие ошибочного дубля карты пациента (без DELETE). Пишет аудит в db.edits. */

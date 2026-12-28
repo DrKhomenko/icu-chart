@@ -82,7 +82,11 @@ async function currentDay(patientId: string, at: Date) {
   const day = sorted.find(d => d.date === key);
   const prev = sorted.find(d => d.date < key);
   if (day?.closedAt) throw new Error(CLOSED_ERR);
-  if (!day && !prev) throw new Error('Нет листа текущих суток');
+  if (!day && !prev) {
+    const future = sorted.find(d => d.date > key);
+    if (future) throw new Error('Лист откроется в 12:00');
+    throw new Error('Нет листа текущих суток');
+  }
   return { patient, day, prev, key, all };
 }
 

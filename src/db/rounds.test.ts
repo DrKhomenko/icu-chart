@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createPatientDay, db, saveSingleMon, type Outcome } from './db';
+import { createPatientDay, db, openFutureDayNow, saveSingleMon, type Outcome } from './db';
 import { NeedsConfirm, quickMark, roundPatients, saveRound, undoQuickMark } from './rounds';
 import { buildSummary } from '../core/summary';
 import { buildPrintSheet } from '../core/print';
@@ -8,6 +8,7 @@ import { buildEnoteShiftSummary } from '../core/enoteShift';
 import { setFeedBan } from '../core/feeding';
 import { makeBp } from '../core/vitals';
 import { painScalesFor } from '../core/scales';
+import { admitOptions } from '../core/day';
 import { readGridWindow, saveGridWindow, shiftWindow, windowSlots, windowStart } from '../core/zoom';
 
 const D = '2026-12-01';
@@ -96,6 +97,58 @@ describe('быстрые отметки со списка', () => {
     await db.days.update(day.id, { closedAt: at(14).toISOString() });
     await expect(quickMark(day.patientId, 'urine', 'ТТ')).rejects.toThrow('закрыта');
   });
+});
+
+describe('утренний пациент только с будущим листом', () => {
+  it('объясняет, когда откроется лист, и показывает понятные варианты поступления', async () => {
+    const day = await make('Тест 1', 'собака', '2026-12-02');
+    vi.setSystemTime(at(11, 52, 2));
+    await expect(quickMark(day.patientId, 'urine', 'ТТ')).rejects.toThrow('Лист откроется в 12:00');
+    expect(await db.events.count()).toBe(0);
+    expect(admitOptions(at(11, 52, 2))).toEqual([
+      { id: 'current', key: D, title: 'На сейчас (до 12:00)', detail: 'сутки 01.12.2026 — пациент уже в ОРИТ, отметки сразу' },
+      { id: 'next', key: '2026-12-02', title: 'Заранее с 12:00', detail: 'сутки 02.12.2026 — на следующую смену' },
+    ]);
+    vi.setSystemTime(at(12, 0, 2));
+    expect((await quickMark(day.patientId, 'urine', 'ТТ')).event.patientDayId).toBe(day.id);
+  });
+  it('переносит пустой будущий лист на текущие сутки с записью в журнал', async () => {
+    const day = await make('Тест 1', 'собака', '2026-12-02');
+    vi.setSystemTime(at(11, 52, 2));
+    expect(await openFutureDayNow(day.id, 'ТТ')).toBe(day.id);
+    expect((await db.days.get(day.id))?.date).toBe(D);
+    expect(await db.days.count()).toBe(1);
+    expect(await db.edits.toArray()).toEqual(expect.arrayContaining([
+      expect.objectContaining({ field: 'date', oldValue: '2026-12-02', newValue: D, authorInitials: 'ТТ' }),
+    ]));
+    expect((await quickMark(day.patientId, 'urine', 'ТТ')).event.patientDayId).toBe(day.id);
+  });
+
+  it('для заполненного будущего листа создаёт отдельный текущий и сохраняет все данные', async () => {
+    const day = await make('Тест 1', 'собака', '2026-12-02');
+    vi.setSystemTime(at(11, 52, 2));
+    await saveSingleMon({ day, rowId: 'pulse', slot: 0, value: '90', authorInitials: 'ТТ' });
+    const events = await db.events.toArray();
+    const id = await openFutureDayNow(day.id, 'ТТ');
+    expect(id).not.toBe(day.id);
+    expect(await db.days.get(id)).toMatchObject({ date: D, hospitalDay: '1' });
+    expect(await db.days.get(day.id)).toMatchObject({ date: '2026-12-02', hospitalDay: '2' });
+    expect(await db.events.toArray()).toEqual(events);
+    expect(await openFutureDayNow(day.id, 'ТТ')).toBe(id);
+    expect(await db.days.count()).toBe(2);
+  });
+
+  it('не переносит будущий лист, если в нём есть назначение', async () => {
+    const day = await make('Тест 1', 'собака', '2026-12-02');
+    vi.setSystemTime(at(11, 52, 2));
+    const rx = { id: 'rx-test', patientDayId: day.id, drug: 'Тест', concentration: '', concUnit: '', doseMgKg: '', route: '', frequency: '', slots: [0], windowMin: null, prescribedBy: 'ТТ', createdAt: at(11, 52, 2).toISOString(), deviceId: 'test', cancelledAt: null, cancelledBy: null };
+    await db.prescriptions.add(rx as never);
+    const id = await openFutureDayNow(day.id, '');
+    expect(id).not.toBe(day.id);
+    expect((await db.days.get(day.id))?.date).toBe('2026-12-02');
+    expect(await db.prescriptions.get('rx-test')).toMatchObject(rx);
+  });
+
 });
 
 describe('обход', () => {

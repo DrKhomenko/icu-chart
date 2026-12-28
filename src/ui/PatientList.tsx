@@ -2,10 +2,10 @@ import { QuickMarks, RoundsScreen } from './Rounds';
 import { activeQuickMarks } from '../db/rounds';
 import { useMemo, useState, type ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { createNextDay, createPatientDay, createPlannedDays, db, getDefaultWindow, updateWithLog, type Outcome, type Patient, type PatientDay } from '../db/db';
+import { createNextDay, createPatientDay, openFutureDayNow, createPlannedDays, db, getDefaultWindow, updateWithLog, type Outcome, type Patient, type PatientDay } from '../db/db';
 import { findDuplicatePatients } from '../core/duplicates';
 import { comparePatients, SEVERITIES, severityLabel, severityOf, type Severity } from '../core/severity';
-import { admitOptions, canCreateAdmit, dayKeyFor, needsAdmitChoice, nextDayKey, ruDate, ruDateShort, type AdmitChoice } from '../core/day';
+import { admitOptions, canCreateAdmit, dayKeyFor, ruDateLong, needsAdmitChoice, nextDayKey, ruDate, ruDateShort, type AdmitChoice } from '../core/day';
 import { overdueSplit, overdueText } from '../core/compute';
 import { SPECIES, STATUSES } from '../core/rows';
 import { activeOutcome, outcomeLabel } from '../core/outcome';
@@ -41,6 +41,7 @@ export function PatientList({ onOpen, onBoard, onPlan, topRight }: { onOpen: (id
   const { cases: anesCases } = useAnesthesiaLive();
   const [viewAnes, setViewAnes] = useState<LiveAnesthesiaCase | null>(null);
   const [daysOf, setDaysOf] = useState<string | null>(null);
+  const [openNowError, setOpenNowError] = useState<{ id: string; text: string } | null>(null);
   const today = dayKeyFor(now);
   const plan = nextDayKey(today);
   const win = getDefaultWindow();
@@ -94,13 +95,26 @@ export function PatientList({ onOpen, onBoard, onPlan, topRight }: { onOpen: (id
                 </div>
                 {last!.problems && <div className="muted" style={{ marginTop: 6, fontSize: 15 }}>{last!.problems}</div>}
               </button>
-              <QuickMarks patient={p} active={activeQuickMarks(days, data!.events, p.id, now)} />
+              {last!.date > today ? (
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                  <span className="pill amber">Лист с 12:00</span>
+                  <button type="button" className="btn sec" style={{ minHeight: 44, padding: '0 14px', fontSize: 15 }} onClick={async () => {
+                    try {
+                      setOpenNowError(null);
+                      onOpen(await openFutureDayNow(last!.id, me));
+                    } catch (e) {
+                      setOpenNowError({ id: p.id, text: e instanceof Error ? e.message : String(e) });
+                    }
+                  }}>Открыть на сейчас</button>
+                  {openNowError?.id === p.id && <span className="err" role="alert">{openNowError.text}</span>}
+                </div>
+              ) : <QuickMarks patient={p} active={activeQuickMarks(days, data!.events, p.id, now)} />}
               {(() => { const live = matchAnesthesiaForPatient(anesCases, p); return live ? <AnesthesiaLiveBanner c={live} compact onView={() => setViewAnes(live)} /> : null; })()}
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
                 <button className={`sevbtn sev-${severityOf(last) || 'none'}`} onClick={() => setSevDay(last!.id)}>{severityOf(last) ? `Тяжесть: ${severityLabel(severityOf(last)).toLowerCase()}` : 'Тяжесть: не задана'}</button>
                 {!hasW && <span className="pill amber">Нет веса на эти сутки</span>}
                 {last!.date < today && <button className="link" onClick={async () => { let k = last!.date; while (k < today) k = nextDayKey(k); onOpen((await createNextDay(last!, k)).id); }}>Новые сутки</button>}
-                {planned ? <button className="pill amber" onClick={() => onOpen(planned.id)}>План с 12:00 ›</button>
+                {last!.date > today ? null : planned ? <button className="pill amber" onClick={() => onOpen(planned.id)}>План с 12:00 ›</button>
                   : last!.date === today && <button className="link" onClick={async () => onOpen((await createNextDay(last!, plan)).id)}>План с 12:00</button>}
                 {(() => { const href = normalizePhoneHref(p.ownerPhone); return href ? <a className="phone-chip" href={href} onClick={e => e.stopPropagation()}>📞 {p.ownerPhone}</a> : null; })()}
                 <button className="dayslink" onClick={() => setDaysOf(p.id)}>Все сутки ({days.length})</button>
@@ -224,7 +238,7 @@ function NewPatient({ patients, days, outcomes, allCounts, onOpenExisting, onClo
               </button>
             ))}
           </div>
-          <div className="muted small" style={{ marginTop: 8 }}>{choice ? `Лист откроется ${opts.find(o => o.id === choice)!.detail}.` : 'Сейчас до 12:00. Пока не выбран вариант, лист не создаётся.'}</div>
+          <div className="muted small" style={{ marginTop: 8 }}>{choice ? `Выбрано: ${opts.find(o => o.id === choice)!.title}, сутки ${ruDateLong(opts.find(o => o.id === choice)!.key)}.` : 'Сейчас до 12:00. Пока не выбран вариант, лист не создаётся.'}</div>
         </div> : <Field label="Сутки с 12:00" type="date" value={f.date} onChange={s('date')} />}
         <Field label="День стационара" value={f.hospitalDay} inputMode="numeric" onChange={s('hospitalDay')} />
         <Field label="Ответственный врач" value={f.doctor} onChange={s('doctor')} wide />

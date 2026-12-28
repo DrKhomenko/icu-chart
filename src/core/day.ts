@@ -77,8 +77,8 @@ export function admitOptions(now: Date): [AdmitOption, AdmitOption] {
   const current = dayKeyFor(now);
   const next = nextDayKey(current);
   return [
-    { id: 'current', key: current, title: 'Текущие сутки', detail: `с 12:00 вчера, ${ruDateLong(current)}` },
-    { id: 'next', key: next, title: 'Следующие сутки', detail: `с 12:00 сегодня, ${ruDateLong(next)}` },
+    { id: 'current', key: current, title: 'На сейчас (до 12:00)', detail: 'сутки ' + ruDateLong(current) + ' — пациент уже в ОРИТ, отметки сразу' },
+    { id: 'next', key: next, title: 'Заранее с 12:00', detail: 'сутки ' + ruDateLong(next) + ' — на следующую смену' },
   ];
 }
 /** Можно ли создать лист: до 12:00 без выбранного варианта — нет. */
