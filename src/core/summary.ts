@@ -5,6 +5,7 @@ import { isEmptyValue } from './carry';
 import { rxSlots, stateOf } from './compute';
 import { dayKeyFor, dayStart, hhmm, slotStart } from './day';
 import { NAME_VARIANTS, normalizeDrugName, TRADE_SYNONYMS } from './formulary';
+import { formatProcMl, isProcedure, procTotalMl } from './procedures';
 import { DEFAULT_FREQS, freqByLabel, freqMaxSlots, type Freq } from './freq';
 import { buildInfusions, overlapsDay, rateText } from './infusion';
 import { analyzerLabel } from './lab';
@@ -139,7 +140,7 @@ export function buildSummary(input: {
     const count = planned.length;
     const frequency = rx.freqKind === 'prn' ? 'по требованию' : rx.freqKind === 'cri' ? 'CRI'
       : count ? count + ' р/сут' : (rx.frequency || 'кратность не задана');
-    return { rx, planned, slots, frequency, matched: findDrugs(rx, catalog) };
+    return { rx, planned, slots, frequency, matched: isProcedure(rx) ? [] : findDrugs(rx, catalog) };
   });
 
   const meds: SummaryRx[] = entries.map(({ rx, slots, frequency, matched }) => {
@@ -155,8 +156,10 @@ export function buildSummary(input: {
       const declared = e.rx.freqKind !== 'prn' && e.rx.freqKind !== 'cri' && f && (f.kind === 'timed' || f.kind === 'once') ? (freqMaxSlots(f) ?? 0) : 0;
       return sum + Math.max(e.planned.length, declared) + given;
     }, 0);
-    const checkFrequency = refPerDay != null && rx.freqKind !== 'cri' && total > refPerDay;
-    return { rx, dose: rxDose(rx, input.drugs, input.weightKg), frequency, slots, refPerDay, checkFrequency };
+    const checkFrequency = !isProcedure(rx) && refPerDay != null && rx.freqKind !== 'cri' && total > refPerDay;
+    const procMl = isProcedure(rx) && rx.trackVolume ? procTotalMl(rx.id, events) : 0;
+    const dose = isProcedure(rx) ? [rx.route, procMl > 0 ? `всего ${formatProcMl(procMl)}` : ''].filter(Boolean).join(' · ') : rxDose(rx, input.drugs, input.weightKg);
+    return { rx, dose, frequency, slots, refPerDay, checkFrequency };
   });
 
   const from = dayStart(day.date).getTime(), to = from + 24 * 3600000;

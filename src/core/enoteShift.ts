@@ -1,3 +1,4 @@
+import { formatProcMl, sumProcDoneStringsMl } from './procedures';
 // История за смену врачей для «Анамнез» → «Дополнительная информация» в E-note.
 // Дневная смена 09:00–19:00: утро 09:00–12:00 с листа предыдущих суток, 12:00–19:00 с текущего листа.
 // Ночная смена 19:00–09:00 целиком на текущем листе суток (12:00–11:00).
@@ -96,7 +97,7 @@ export function buildEnoteShiftSummary(cur: PrintSheetModel, prev: PrintSheetMod
       const c: PrintGridRow['cells'][number] | undefined = r.cells[i];
       if (!c) continue;
       if ((r.kind === 'mon' || r.kind === 'lab') && c.kind === 'value' && c.text.trim()) acc.xs.push({ i, text: c.text + (c.sub ? ' ' + c.sub : '') });
-      if ((r.kind === 'rx' || r.kind === 'order') && (c.kind === 'done' || c.kind === 'ord-done')) {
+      if ((r.kind === 'rx' || r.kind === 'proc' || r.kind === 'order') && (c.kind === 'done' || c.kind === 'ord-done')) {
         const t = ((c.sub && /\d:\d/.test(c.sub) ? c.sub : hh(i)) + (c.text && c.text !== '✓' ? ' ' + c.text : '')).trim();
         acc.done.push(t);
       }
@@ -113,6 +114,11 @@ export function buildEnoteShiftSummary(cur: PrintSheetModel, prev: PrintSheetMod
     const own = /(^|·\s)Свой(\s·|$)/.test(r.sub ?? '');
     const sub = (r.sub ?? '').split(' · ').filter(s => !['Свой', 'Списан', 'Ждёт врача'].includes(s)).join(' · ');
     return r.label + (own ? ' (свой)' : '') + (sub ? ' — ' + sub : '') + ' — ' + r.done.join(', ') + (r.cancelled ? ' (далее отменено)' : '');
+  }));
+  block('Манипуляции', all.filter(r => r.kind === 'proc').map(r => {
+    if (!r.done.length) return null;
+    const tot = sumProcDoneStringsMl(r.done);
+    return r.label + ' — ' + r.done.join(', ') + (tot > 0 ? ` (всего ${formatProcMl(tot)})` : '') + (r.cancelled ? ' (далее отменено)' : '');
   }));
   if (!src) {
     const tag = (p: Part) => (parts.length > 1 ? ' (лист ' + ddmmyyyy(p.date) + ')' : '');

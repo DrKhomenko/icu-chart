@@ -1,6 +1,7 @@
 // Черновик списания за смену врачей для ручного копирования в E-note. Ничего не пишет в E-note и в карту.
 // Препараты — по отметкам «выполнено» в смене, включая назначения, отменённые позже при выписке; «Свой» не списывается.
 import type { InfEvent, MarkEvent, Prescription } from '../db/db';
+import { isProcedure } from './procedures';
 import { buildInfusions, infusionTotal } from './infusion';
 import { enoteDrugOf } from './enoteDrugMap';
 import { parseTabQty, isTabletUnit } from './tablets';
@@ -47,7 +48,7 @@ export function givenMarks(rxs: readonly Prescription[], events: readonly MarkEv
   for (const ev of latestRxMarks(events)) {
     if (ev.status !== 'done' || !inRange(ev.time, from, to)) continue;
     const rx = byId.get(ev.rowId);
-    if (!rx || rx.ownerSupply) continue;
+    if (!rx || rx.ownerSupply || isProcedure(rx)) continue;
     out.push({ rx, ev });
   }
   return out;

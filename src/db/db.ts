@@ -89,6 +89,10 @@ export interface Prescription extends Stamp {
   awaitingDoctorConfirm?: boolean;
   confirmedAt?: string | null;
   confirmedBy?: string | null;
+  /** 'proc' — манипуляция (дренаж, небулайзер, обработка ран и т.п.): отдельно от лекарств и списания. */
+  entryKind?: 'rx' | 'proc';
+  /** Для манипуляций с учётом отделяемого (дренаж, мочевой): при отметке вводится объём в мл. */
+  trackVolume?: boolean;
 }
 /** Исход пациента. Не стирается: отмена — пометка voidedAt с причиной и записью в журнале. */
 export interface Outcome extends Stamp {

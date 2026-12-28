@@ -1,3 +1,4 @@
+import { formatProcMarkValue, formatProcMl, isProcedure, PROCEDURE_PRESETS, procTotalMl } from '../core/procedures';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { applyReference, latestNorms, setLastRoute } from '../db/db';
@@ -735,6 +736,130 @@ export function MonCellSheet({ day, rowId, slot, events, feedEvents, species, we
 }
 
 type Draft = Record<string, MonValue | undefined>;
+
+export function ProcSheet({ day, rx, onClose }: { day: PatientDay; rx?: Prescription; onClose: () => void }) {
+  const [me] = useInitials();
+  const freqs: readonly Freq[] = useRefList('freqs');
+  const initCourse: number | 'until' | 'other' = rx?.courseUntilCancel ? 'until' : (rx?.courseLen && !(COURSE_PRESETS as readonly number[]).includes(rx.courseLen) ? 'other' : (rx?.courseLen ?? 1));
+  const [coursePreset, setCoursePreset] = useState<number | 'until' | 'other'>(initCourse);
+  const [courseOther, setCourseOther] = useState(typeof initCourse === 'number' || initCourse === 'until' ? '' : String(rx?.courseLen ?? ''));
+  const [name, setName] = useState(rx?.drug ?? '');
+  const [note, setNote] = useState(rx?.route ?? '');
+  const [trackVolume, setTrackVolume] = useState(!!rx?.trackVolume);
+  const [frequency, setFrequency] = useState(rx?.frequency ?? '');
+  const [prescribedBy, setPrescribedBy] = useState(rx?.prescribedBy ?? me ?? '');
+  const [slots, setSlots] = useState<number[]>(rx?.slots ?? []);
+  const [firstHour, setFirstHour] = useState<number | null>(rx?.courseFirstHour ?? (rx?.slots.length ? HOURS[rx.slots[0]] : null));
+  const [kind, setKind] = useState<Prescription['freqKind']>(rx?.freqKind ?? 'timed');
+  const [confirmCancel, setConfirmCancel] = useState(false);
+  const noSlots = kind === 'prn';
+  const curFreq = freqByLabel(freqs, frequency);
+  const maxSlots = curFreq ? freqMaxSlots(curFreq) : null;
+  const tooManySlots = !noSlots && maxSlots != null && maxSlots > 0 && slots.length > maxSlots;
+  const ok = !!name.trim() && !!prescribedBy.trim() && (slots.length > 0 || noSlots) && !tooManySlots && !!me;
+  const pickFreq = (fr: Freq, hour: number | null) => { setKind(fr.kind); setFrequency(fr.label); setSlots(freqSlots(fr, hour)); };
+  const toggle = (i: number) => setSlots(slots.includes(i) ? slots.filter(x => x !== i) : [...slots, i].sort((a, b) => a - b));
+  const save = async () => {
+    const data = {
+      drug: name.trim(),
+      concentration: '', concUnit: '', doseMgKg: '', doseMg: '', tabQty: '',
+      route: note.trim(),
+      frequency,
+      windowMin: null as number | null,
+      prescribedBy: prescribedBy.trim(),
+      freqKind: kind,
+      slots,
+      entryKind: 'proc' as const,
+      trackVolume: trackVolume ? true : undefined,
+    };
+    const course = parseCourseInput({ preset: coursePreset, other: courseOther });
+    const isMulti = !!(course.courseUntilCancel || (course.courseLen ?? 1) > 1);
+    const custom = curFreq && JSON.stringify(slots) !== JSON.stringify(freqSlots(curFreq, firstHour)) ? slotsToClockHours(slots) : undefined;
+    const courseFields = {
+      courseLen: course.courseUntilCancel ? undefined : (course.courseLen ?? 1),
+      courseUntilCancel: course.courseUntilCancel || undefined,
+      courseFirstHour: firstHour,
+      courseCustomHours: custom,
+    };
+    if (rx) {
+      const editCourse = {
+        ...courseFields,
+        courseUntilCancel: !!course.courseUntilCancel,
+        courseCustomHours: custom ?? [],
+        courseOriginId: rx.courseOriginId ?? rx.id,
+        courseStartDate: rx.courseStartDate ?? rx.courseDate ?? day.date,
+        courseDate: rx.courseDate ?? day.date,
+      };
+      await applyCourseEdit(rx, day, { ...data, ...editCourse }, me, freqs);
+      if (isMulti) await ensureCoursesForPatient(day.patientId, freqs);
+    } else {
+      const rec: Prescription = {
+        id: uuid(), patientDayId: day.id, ...data, createdAt: nowIso(), deviceId: deviceId(), cancelledAt: null, cancelledBy: null,
+        ...courseFields,
+        courseStartDate: day.date, courseDate: day.date,
+      };
+      rec.courseOriginId = rec.id;
+      if (!isMulti) {
+        delete rec.courseLen; delete rec.courseUntilCancel; delete rec.courseOriginId; delete rec.courseStartDate; delete rec.courseDate;
+        delete rec.courseFirstHour; delete rec.courseCustomHours;
+      }
+      await db.prescriptions.add(rec);
+      await db.edits.add({ id: uuid(), entity: 'манипуляция', entityId: rec.id, patientDayId: day.id, field: 'создано', oldValue: '', newValue: rec.drug, authorInitials: me, at: nowIso(), deviceId: deviceId() });
+      if (isMultiDayCourse(rec)) await ensureCoursesForPatient(day.patientId, freqs);
+    }
+    onClose();
+  };
+  const cancelProc = async () => { if (!rx) return; await cancelCourseFrom(rx, day, me); onClose(); };
+  return (
+    <Sheet title={rx ? rx.drug : 'Новая манипуляция'} onClose={onClose}>
+      {rx?.cancelledAt && <div className="info" style={{ marginBottom: 12 }}>Отменено {new Date(rx.cancelledAt).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} · {rx.cancelledBy}</div>}
+      <div className="muted small" style={{ margin: '0 2px 6px' }}>Быстрый выбор</div>
+      <div className="seg wrap" style={{ marginBottom: 12 }}>
+        {PROCEDURE_PRESETS.map(p => (
+          <button key={p.label} type="button" className={name.trim() === p.label ? 'on' : ''} onClick={() => { setName(p.label); setTrackVolume(p.trackVolume); }}>{p.label}</button>
+        ))}
+      </div>
+      <div className="fields">
+        <Field label="Название манипуляции" value={name} onChange={setName} placeholder="Например: Отбор из дренажа (грудной левый)" wide />
+        <Field label="Локализация / заметка (необязательно)" value={note} onChange={setNote} placeholder="Например: левый дренаж, NaCl 0,9% 5 мл…" wide />
+        <Field label="Назначил (инициалы)" value={prescribedBy} onChange={setPrescribedBy} />
+      </div>
+      <label className="rx-flag-row">
+        <input type="checkbox" checked={trackVolume} onChange={e => setTrackVolume(e.target.checked)} />
+        <span><b>Учитывать объём (мл)</b><small className="muted">При отметке спросит количество мл и характер; сумма за сутки и смену посчитается сама.</small></span>
+      </label>
+      <div className="muted small" style={{ margin: '14px 2px 6px' }}>Кратность</div>
+      <div className="seg">{freqs.filter(fr => fr.kind === 'timed').map(fr => <button key={fr.label} type="button" className={frequency === fr.label ? 'on' : ''} onClick={() => pickFreq(fr, firstHour)}>{fr.label}</button>)}</div>
+      <div className="muted small" style={{ margin: '10px 2px 6px' }}>Разово или по требованию</div>
+      <div className="seg">{freqs.filter(fr => fr.kind === 'once' || fr.kind === 'prn').map(fr => <button key={fr.label} type="button" className={frequency === fr.label ? 'on' : ''} onClick={() => pickFreq(fr, firstHour)}>{fr.label}</button>)}</div>
+      {!noSlots && <>
+        <div className="muted small" style={{ margin: '12px 2px 6px' }}>Часы выполнения</div>
+        <div className="seg">{HOURS.map((h, i) => <button key={h} type="button" className={slots.includes(i) ? 'on' : ''} onClick={() => {
+          if (curFreq) { const r = tapHour(slots, curFreq, h); setFirstHour(r.firstHour); setSlots(r.slots); }
+          else toggle(i);
+        }}>{hourLabel(i)}</button>)}</div>
+        {tooManySlots && <div className="err">Для {curFreq!.label} — не более {maxSlots} раз в сутки. Уберите лишние часы.</div>}
+      </>}
+      {noSlots && <div className="info" style={{ marginTop: 10 }}>По требованию: кружков нет, каждое выполнение отмечается в нужный час.</div>}
+      <div className="muted small" style={{ margin: '14px 2px 6px' }}>Курс</div>
+      <div className="seg wrap">
+        {COURSE_PRESETS.map(n => <button key={n} type="button" className={coursePreset === n ? 'on' : ''} onClick={() => setCoursePreset(n)}>{n}</button>)}
+        <button type="button" className={coursePreset === 'until' ? 'on' : ''} onClick={() => setCoursePreset('until')}>до отмены</button>
+        <button type="button" className={coursePreset === 'other' ? 'on' : ''} onClick={() => setCoursePreset('other')}>другое</button>
+      </div>
+      {coursePreset === 'other' && <Field label="Суток курса" value={courseOther} inputMode="numeric" onChange={v => setCourseOther(v.replace(/\D/g, '').slice(0, 2))} placeholder={`2–${COURSE_MAX}`} />}
+      <NeedInitials />
+      <MeLine />
+      <div className="actions sticky-actions">
+        {rx && !rx.cancelledAt && (confirmCancel
+          ? <><button className="btn danger" onClick={cancelProc}>Да, отменить</button><button className="btn" onClick={() => setConfirmCancel(false)}>Не отменять</button></>
+          : <button className="btn danger" onClick={() => setConfirmCancel(true)}>Отменить</button>)}
+        <button className="btn pri" disabled={!ok} onClick={save}>{rx ? 'Сохранить' : 'Добавить'}</button>
+      </div>
+    </Sheet>
+  );
+}
+
 export function QuickEntry({ day, slot, events, feedEvents, species, weightKg, onClose, onSlot }: { species?: string; weightKg?: number | null; day: PatientDay; slot: number; events: MarkEvent[]; feedEvents?: MarkEvent[]; onClose: () => void; onSlot: (s: number) => void }) {
   const [me] = useInitials();
   const norms = useLiveQuery(() => latestNorms(), []);
@@ -949,6 +1074,9 @@ export function MarkSheet({ day, task, rxs, events, weightKg, now, win, onClose,
   const [mode, setMode] = useState<'done' | 'skipped'>('done');
   const [time, setTime] = useState(hhmm(now)); const [timeEdited, setTimeEdited] = useState(false);
   const [doseEdit, setDose] = useState<string | null>(null); const [unitEdit, setUnit] = useState<string | null>(null); const [reason, setReason] = useState('');
+  const [procMl, setProcMl] = useState(''); const [procNote, setProcNote] = useState('');
+  const proc = isProcedure(rx);
+  const procDayMl = proc && rx.trackVolume ? procTotalMl(rx.id, events) : 0;
   const [err, setErr] = useState(''); const [toast, setToast] = useState('');
   const saving = useRef(false);
   const [manualFor, setManualFor] = useState<string | null>(null);
@@ -966,18 +1094,30 @@ export function MarkSheet({ day, task, rxs, events, weightKg, now, win, onClose,
   const fact = mode === 'done' && unit !== 'мл' && unit !== 'таб' ? givenVolume(dose, unit, rx.concentration, rx.concUnit) : null;
   const confirm = async (asPrescribed = false) => {
     if (saving.current) return;
-    const saveDose = asPrescribed && defaultDose ? defaultDose.dose : dose;
-    const saveUnit = asPrescribed && defaultDose ? defaultDose.unit : unit;
     const saveMode = asPrescribed ? 'done' : mode;
     const saveTime = asPrescribed ? hhmm(clockNow()) : time;
-    const e = validateMark({ status: saveMode, reason, authorInitials: me, dose: doseWithUnit(saveDose, saveUnit) }); if (e) { setErr(e); return; }
+    let saveVal: string;
+    if (proc) {
+      if (saveMode === 'done' && rx.trackVolume && !procMl.trim() && !procNote.trim()) {
+        setErr('Укажите объём в мл (можно 0) или заметку'); return;
+      }
+      if (saveMode === 'done' && procMl.trim() && !/^\d+(?:[.,]\d+)?$/.test(procMl.trim())) {
+        setErr('Объём в мл — число, например 12 или 12,5'); return;
+      }
+      saveVal = formatProcMarkValue(procMl, procNote);
+    } else {
+      const saveDose = asPrescribed && defaultDose ? defaultDose.dose : dose;
+      const saveUnit = asPrescribed && defaultDose ? defaultDose.unit : unit;
+      saveVal = doseWithUnit(saveDose, saveUnit);
+    }
+    const e = validateMark({ status: saveMode, reason, authorInitials: me, dose: saveVal }); if (e) { setErr(e); return; }
     if (saveMode === 'done' && !/^([01]?\d|2[0-3]):[0-5]\d$/.test(saveTime)) { setErr('Время в формате ЧЧ:ММ'); return; }
     saving.current = true;
     try {
       const ev = await addEvent({ patientDayId: day.id, kind: 'rx', rowId: rx.id, slot: task.slot, time: asPrescribed ? clockIso() : timeNearSlot(day.date, task.slot, saveTime).toISOString(),
-        value: saveMode === 'done' ? doseWithUnit(saveDose, saveUnit) : null, status: saveMode, reason: saveMode === 'skipped' ? reason.trim() : undefined, authorInitials: me });
+        value: saveMode === 'done' ? saveVal : null, status: saveMode, reason: saveMode === 'skipped' ? reason.trim() : undefined, authorInitials: me });
       const next = nextRxInHour(task, day, rxs, [...events, ev], now, win);
-      if (next) { setToast(`Дальше: ${rxs.find(r => r.id === next.rowId)?.drug}`); setDose(null); setUnit(null); setTime(hhmm(clockNow())); setTimeEdited(false); setReason(''); setMode('done'); setErr(''); setManualFor(null); onNext(next); }
+      if (next) { setToast(`Дальше: ${rxs.find(r => r.id === next.rowId)?.drug}`); setDose(null); setUnit(null); setProcMl(''); setProcNote(''); setTime(hhmm(clockNow())); setTimeEdited(false); setReason(''); setMode('done'); setErr(''); setManualFor(null); onNext(next); }
       else onClose();
     } catch (er) {
       setErr(er instanceof Error ? er.message : String(er));
@@ -991,10 +1131,14 @@ export function MarkSheet({ day, task, rxs, events, weightKg, now, win, onClose,
   return (
     <Sheet key={task.rowId + task.slot} title={`${rx.drug} · ${hourLabel(task.slot)}:00`} onClose={onClose}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}><Dot st={st} /><b style={{ fontSize: 17 }}>{STATE_LABEL[st] || 'не запланировано'}</b></div>
-      <div className="info"><RxLine rx={rx} volume={prescribed?.ok ? prescribed.text : null} />
+      {proc ? <div className="info">
+        <div>{[rx.route, rx.frequency].filter(Boolean).join(' · ') || 'Манипуляция'}</div>
+        <div className="muted small">Назначил: {rx.prescribedBy}</div>
+        {rx.trackVolume && procDayMl > 0 && <div style={{ marginTop: 6 }}>За сутки уже учтено: <b>{formatProcMl(procDayMl)}</b></div>}
+      </div> : <div className="info"><RxLine rx={rx} volume={prescribed?.ok ? prescribed.text : null} />
         <div className="muted small">Назначил: {rx.prescribedBy} · вес дня: {weightKg ? `${String(weightKg).replace('.', ',')} кг` : 'не внесён'}</div>
         {prescribed?.ok && <div style={{ marginTop: 6 }}>К введению: <b>{prescribed.text}</b></div>}
-        {prescribed && !prescribed.ok && <div className="muted small" style={{ marginTop: 6 }}>{prescribed.reason}</div>}</div>
+        {prescribed && !prescribed.ok && <div className="muted small" style={{ marginTop: 6 }}>{prescribed.reason}</div>}</div>}
       {rx.awaitingDoctorConfirm && !rx.cancelledAt ? <>
         <div className="rx-confirm-box" style={{ marginTop: 12 }}>
           <div><b>Назначение ждёт подтверждения врача</b><div className="muted small">Перенесено с прошлого дня. Отметить выполнение нельзя, пока врач не подтвердит.</div></div>
@@ -1012,30 +1156,46 @@ export function MarkSheet({ day, task, rxs, events, weightKg, now, win, onClose,
         {err && <div className="err">{err}</div>}
         <div className="actions"><button className="btn danger" disabled={!me} onClick={voidMark}>Отменить отметку</button></div>
       </> : <>
-        {defaultDose && !mismatch && mode === 'done' && !changed && <button type="button" className="btn ok full mark-quick" disabled={!me} onClick={() => void confirm(true)}>✓ Выполнено · {doseWithUnit(defaultDose.dose, defaultDose.unit)}</button>}
-        {mismatch && <div className="info" style={{ marginTop: 10 }}>Число таблеток и доза в мг в назначении не сходятся — проверьте дозу.</div>}
-        {compact ? <div className="mark-secondary">
-          <button type="button" className="link" onClick={() => setManualFor(markKey)}>Изменить дозу или время</button>
-          <button type="button" className="btn skip" onClick={() => setMode('skipped')}>– Пропущено</button>
-        </div> : <>
-        <div className="seg status" style={{ marginTop: 14 }}>
-          <button className={mode === 'done' ? 'on ok' : ''} onClick={() => setMode('done')}>✓ Сделано</button>
-          <button className={mode === 'skipped' ? 'on skip' : ''} onClick={() => setMode('skipped')}>– Пропущено</button>
-        </div>
-        <div className="fields" style={{ marginTop: 12 }}>
-          {mode === 'done' ? <>
-            <Field label="Время, ЧЧ:ММ" value={time} inputMode="numeric" onChange={x => { setTime(normTime(x)); setTimeEdited(true); setErr(''); }} />
-            <div className="field dosef"><label>Факт. доза (обязательно)</label><div className="dose"><input aria-label="Факт. доза (обязательно)" value={dose} inputMode={fractional ? 'text' : 'decimal'} onChange={e => { setDose(e.target.value); setErr(''); }} placeholder={prescribed?.ok && prescribed.per === 'dose' && unit === 'мл' ? formatMl(prescribed.ml) : unit} /><span className="unit">{unit}</span></div></div>
-            {prescribed?.ok && prescribed.per === 'dose' && <div className="w"><button type="button" className="link" onClick={() => { setUnit('мл'); setDose(formatMl(prescribed.ml)); setErr(''); }}>Вписать {prescribed.text}</button></div>}
-            {fact?.ok && <div className="info w">По введённой дозе: <b>{fact.text}</b></div>}
-            {fact && !fact.ok && <div className="muted small w">{fact.reason}</div>}
-            <div className="w"><div className="seg">{['мл', 'мг', 'мкг', 'ЕД', 'таб'].map(u => <button key={u} className={unit === u ? 'on' : ''} onClick={() => setUnit(u)}>{u}</button>)}</div></div>
-            {fractional && <div className="w"><div className="seg mark-fractions" role="group" aria-label="Доли дозы">{MARK_FRACTIONS.map(t => <button type="button" key={t} className={dose.trim() === t ? 'on' : ''} onClick={() => { setDose(t); setErr(''); }}>{t}</button>)}</div></div>}
-          </> : <Field label="Причина (обязательно)" value={reason} onChange={x => { setReason(x); setErr(''); }} wide autoFocus />}
-        </div>
+        {proc ? <>
+          {!rx.trackVolume && mode === 'done' && !procNote.trim() && !timeEdited && <button type="button" className="btn ok full mark-quick" disabled={!me} onClick={() => void confirm(true)}>✓ Выполнено</button>}
+          <div className="seg status" style={{ marginTop: 14 }}>
+            <button type="button" className={mode === 'done' ? 'on ok' : ''} onClick={() => setMode('done')}>✓ Выполнено</button>
+            <button type="button" className={mode === 'skipped' ? 'on skip' : ''} onClick={() => setMode('skipped')}>– Пропущено</button>
+          </div>
+          <div className="fields" style={{ marginTop: 12 }}>
+            {mode === 'done' ? <>
+              <Field label="Время, ЧЧ:ММ" value={time} inputMode="numeric" onChange={x => { setTime(normTime(x)); setTimeEdited(true); setErr(''); }} />
+              {rx.trackVolume && <div className="field dosef"><label>Объём (мл)</label><div className="dose"><input aria-label="Объём (мл)" value={procMl} inputMode="decimal" autoFocus onChange={e => { setProcMl(e.target.value); setErr(''); }} placeholder="0" /><span className="unit">мл</span></div></div>}
+              <Field label={rx.trackVolume ? 'Характер / заметка' : 'Заметка (необязательно)'} value={procNote} onChange={x => { setProcNote(x); setErr(''); }} placeholder={rx.trackVolume ? 'серозн., геморр., мутн.…' : 'без особенностей…'} wide />
+            </> : <Field label="Причина (обязательно)" value={reason} onChange={x => { setReason(x); setErr(''); }} wide autoFocus />}
+          </div>
+          <NeedInitials />
+        </> : <>
+          {defaultDose && !mismatch && mode === 'done' && !changed && <button type="button" className="btn ok full mark-quick" disabled={!me} onClick={() => void confirm(true)}>✓ Выполнено · {doseWithUnit(defaultDose.dose, defaultDose.unit)}</button>}
+          {mismatch && <div className="info" style={{ marginTop: 10 }}>Число таблеток и доза в мг в назначении не сходятся — проверьте дозу.</div>}
+          {compact ? <div className="mark-secondary">
+            <button type="button" className="link" onClick={() => setManualFor(markKey)}>Изменить дозу или время</button>
+            <button type="button" className="btn skip" onClick={() => setMode('skipped')}>– Пропущено</button>
+          </div> : <>
+          <div className="seg status" style={{ marginTop: 14 }}>
+            <button className={mode === 'done' ? 'on ok' : ''} onClick={() => setMode('done')}>✓ Сделано</button>
+            <button className={mode === 'skipped' ? 'on skip' : ''} onClick={() => setMode('skipped')}>– Пропущено</button>
+          </div>
+          <div className="fields" style={{ marginTop: 12 }}>
+            {mode === 'done' ? <>
+              <Field label="Время, ЧЧ:ММ" value={time} inputMode="numeric" onChange={x => { setTime(normTime(x)); setTimeEdited(true); setErr(''); }} />
+              <div className="field dosef"><label>Факт. доза (обязательно)</label><div className="dose"><input aria-label="Факт. доза (обязательно)" value={dose} inputMode={fractional ? 'text' : 'decimal'} onChange={e => { setDose(e.target.value); setErr(''); }} placeholder={prescribed?.ok && prescribed.per === 'dose' && unit === 'мл' ? formatMl(prescribed.ml) : unit} /><span className="unit">{unit}</span></div></div>
+              {prescribed?.ok && prescribed.per === 'dose' && <div className="w"><button type="button" className="link" onClick={() => { setUnit('мл'); setDose(formatMl(prescribed.ml)); setErr(''); }}>Вписать {prescribed.text}</button></div>}
+              {fact?.ok && <div className="info w">По введённой дозе: <b>{fact.text}</b></div>}
+              {fact && !fact.ok && <div className="muted small w">{fact.reason}</div>}
+              <div className="w"><div className="seg">{['мл', 'мг', 'мкг', 'ЕД', 'таб'].map(u => <button key={u} className={unit === u ? 'on' : ''} onClick={() => setUnit(u)}>{u}</button>)}</div></div>
+              {fractional && <div className="w"><div className="seg mark-fractions" role="group" aria-label="Доли дозы">{MARK_FRACTIONS.map(t => <button type="button" key={t} className={dose.trim() === t ? 'on' : ''} onClick={() => { setDose(t); setErr(''); }}>{t}</button>)}</div></div>}
+            </> : <Field label="Причина (обязательно)" value={reason} onChange={x => { setReason(x); setErr(''); }} wide autoFocus />}
+          </div>
+          </>}
+          <NeedInitials />
+          {mode === 'done' && !dose.trim() && <div className="muted small" style={{ marginTop: 8 }}>Укажите фактическую дозу или объём</div>}
         </>}
-        <NeedInitials />
-        {mode === 'done' && !dose.trim() && <div className="muted small" style={{ marginTop: 8 }}>Укажите фактическую дозу или объём</div>}
         {err && <div className="err">{err}</div>}
         <MeLine />
         {!compact && <div className="actions"><button className={`btn ${mode === 'done' ? 'ok' : 'skip'}`} disabled={!me || (mode === 'done' && !dose.trim())} onClick={() => void confirm()}>Подтвердить</button></div>}

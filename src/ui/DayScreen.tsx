@@ -36,7 +36,7 @@ import { AnesSheet, AnesStartSheet, anesButtonLabel } from './AnesthesiaSheets';
 import { activeAnes, anesForDay, anesSpanText, liveAnes, type AnesSeg } from '../core/anesthesia';
 import { matchAnesthesiaForPatient } from '../core/anesthesiaLive';
 import { AnesthesiaLiveBanner, AnesthesiaLiveSheet, useAnesthesiaLive } from './AnesthesiaLiveView';
-import { FreqSheet, HeaderSheet, LabSheet, MarkSheet, MonCellSheet, QuickEntry, RxSheet, BlockSheet, ShiftCommentCard, WeightSheet } from './sheets';
+import { FreqSheet, HeaderSheet, LabSheet, MarkSheet, MonCellSheet, QuickEntry, ProcSheet, RxSheet, BlockSheet, ShiftCommentCard, WeightSheet } from './sheets';
 import { wardLabel, wardMoveText, wardOf } from '../core/ward';
 import { CONSCIOUSNESS_SCALE_ID } from '../core/scales';
 import { CatheterCard, CatheterRemoveSheet, CatheterSheet, PainQuickSheet } from './PainCath';
@@ -46,9 +46,10 @@ import { FluidsCard, FluidsSheet } from './FluidsSheet';
 import { DaySummary } from './DaySummary';
 import { labsBadgeText, pendingLabs } from '../core/summary';
 import { feedBanAt, feedBanLabel } from '../core/feeding';
+import { formatProcMl, isProcedure, parseProcVolumeMl, procTotalMl } from '../core/procedures';
 
 export type Open =
-  | { t: 'header' } | { t: 'weight' } | { t: 'freq'; rowId: string } | { t: 'rx'; rx?: Prescription }
+  | { t: 'header' } | { t: 'weight' } | { t: 'freq'; rowId: string } | { t: 'rx'; rx?: Prescription } | { t: 'proc'; rx?: Prescription }
   | { t: 'hour'; slot: number } | { t: 'orderNew'; slot: number; type?: string } | { t: 'order'; id: string }
   | { t: 'quick'; slot: number } | { t: 'mon'; rowId: string; slot: number } | { t: 'mark'; task: Task } | { t: 'lab'; slot: number } | { t: 'inf'; infusionId: string | null; focusOrderId?: string } | { t: 'outcome' } | { t: 'diet' } | { t: 'days' }
   | { t: 'photo'; scope: 'patient' | 'row'; slot?: number; caption?: string }
@@ -217,6 +218,7 @@ export function DayScreen({ dayId, onBack, onOpen, topRight, target }: { dayId: 
           <div style={{ marginTop: 10, display: 'flex', gap: 16, alignItems: 'center', flexWrap: 'wrap' }}><button className="link" onClick={() => setOpen({ t: 'header' })}>Изменить шапку</button>
             {!locked && <button className="link" type="button" onClick={() => setOpen({ t: 'pain' })}>Боль</button>}
             {!locked && <button className="link" type="button" onClick={() => setOpen({ t: 'cath' })}>Катетер</button>}
+            {!locked && <button className="link" type="button" onClick={() => setOpen({ t: 'proc' })}>+ Манипуляция</button>}
             {(!locked || anesActive) && <button className="link" type="button" onClick={() => setOpen(anesActive ? { t: 'anes', id: anesActive.id } : { t: 'anesStart' })}>{anesButtonLabel(anesActive)}</button>}
             <button className="link" type="button" onClick={onPrint} aria-label="Печать или сохранить как PDF">PDF</button>
             <button className="link" type="button" onClick={() => setEnote(true)}>В E-note</button>
@@ -374,6 +376,8 @@ function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen, infViews, 
   const captions = [...new Map(rowPhotos.sort((a, b) => a.createdAt.localeCompare(b.createdAt)).map(p => [p.caption.toLowerCase(), p.caption])).values()];
   const freqText = (id: string) => rowFreqLabel(day.rowFreq[id]).full;
   const freqShort = (id: string) => rowFreqLabel(day.rowFreq[id]).short;
+  const drugRxs = rxs.filter(r => !isProcedure(r));
+  const procRxs = rxs.filter(isProcedure);
   return (
     <div className="grid-window" data-window={gridWindow}>
       <div className="grid-window-bar">
@@ -417,8 +421,8 @@ function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen, infViews, 
           </div>
         ))}
         <div className="gr sec"><div className="gl" style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>Назначения<button className="add" style={{ fontSize: 22, lineHeight: 1, padding: '0 6px' }} aria-label="Добавить назначение" onClick={() => setOpen({ t: 'rx' })}>+</button></div>{slots.map(i => <div key={i} className={nc(i)} style={{ minHeight: 34 }} />)}</div>
-        {rxs.length === 0 && <div className="gr"><button className="gl" onClick={() => setOpen({ t: 'rx' })}><span className="n add">+ Назначение</span></button>{slots.map(i => <div key={i} className={nc(i)} />)}</div>}
-        {rxs.map(rx => {
+        {drugRxs.length === 0 && <div className="gr"><button className="gl" onClick={() => setOpen({ t: 'rx' })}><span className="n add">+ Назначение</span></button>{slots.map(i => <div key={i} className={nc(i)} />)}</div>}
+        {drugRxs.map(rx => {
           const last = isMultiDayCourse(rx) && isLastCourseDay(rx, day.date, day.date);
           const cnt = courseCounterText(rx, day.date, day.date);
           const wchg = weightChanged(rx, weightKg);
@@ -449,6 +453,38 @@ function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen, infViews, 
               return (
                 <button key={i} className={nc(i, kindx === 'cri' ? 'criband' : '')} disabled={kindx === 'cri' || (kindx !== 'prn' && !planned && st === 'none')} onClick={() => setOpen({ t: 'mark', task: t })} aria-label={`${rx.drug} ${hourLabel(i)}`}>
                   <Dot st={st} />
+                  {m && <span className="sub">{m.authorInitials}</span>}
+                  {m && st === 'done' && <span className="sub">{hhmm(m.time)}</span>}
+                  {m && m.lateEntry && <span className="sub late-note">{lateEntryText(m).split(' · ').map((x, k) => <span key={k}>{x}</span>)}</span>}
+                </button>
+              );
+            })}
+          </div>
+        );})}
+        {procRxs.length > 0 && <div className="gr sec"><div className="gl" style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>Манипуляции<button className="add" disabled={locked} style={{ fontSize: 22, lineHeight: 1, padding: '0 6px' }} aria-label="Добавить манипуляцию" onClick={() => setOpen({ t: 'proc' })}>+</button></div>{slots.map(i => <div key={i} className={nc(i)} style={{ minHeight: 34 }} />)}</div>}
+        {procRxs.map(rx => {
+          const last = isMultiDayCourse(rx) && isLastCourseDay(rx, day.date, day.date);
+          const cnt = courseCounterText(rx, day.date, day.date);
+          const tot = rx.trackVolume ? procTotalMl(rx.id, events) : 0;
+          const sub = [rx.route, rx.frequency, tot > 0 ? `всего ${formatProcMl(tot)}` : ''].filter(Boolean).join(' · ');
+          return (
+          <div className={`gr ${last ? 'course-last' : ''}`} key={rx.id} data-row={`proc:${rx.id}`} data-rxdrug={rx.drug}>
+            <button className={`gl ${rx.cancelledAt ? 'cx' : ''}`} onClick={() => setOpen({ t: 'proc', rx })}>
+              <span className="n">{rx.drug}</span>
+              {cnt ? <span className="tag course-tag">{cnt}{last ? ' · последние сутки' : ''}</span> : null}
+              {sub ? <span className="s rxl">{sub}</span> : null}
+            </button>
+            {rx.freqKind === 'prn' && <div className="bandlab"><span>по требованию</span></div>}
+            {slots.map(i => {
+              const planned = rxSlots(rx, day.date).includes(i);
+              const kindx = rx.freqKind;
+              const t: Task = { kind: 'rx', rowId: rx.id, slot: i };
+              const st = stateOf(t, day, rxs, events, now, win);
+              const m = st === 'done' || st === 'skipped' ? events.filter(e => e.kind === 'rx' && e.rowId === rx.id && e.slot === i).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] : null;
+              const ml = m && st === 'done' ? parseProcVolumeMl(m.value) : null;
+              return (
+                <button key={i} className={nc(i, ml != null ? 'txt' : '')} disabled={kindx !== 'prn' && !planned && st === 'none'} onClick={() => setOpen({ t: 'mark', task: t })} aria-label={`${rx.drug} ${hourLabel(i)}`}>
+                  {ml != null ? <span>{formatProcMl(ml)}</span> : <Dot st={st} />}
                   {m && <span className="sub">{m.authorInitials}</span>}
                   {m && st === 'done' && <span className="sub">{hhmm(m.time)}</span>}
                   {m && m.lateEntry && <span className="sub late-note">{lateEntryText(m).split(' · ').map((x, k) => <span key={k}>{x}</span>)}</span>}
@@ -504,6 +540,7 @@ function Sheets(p: { catheters: CatheterView[]; anesEvents: MarkEvent[]; outcome
     case 'weight': return <WeightSheet day={p.day} onClose={close} />;
     case 'freq': return <FreqSheet day={p.day} rowId={open.rowId} onClose={close} />;
     case 'rx': return <RxSheet day={p.day} rx={open.rx} species={p.patient?.species} weightKg={p.weightKg} onClose={close} />;
+    case 'proc': return <ProcSheet day={p.day} rx={open.rx} onClose={close} />;
     case 'anesStart': return <AnesStartSheet day={p.day} patient={p.patient} events={p.events} onClose={close} />;
     case 'anes': return <AnesSheet key={open.id} day={p.day} events={p.anesEvents} anesId={open.id} onClose={close} />;
     case 'hour': return <HourMenu key={open.slot} slot={open.slot} events={p.events} now={p.now} win={p.win} onClose={close} onQuick={() => setOpen({ t: 'quick', slot: open.slot })} onOrder={() => setOpen({ t: 'orderNew', slot: open.slot })} onPain={() => setOpen({ t: 'pain', slot: open.slot })} onMind={() => setOpen({ t: 'scale', scaleId: CONSCIOUSNESS_SCALE_ID })} onOpenOrder={id => setOpen({ t: 'order', id })} />;
@@ -635,8 +672,8 @@ function InfLane({ v, day, now, weightKg, win, rateOrders, nc, slots, setOpen }:
 function BillingCard({ day, rxs, locked, setOpen }: { day: PatientDay; rxs: Prescription[]; locked: boolean; setOpen: (o: Open) => void }) {
   const [me] = useInitials();
   const [collapsed, setCollapsed] = useState(false);
-  const clinicRxs = rxs.filter(r => !r.cancelledAt && !r.ownerSupply);
-  const ownerRxs = rxs.filter(r => !r.cancelledAt && !!r.ownerSupply);
+  const clinicRxs = rxs.filter(r => !r.cancelledAt && !r.ownerSupply && !isProcedure(r));
+  const ownerRxs = rxs.filter(r => !r.cancelledAt && !!r.ownerSupply && !isProcedure(r));
   if (clinicRxs.length === 0 && ownerRxs.length === 0) return null;
   const billedCount = clinicRxs.filter(r => r.billed).length;
   const toggle = async (rx: Prescription) => {

@@ -47,6 +47,8 @@ function copyOnDay(src: Prescription, day: PatientDay, freqs: readonly Freq[], s
     courseFirstHour: src.courseFirstHour ?? (src.slots.length ? slotsToClockHours(src.slots)[0] ?? null : null),
     courseCustomHours: sanitizeCustomHours(src, freqs), weightKgAtStart: src.weightKgAtStart,
     ownerSupply: src.ownerSupply ? true : undefined,
+    entryKind: src.entryKind,
+    trackVolume: src.trackVolume ? true : undefined,
     courseRequireDoctorConfirm: src.courseRequireDoctorConfirm ? true : undefined,
     awaitingDoctorConfirm: day.date !== start && src.courseRequireDoctorConfirm ? true : undefined,
   };

@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import type { InfEvent, MarkEvent, PatientDay, Prescription } from '../db/db';
 import { buildSummary } from '../core/summary';
+import { isProcedure } from '../core/procedures';
 import type { Drug } from '../core/reference';
 import type { Freq } from '../core/freq';
 import type { CellState } from '../core/state';
@@ -18,6 +19,8 @@ export function DaySummary({ day, rxs, events, infEvents, drugs, freqs, weightKg
   weightKg: number | null; now: Date; win: number | null; locked: boolean; feedBan: string; setOpen: (o: Open) => void;
 }) {
   const s = useMemo(() => buildSummary({ day, rxs, events, infEvents, drugs, freqs, weightKg, now, win }), [day, rxs, events, infEvents, drugs, freqs, weightKg, now, win]);
+  const drugMeds = s.meds.filter(m => !isProcedure(m.rx));
+  const procMeds = s.meds.filter(m => isProcedure(m.rx));
   return (
     <div className="card summary" id="day-summary">
       {(day.allergies?.trim() || day.attention?.trim() || feedBan) && <div className="sum-row">
@@ -26,8 +29,8 @@ export function DaySummary({ day, rxs, events, infEvents, drugs, freqs, weightKg
         {feedBan && <div><b>{feedBan}</b></div>}
       </div>}
       <h2>Назначения</h2>
-      {s.meds.length === 0 && <div className="sum-row muted">—</div>}
-      {s.meds.map(m => (
+      {drugMeds.length === 0 && <div className="sum-row muted">—</div>}
+      {drugMeds.map(m => (
         <div className="sum-row" key={m.rx.id}>
           <div className="sum-line">
             <button type="button" className="sum-name" disabled={locked} onClick={() => setOpen({ t: 'rx', rx: m.rx })}>{m.rx.drug}</button>
@@ -45,6 +48,24 @@ export function DaySummary({ day, rxs, events, infEvents, drugs, freqs, weightKg
           ))}</div>}
         </div>
       ))}
+      {procMeds.length > 0 && <>
+        <h2>Манипуляции</h2>
+        {procMeds.map(m => (
+          <div className="sum-row" key={m.rx.id}>
+            <div className="sum-line">
+              <button type="button" className="sum-name" disabled={locked} onClick={() => setOpen({ t: 'proc', rx: m.rx })}>{m.rx.drug}</button>
+              <span>{[m.dose, m.frequency].filter(Boolean).join(' · ')}</span>
+            </div>
+            {m.slots.length > 0 && <div className="sum-slots">{m.slots.map(x => (
+              <button type="button" key={x.slot} className={'sum-slot ' + x.state} disabled={locked}
+                aria-label={m.rx.drug + ' ' + x.time}
+                onClick={() => setOpen({ t: 'mark', task: { kind: 'rx', rowId: m.rx.id, slot: x.slot } })}>
+                {stateText(x.state, x.time, x.actual)}
+              </button>
+            ))}</div>}
+          </div>
+        ))}
+      </>}
       <h2>Инфузии</h2>
       {s.infusions.length === 0 && <div className="sum-row muted">—</div>}
       {s.infusions.map((v, i) => (

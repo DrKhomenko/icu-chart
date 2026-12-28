@@ -2,6 +2,7 @@
 import { HOURS } from './day';
 import type { PrintCell, PrintGridRow, PrintSheetModel } from './print';
 import type { MarkEvent, Prescription } from '../db/db';
+import { formatProcMl, isProcedure, sumProcDoneStringsMl } from './procedures';
 
 const hh = (i: number) => String(HOURS[i]).padStart(2, '0') + ':00';
 const filled = (r: PrintGridRow) => r.cells.map((c, i) => ({ c, i })).filter(x => x.c.kind === 'value' && x.c.text.trim());
@@ -54,6 +55,12 @@ export function buildEnoteDaySummary(m: PrintSheetModel, date: string): string {
     const sub = (r.sub ?? '').split(' · ').filter(s => !['Свой', 'Списан', 'Ждёт врача'].includes(s)).join(' · ');
     return r.label + (own ? ' (свой)' : '') + (sub ? ' — ' + sub : '') + ' — ' + t.join(', ') + (r.cancelled ? ' (далее отменено)' : '');
   }));
+  block('Манипуляции', m.gridRows.filter(r => r.kind === 'proc').map(r => {
+    const t = doneTimes(r.cells);
+    if (!t.length) return null;
+    const tot = sumProcDoneStringsMl(t);
+    return r.label + ' — ' + t.join(', ') + (tot > 0 ? ` (всего ${formatProcMl(tot)})` : '') + (r.cancelled ? ' (далее отменено)' : '');
+  }));
   block('Инфузии (ИПС)', [...m.infusions.map(i => [i.solution, i.detail, i.mlText && 'за сутки ' + i.mlText].filter(Boolean).join(' — ')), m.infusions.length && m.infusionSum ? 'Итого жидкости за сутки: ' + m.infusionSum : null, m.infusions.length ? m.infusionNote : null]);
   block('Жидкостная терапия', m.fluids ?? []);
   block('Катетеры', m.catheters ?? []);
@@ -71,7 +78,7 @@ export function buildEnoteBillingSummary(rxs: Prescription[], m: Pick<PrintSheet
     if (!b || e.createdAt > b.createdAt) latest.set(k, e);
   }
   for (const e of latest.values()) if (e.status === 'done') given.add(e.rowId);
-  const lines = rxs.filter(r => !r.ownerSupply && (!r.cancelledAt || given.has(r.id))).map(r => '— ' + r.drug + ([r.route, r.frequency].filter(Boolean).length ? ' (' + [r.route, r.frequency].filter(Boolean).join(', ') + ')' : '') + (r.billed ? ' — списан' : ''));
+  const lines = rxs.filter(r => !r.ownerSupply && !isProcedure(r) && (!r.cancelledAt || given.has(r.id))).map(r => '— ' + r.drug + ([r.route, r.frequency].filter(Boolean).length ? ' (' + [r.route, r.frequency].filter(Boolean).join(', ') + ')' : '') + (r.billed ? ' — списан' : ''));
   for (const i of m.infusions) lines.push('— ' + i.solution + (i.mlText ? ' — ' + i.mlText : ''));
   return lines.length ? 'К списанию:\n' + lines.join('\n') : '';
 }

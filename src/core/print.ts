@@ -15,6 +15,7 @@ import { MON_ROWS, MON_ROW_BY_ID } from './rows';
 import { resultDetails, scaleById } from './scales';
 import { severityLabel, severityOf } from './severity';
 import { labeledDrugName } from './formulary';
+import { formatProcMl, isProcedure, procTotalMl } from './procedures';
 import { feedBanInSlot, FEED_MON_ROW, legacyFeedingOther, withLegacyFeeding } from './feeding';
 import { rxVolume } from './volume';
 import { anesForDay, anesSpanText } from './anesthesia';
@@ -84,7 +85,7 @@ export interface PrintCell {
 
 export interface PrintGridRow {
   id: string;
-  kind: 'section' | 'mon' | 'lab' | 'rx' | 'order' | 'anes';
+  kind: 'section' | 'mon' | 'lab' | 'rx' | 'proc' | 'order' | 'anes';
   label: string;
   sub?: string;
   cells: PrintCell[];
@@ -253,7 +254,7 @@ export function compactCellText(full: string, rowId = ''): string {
 }
 
 export function rowHasEntry(row: PrintGridRow): boolean {
-  if (row.kind === 'section' || row.kind === 'rx') return true;
+  if (row.kind === 'section' || row.kind === 'rx' || row.kind === 'proc') return true;
   if (row.kind === 'order') return row.cells.some(c => c.kind !== 'empty');
   if (row.kind === 'anes') return row.cells.some(c => c.kind === 'anes');
   return row.cells.some(c => c.kind === 'value' || c.kind === 'done' || c.kind === 'skipped' || c.kind === 'overdue' || !!c.text);
@@ -437,8 +438,10 @@ export function buildPrintSheet(input: {
       gridRows.push({ id: `ord-${t.id}`, kind: 'order', label: t.rowLabel, cells });
     }
   }
+  const drugRxs = rxs.filter(r => !isProcedure(r));
+  const procRxs = rxs.filter(isProcedure);
   gridRows.push({ id: 'sec-rx', kind: 'section', label: 'Назначения', cells: emptyCells() });
-  for (const rx of rxs) {
+  for (const rx of drugRxs) {
     const planned = rxSlots(rx, day.date);
     const cells = Array.from({ length: SLOTS }, (_, i) => {
       const e = latest.get(`rx|${rx.id}|${i}`);
@@ -461,6 +464,37 @@ export function buildPrintSheet(input: {
       cancelled: !!rx.cancelledAt,
       lastCourseDay: last,
     });
+  }
+
+  if (procRxs.length > 0) {
+    gridRows.push({ id: 'sec-proc', kind: 'section', label: 'Манипуляции', cells: emptyCells() });
+    for (const rx of procRxs) {
+      const planned = rxSlots(rx, day.date);
+      const cells = Array.from({ length: SLOTS }, (_, i) => {
+        const e = latest.get(`rx|${rx.id}|${i}`);
+        const st = planned.includes(i) && !(e && e.status !== 'void')
+          ? stateOf({ kind: 'rx', rowId: rx.id, slot: i }, day, rxs, events, now, defaultWindow)
+          : 'none';
+        const c = rxCell(e, planned.includes(i), st, i);
+        if (e && e.status === 'done' && e.value && String(e.value).trim() && String(e.value).trim() !== '✓') {
+          return { ...c, text: String(e.value).trim() };
+        }
+        return c;
+      });
+      const cnt = courseCounterText(rx, day.date, startDateOf(rx, day.date));
+      const last = isMultiDayCourse(rx) && isLastCourseDay(rx, day.date, startDateOf(rx, day.date));
+      const tot = rx.trackVolume ? procTotalMl(rx.id, events) : 0;
+      const parts = [rx.route, rx.frequency, tot > 0 ? `всего ${formatProcMl(tot)}` : '', cnt ? (last ? `${cnt} · последние сутки` : cnt) : '', rx.cancelledAt ? 'отменено' : ''].filter(Boolean);
+      gridRows.push({
+        id: `proc-${rx.id}`,
+        kind: 'proc',
+        label: rx.drug,
+        sub: parts.join(' · ') || undefined,
+        cells,
+        cancelled: !!rx.cancelledAt,
+        lastCourseDay: last,
+      });
+    }
   }
 
   const dayFrom = /* 12:00 */ ((): number => {
@@ -647,7 +681,7 @@ function cellLong(c: PrintCell): boolean {
 function rowHeight(row: PrintGridRow): number {
   if (row.kind === 'section') return SECTION_H;
   const long = row.cells.some(cellLong) || (row.sub?.length ?? 0) > 40;
-  if (row.kind === 'rx') return long ? 10 : RX_ROW_H;
+  if (row.kind === 'rx' || row.kind === 'proc') return long ? 10 : RX_ROW_H;
   if (row.kind === 'order') return row.cells.some(c => c.note) ? 15 : RX_ROW_H;
   if (row.kind === 'anes') return row.cells.some(c => c.sub) || (row.sub?.length ?? 0) > 40 ? 10.5 : MON_ROW_H;
   return long ? 10.5 : MON_ROW_H;
