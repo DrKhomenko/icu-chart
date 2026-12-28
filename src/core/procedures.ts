@@ -16,6 +16,8 @@ export const PROCEDURE_PRESETS: readonly ProcedurePreset[] = [
   { label: 'Уход за мочевым', trackVolume: false },
   { label: 'Клизма', trackVolume: false },
   { label: 'Фото / видео владельцам', trackVolume: false },
+  { label: 'УЗИ', trackVolume: false },
+  { label: 'ЭхоКГ', trackVolume: false },
 ];
 
 export function isProcedure(rx: Pick<Prescription, 'entryKind'> | null | undefined): boolean {

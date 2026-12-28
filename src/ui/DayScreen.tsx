@@ -221,7 +221,6 @@ export function DayScreen({ dayId, onBack, onOpen, topRight, target }: { dayId: 
           <div style={{ marginTop: 10, display: 'flex', gap: 16, alignItems: 'center', flexWrap: 'wrap' }}><button className="link" onClick={() => setOpen({ t: 'header' })}>Изменить шапку</button>
             {!locked && <button className="link" type="button" onClick={() => setOpen({ t: 'pain' })}>Боль</button>}
             {!locked && <button className="link" type="button" onClick={() => setOpen({ t: 'cath' })}>Катетер</button>}
-            {!locked && <button className="link" type="button" onClick={() => setOpen({ t: 'proc' })}>+ Манипуляция</button>}
             {(!locked || anesActive) && <button className="link" type="button" onClick={() => setOpen(anesActive ? { t: 'anes', id: anesActive.id } : { t: 'anesStart' })}>{anesButtonLabel(anesActive)}</button>}
             <button className="link" type="button" onClick={onPrint} aria-label="Печать или сохранить как PDF">PDF</button>
             <button className="link" type="button" onClick={() => setEnote(true)}>В E-note</button>

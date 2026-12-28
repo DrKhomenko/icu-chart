@@ -32,8 +32,10 @@ const mkEv = (over: Partial<MarkEvent>): MarkEvent => ({
 });
 
 describe('procedures', () => {
-  it('lists all 7 approved presets with drain tracking volume by default', () => {
-    expect(PROCEDURE_PRESETS).toHaveLength(7);
+  it('lists all 9 approved presets with drain tracking volume by default', () => {
+    expect(PROCEDURE_PRESETS).toHaveLength(9);
+    expect(PROCEDURE_PRESETS).toContainEqual({ label: 'УЗИ', trackVolume: false });
+    expect(PROCEDURE_PRESETS).toContainEqual({ label: 'ЭхоКГ', trackVolume: false });
     expect(PROCEDURE_PRESETS[0]).toEqual({ label: 'Отбор из дренажа', trackVolume: true });
     expect(PROCEDURE_PRESETS.map(p => p.label)).toContain('Небулайзер / ингаляция');
     expect(PROCEDURE_PRESETS.map(p => p.label)).toContain('Фото / видео владельцам');
