@@ -5,7 +5,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { createNextDay, createPatientDay, openFutureDayNow, createPlannedDays, db, getDefaultWindow, updateWithLog, type Outcome, type Patient, type PatientDay } from '../db/db';
 import { findDuplicatePatients } from '../core/duplicates';
 import { comparePatients, SEVERITIES, severityLabel, severityOf, type Severity } from '../core/severity';
-import { admitOptions, canCreateAdmit, dayKeyFor, ruDateLong, needsAdmitChoice, nextDayKey, ruDate, ruDateShort, type AdmitChoice } from '../core/day';
+import { admitStart, dayDisplayStart, dayKeyFor, nextDayKey, ruDate, ruDateShort } from '../core/day';
 import { overdueSplit, overdueText } from '../core/compute';
 import { SPECIES, STATUSES } from '../core/rows';
 import { activeOutcome, outcomeLabel } from '../core/outcome';
@@ -20,6 +20,7 @@ import { WardField } from './sheets';
 import { matchAnesthesiaForPatient, type LiveAnesthesiaCase } from '../core/anesthesiaLive';
 import { AnesthesiaLiveBanner, AnesthesiaLiveSheet, useAnesthesiaLive } from './AnesthesiaLiveView';
 import { isPlannedPatient, normalizePhoneHref, type PatientAdmissionStatus } from '../core/patientMeta';
+import { clockNow } from '../core/clock';
 import type { PatientCardDraft } from '../core/patientCardOcr';
 import { PatientPhotoFill, photoFieldClass, type PhotoFieldKey, type PhotoFieldMap } from './PatientPhotoFill';
 import { labsBadgeText, pendingLabs } from '../core/summary';
@@ -91,7 +92,7 @@ export function PatientList({ onOpen, onBoard, onPlan, topRight }: { onOpen: (id
                   {last!.status && <span className="tag st">{last!.status}</span>}
                   {p.code && <span className="tag">{p.code}</span>}
                   <span className="tag">День {last!.hospitalDay || '—'}</span>
-                  <span className="tag">{ruDate(last!.date)}</span>
+                  <span className="tag">{dayTag(last!)}</span>
                 </div>
                 {last!.problems && <div className="muted" style={{ marginTop: 6, fontSize: 15 }}>{last!.problems}</div>}
               </button>
@@ -174,13 +175,16 @@ export function PatientList({ onOpen, onBoard, onPlan, topRight }: { onOpen: (id
   );
 }
 
+/** Дата на карточке: у короткого Дня 1 — настоящая календарная дата начала и час, а не ключ суток (до 12:00 это вчера). */
+function dayTag(d: PatientDay): string {
+  const st = dayDisplayStart(d.date, d.startSlot);
+  return st ? `${ruDate(st.date)} · с ${String(st.hour).padStart(2, '0')}:00` : ruDate(d.date);
+}
+
 function NewPatient({ patients, days, outcomes, allCounts, onOpenExisting, onClose, onCreated, now }: {
   patients: Patient[]; days: PatientDay[]; outcomes: Outcome[]; allCounts: ReturnType<typeof countsByDay>;
   onOpenExisting: (dayId: string) => void; onClose: () => void; onCreated: (id: string) => void; now: Date;
 }) {
-  const ask = needsAdmitChoice(now);
-  const opts = admitOptions(now);
-  const [choice, setChoice] = useState<AdmitChoice | ''>('');
   const [f, setF] = useState({ ownerName: '', ownerPhone: '', admissionStatus: 'active' as PatientAdmissionStatus, birthDate: '', ageYears: '', ageMonths: '', code: '', name: '', species: 'собака', ward: 'dogs' as WardId | '', date: dayKeyFor(now), hospitalDay: '1', doctor: '', status: '', problems: '' });
   const [photoFields, setPhotoFields] = useState<PhotoFieldMap>({});
   const [saving, setSaving] = useState(false);
@@ -209,9 +213,8 @@ function NewPatient({ patients, days, outcomes, allCounts, onOpenExisting, onClo
     });
     setPhotoFields(cur => ({ ...cur, ...marks }));
   };
-  const pick = (id: AdmitChoice) => { setChoice(id); setF(cur => ({ ...cur, date: opts.find(o => o.id === id)!.key })); };
   const be = validateBirth(f.birthDate, f.date);
-  const ok = canCreateAdmit({ now, hasNameOrCode: !!(f.name.trim() || f.code.trim()), birthError: !!be, choice });
+  const ok = !!(f.name.trim() || f.code.trim()) && !be;
   return (
     <Sheet title="Новый пациент" onClose={onClose}>
       <PatientPhotoFill onApply={applyDraft} hasHighlights={Object.keys(photoFields).length > 0} onConfirmAll={() => setPhotoFields({})} />
@@ -229,17 +232,7 @@ function NewPatient({ patients, days, outcomes, allCounts, onOpenExisting, onClo
         <div className="w"><div className="muted small" style={{ margin: '4px 2px 6px' }}>Вид{photoFields.species ? ' · с фото' : ''}</div>
           <div className={`seg ${photoFieldClass(photoFields, 'species')}`}>{SPECIES.map(x => <button key={x} className={f.species === x ? 'on' : ''} onClick={() => onSpecies(x)}>{x}</button>)}</div></div>
         <WardField value={f.ward} onChange={v => setF(cur => ({ ...cur, ward: v }))} />
-        {ask ? <div className="w">
-          <div className="muted small" style={{ margin: '4px 2px 6px' }}>На какие сутки открыть лист</div>
-          <div className="daychoice" role="radiogroup" aria-label="На какие сутки открыть лист">
-            {opts.map(o => (
-              <button key={o.id} type="button" role="radio" aria-checked={choice === o.id} className={choice === o.id ? 'on' : ''} onClick={() => pick(o.id)}>
-                <b>{o.title}</b><span>{o.detail}</span>
-              </button>
-            ))}
-          </div>
-          <div className="muted small" style={{ marginTop: 8 }}>{choice ? `Выбрано: ${opts.find(o => o.id === choice)!.title}, сутки ${ruDateLong(opts.find(o => o.id === choice)!.key)}.` : 'Сейчас до 12:00. Пока не выбран вариант, лист не создаётся.'}</div>
-        </div> : <Field label="Сутки с 12:00" type="date" value={f.date} onChange={s('date')} />}
+        {f.admissionStatus === 'planned' && <Field label="Сутки с 12:00" type="date" value={f.date} onChange={s('date')} />}
         <Field label="День стационара" value={f.hospitalDay} inputMode="numeric" onChange={s('hospitalDay')} />
         <Field label="Ответственный врач" value={f.doctor} onChange={s('doctor')} wide />
         <div className="w"><div className="muted small" style={{ margin: '4px 2px 6px' }}>Статус</div>
@@ -270,7 +263,9 @@ function NewPatient({ patients, days, outcomes, allCounts, onOpenExisting, onClo
         if (saving) return;
         setSaving(true);
         try {
-          const d = await createPatientDay({ code: f.code.trim(), name: f.name.trim(), species: f.species, birthDate: f.birthDate || undefined, ageYears: f.birthDate ? undefined : f.ageYears || undefined, ageMonths: f.birthDate ? undefined : f.ageMonths || undefined, ageAsOf: !f.birthDate && (f.ageYears || f.ageMonths) ? f.date : undefined, ownerName: f.ownerName.trim() || undefined, ownerPhone: f.ownerPhone.trim() || undefined, status: f.admissionStatus, ward: f.ward || undefined }, f.date, { hospitalDay: f.hospitalDay, doctor: f.doctor, status: f.status, problems: f.problems });
+          // Момент создания, а не открытия формы: форма могла быть открыта до смены часа или до 12:00.
+          const planned = f.admissionStatus === 'planned', admit = admitStart(clockNow());
+          const d = await createPatientDay({ code: f.code.trim(), name: f.name.trim(), species: f.species, birthDate: f.birthDate || undefined, ageYears: f.birthDate ? undefined : f.ageYears || undefined, ageMonths: f.birthDate ? undefined : f.ageMonths || undefined, ageAsOf: !f.birthDate && (f.ageYears || f.ageMonths) ? f.date : undefined, ownerName: f.ownerName.trim() || undefined, ownerPhone: f.ownerPhone.trim() || undefined, status: f.admissionStatus, ward: f.ward || undefined }, planned ? f.date : admit.date, { hospitalDay: f.hospitalDay, doctor: f.doctor, status: f.status, problems: f.problems, startSlot: planned ? undefined : admit.startSlot });
           onCreated(d.id);
         } finally {
           setSaving(false);

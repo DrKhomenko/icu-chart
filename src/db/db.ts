@@ -58,6 +58,8 @@ export interface PatientDay extends Stamp {
   closedAt?: string;
   /** Мягкое скрытие дубля суток (синхронизируется без DELETE). */
   archivedAt?: string; archivedBy?: string; archivedReason?: string;
+  /** День 1: первая видимая клетка (час создания карты), 1..23. Нет поля или 0 — полные сутки 12:00–11:00. */
+  startSlot?: number;
 }
 export interface Prescription extends Stamp {
   id: string; patientDayId: string; drug: string; concentration: string; concUnit: string; doseMgKg: string;
@@ -255,6 +257,7 @@ export async function createNextDay(prev: PatientDay, date: string): Promise<Pat
     archivedAt: undefined,
     archivedBy: undefined,
     archivedReason: undefined,
+    startSlot: undefined, // День 2+ — полная сетка 12:00–11:00
     createdAt: nowIso(),
     deviceId: deviceId(),
   };

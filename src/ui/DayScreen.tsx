@@ -6,7 +6,7 @@ import { addInfEvent, db, getDefaultWindow, livePhotos, lateEntryText, updateWit
 import { isPlannedPatient, normalizePhoneHref } from '../core/patientMeta';
 import { ensureCoursesOnDay, rxsOnDay, setRxBilled } from '../db/courseApply';
 import { courseCounterText, isLastCourseDay, isMultiDayCourse, weightChanged } from '../core/course';
-import { DAY_START_HOUR, catheterDay, catheterPlaceLabel, dayStart, ymd, hhmm, hourLabel, isNightSlot, isThirdHour, minutesIntoDay, ruDate, SLOTS, slotIndexOf } from '../core/day';
+import { DAY_START_HOUR, catheterDay, catheterPlaceLabel, dayStart, ymd, hhmm, hourLabel, isNightSlot, isThirdHour, minutesIntoDay, ruDate, ruDateShort, SLOTS, slotIndexOf, dayDisplayStart, visibleSlots } from '../core/day';
 import { crtShort, mucosaColor, parseMucosa, rxParts, showPm, type Mucosa, type RxLike } from '../core/lists';
 import { monSlots, rowFreqLabel, rxSlots, stateOf, type Task } from '../core/compute';
 import { urineCellDisplay } from '../core/urine';
@@ -31,7 +31,7 @@ import { rxVolume } from '../core/volume';
 import { PhotoSheet } from './PhotoSheet';
 import { HourMenu, OrderCell, OrderPlaceSheet, OrderSheet, pickForCell } from './OrderSheets';
 import { infRateMarkerText, isInfRateOrder, liveOrders, orderState, orderTypeOf, ORDER_TYPES, type OrderView } from '../core/orders';
-import { GRID_WINDOW_KEY, GRID_ZOOMS, PHONE_QUERY, readGridWindow, readGridZoom, saveGridWindow, saveGridZoom, shiftWindow, windowSlots, windowStart, type GridWindow, type GridZoom } from '../core/zoom';
+import { GRID_WINDOW_KEY, GRID_ZOOMS, PHONE_QUERY, readGridWindow, readGridZoom, saveGridWindow, saveGridZoom, shiftWindow, windowStart, type GridWindow, type GridZoom } from '../core/zoom';
 import { AnesSheet, AnesStartSheet, anesButtonLabel } from './AnesthesiaSheets';
 import { activeAnes, anesForDay, anesSpanText, liveAnes, type AnesSeg } from '../core/anesthesia';
 import { matchAnesthesiaForPatient } from '../core/anesthesiaLive';
@@ -287,9 +287,15 @@ function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen, infViews, 
   const gridWindow: GridWindow = chosenWindow ?? (phone ? 6 : 24);
   const [manualWindow, setManualWindow] = useState<{ dayId: string; start: number } | null>(null);
   const anchor = nowSlot ?? (now.getHours() - DAY_START_HOUR + 24) % 24;
-  const start = manualWindow?.dayId === day.id ? manualWindow.start : windowStart(anchor);
-  const slots = useMemo(() => gridWindow === 6 ? windowSlots(start) : Array.from({ length: SLOTS }, (_, i) => i), [gridWindow, start]);
-  const offset = gridWindow === 6 ? start : 0;
+  const [showAllHours, setShowAllHours] = useState(false);
+  useEffect(() => { setShowAllHours(false); }, [day.id]);
+  // Короткий День 1: клетки до часа создания скрыты, но индексы клеток остаются настоящими 0..23.
+  const partial = dayDisplayStart(day.date, day.startSlot);
+  const firstSlot = partial && !showAllHours ? day.startSlot! : 0;
+  const rawStart = manualWindow?.dayId === day.id ? manualWindow.start : windowStart(anchor);
+  const slots = useMemo(() => visibleSlots(firstSlot, gridWindow === 6, rawStart), [firstSlot, gridWindow, rawStart]);
+  const start = slots[0];
+  const offset = start;
   const chooseWindow = (v: GridWindow) => { setChosenWindow(v); saveGridWindow(v); setManualWindow(null); };
   const mins = minutesIntoDay(day.date, now);
   const monLatest = useMemo(() => {
@@ -335,14 +341,14 @@ function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen, infViews, 
     const slot = target.slot ?? (o_slot(target.row));
     let first = offset;
     if (slot != null && gridWindow === 6) {
-      if (slot < start || slot >= start + 6) {
-        first = windowStart(slot);
+      if (slot < start || slot > slots[slots.length - 1]) {
+        first = visibleSlots(firstSlot, true, windowStart(slot))[0];
         setManualWindow({ dayId: day.id, start: first });
       }
       el.scrollLeft = 0;
     } else if (slot != null) {
       const cw = parseFloat(getComputedStyle(el).getPropertyValue('--cw')) || 46;
-      el.scrollLeft = Math.max(0, (slot + 0.5) * cw - el.clientWidth / 2);
+      el.scrollLeft = Math.max(0, (slot - offset + 0.5) * cw - el.clientWidth / 2);
     }
     if (row) {
       row.scrollIntoView({ block: 'center', behavior: 'smooth' });
@@ -362,7 +368,7 @@ function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen, infViews, 
     if (gridWindow === 6) el.scrollLeft = 0;
     else {
       const cw = parseFloat(getComputedStyle(el).getPropertyValue('--cw')) || 46;
-      el.scrollLeft = Math.max(0, (start + 3) * cw - el.clientWidth / 2);
+      el.scrollLeft = Math.max(0, (start - offset + 3) * cw - el.clientWidth / 2);
     }
   }, [shownWindow, gridWindow, start]);
   useEffect(() => {
@@ -370,7 +376,7 @@ function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen, infViews, 
     scrolled.current = true;
     if (gridWindow === 6) { el.scrollLeft = 0; return; }
     const cw = parseFloat(getComputedStyle(el).getPropertyValue('--cw')) || 46;
-    el.scrollLeft = Math.max(0, (mins / 60) * cw - el.clientWidth / 2);
+    el.scrollLeft = Math.max(0, (mins / 60 - offset) * cw - el.clientWidth / 2);
   }, [mins]);
   const mucosa = useRefList('mucosa');
   const nc = (i: number, extra = '') => `gc ${isNightSlot(i) ? 'nt' : ''} ${isThirdHour(i) ? 'g3' : ''} ${extra}`;
@@ -381,15 +387,19 @@ function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen, infViews, 
   const drugRxs = rxs.filter(r => !isProcedure(r));
   const procRxs = rxs.filter(isProcedure);
   return (
-    <div className="grid-window" data-window={gridWindow}>
+    <div className="grid-window" data-window={gridWindow} style={slots.length < 6 ? { '--n': slots.length } as React.CSSProperties : undefined}>
       <div className="grid-window-bar">
+        {partial && <span className="day1-start">
+          <span className="pill amber">{ruDateShort(partial.date)} · с {String(partial.hour).padStart(2, '0')}:00 до 12:00</span>
+          <button type="button" className="btn sec" aria-pressed={showAllHours} onClick={() => setShowAllHours(v => !v)}>{showAllHours ? `Свернуть до ${String(partial.hour).padStart(2, '0')}:00` : 'Показать все 24 ч'}</button>
+        </span>}
         <span className="zoomseg" role="group" aria-label="Окно сетки">
           {([6, 24] as GridWindow[]).map(v => <button type="button" key={v} className={gridWindow === v ? 'on' : ''} aria-pressed={gridWindow === v} onClick={() => chooseWindow(v)}>{v} ч</button>)}
         </span>
         {gridWindow === 6 && <div className="grid-window-nav">
-          <button type="button" aria-label="Предыдущие 6 часов" disabled={start === 0} onClick={() => setManualWindow({ dayId: day.id, start: shiftWindow(start, -1) })}>◀</button>
-          <button type="button" className="grid-window-time" title="К текущему часу" onClick={() => setManualWindow(null)}>{hourLabel(start)}:00–{hourLabel(start + 5)}:59</button>
-          <button type="button" aria-label="Следующие 6 часов" disabled={start >= SLOTS - 6} onClick={() => setManualWindow({ dayId: day.id, start: shiftWindow(start, 1) })}>▶</button>
+          <button type="button" aria-label="Предыдущие 6 часов" disabled={start <= firstSlot} onClick={() => setManualWindow({ dayId: day.id, start: shiftWindow(start, -1) })}>◀</button>
+          <button type="button" className="grid-window-time" title="К текущему часу" onClick={() => setManualWindow(null)}>{hourLabel(start)}:00–{hourLabel(slots[slots.length - 1])}:59</button>
+          <button type="button" aria-label="Следующие 6 часов" disabled={slots[slots.length - 1] >= SLOTS - 1} onClick={() => setManualWindow({ dayId: day.id, start: shiftWindow(start, 1) })}>▶</button>
         </div>}
       </div>
     <div className="gridwrap" ref={wrap}>

@@ -86,3 +86,23 @@ export function canCreateAdmit(p: { now: Date; hasNameOrCode: boolean; birthErro
   if (!p.hasNameOrCode || p.birthError) return false;
   return !needsAdmitChoice(p.now) || !!p.choice;
 }
+
+/** День 1 при заведении: сутки текущего момента и клетка часа создания (0 — ровно с 12:00, тогда поле не нужно). */
+export function admitStart(now: Date): { date: string; startSlot?: number } {
+  const date = dayKeyFor(now);
+  const startSlot = slotIndexOf(date, now) ?? 0;
+  return startSlot > 0 ? { date, startSlot } : { date };
+}
+/** Начало короткого Дня 1: настоящая календарная дата клетки startSlot и её час. null — лист полный. */
+export function dayDisplayStart(date: string, startSlot?: number): { date: string; hour: number } | null {
+  if (startSlot == null || !Number.isInteger(startSlot) || startSlot <= 0 || startSlot >= SLOTS) return null;
+  const t = slotStart(date, startSlot);
+  return { date: ymd(t), hour: t.getHours() };
+}
+/** Клетки сетки с firstSlot: все до 23 или окно до 6 ч, не раньше firstSlot. Индексы — настоящие 0..23. */
+export function visibleSlots(firstSlot: number, six: boolean, start: number): number[] {
+  const from = Number.isInteger(firstSlot) ? Math.max(0, Math.min(SLOTS - 1, firstSlot)) : 0;
+  if (!six) return Array.from({ length: SLOTS - from }, (_, i) => from + i);
+  const s = Math.max(from, Math.min(Math.max(from, SLOTS - 6), Math.trunc(Number.isFinite(start) ? start : from)));
+  return Array.from({ length: Math.min(6, SLOTS - s) }, (_, i) => s + i);
+}

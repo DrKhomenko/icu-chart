@@ -4,7 +4,7 @@ import { archiveDuplicateDay, createNextDay, db, type Patient, type PatientDay }
 import { countsText, emptyCounts, neighbors, siblingsSameDate, sortDaysNewest, type DayCounts } from '../core/audit';
 import { countDayRecords } from '../core/duplicates';
 import { plural } from '../core/compute';
-import { dayKeyFor, nextDayKey, ruDate } from '../core/day';
+import { dayDisplayStart, dayKeyFor, nextDayKey, ruDate } from '../core/day';
 import { InitialsPicker, Sheet, useInitials, useNow } from './common';
 
 /** Список всех суток пациента: дата, день стационара и сколько в листе отметок, назначений и инфузий. */
@@ -162,7 +162,7 @@ export function DayNav({ day, days, counts, onOpen, onList }: {
       <div className="daynav">
         <button className="btn sec navbtn" disabled={!prev} onClick={() => prev && onOpen(prev.id)} aria-label="Предыдущие сутки">‹ {prev ? ruDate(prev.date) : 'предыдущие'}</button>
         <button className="daynav-dt" onClick={onList} aria-label="Все сутки пациента">
-          <b>{ruDate(day.date)}</b>
+          <b>{(() => { const st = dayDisplayStart(day.date, day.startSlot); return st ? `${ruDate(st.date)} · с ${String(st.hour).padStart(2, '0')}:00` : ruDate(day.date); })()}</b>
           <span>все сутки ({liveDays.length})</span>
         </button>
         <button className="btn sec navbtn" disabled={!next} onClick={() => next && onOpen(next.id)} aria-label="Следующие сутки">{next ? ruDate(next.date) : 'следующие'} ›</button>
