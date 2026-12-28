@@ -185,13 +185,17 @@ export function parseReference(text: string): ParseResult {
   if (raw.staff !== undefined) {
     if (!Array.isArray(raw.staff)) errors.push('«staff» должен быть списком');
     else {
-      const seen = new Set<string>(); data.staff = [];
+      const seen = new Map<string, Staff>(); data.staff = [];
       raw.staff.forEach((m, i) => {
         if (!isObj(m)) { errors.push(`Сотрудник №${i + 1}: нужен объект`); return; }
         const initials = str(m.initials).toUpperCase(), fullName = str(m.fullName);
         if (!initials) { errors.push(`Сотрудник №${i + 1}: нет инициалов`); return; }
-        if (seen.has(initials)) { errors.push(`Инициалы «${initials}» повторяются`); return; }
-        seen.add(initials); data.staff!.push({ fullName, initials, role: str(m.role), ...(m.archived === true ? { archived: true } : {}) });
+        const prev = seen.get(initials);
+        if (prev) { errors.push(`Инициалы «${initials}» повторяются: ${prev.fullName || prev.initials}${prev.archived ? ' (в архиве)' : ''} и ${fullName || initials}${m.archived === true ? ' (в архиве)' : ''}`); return; }
+        const rec: Staff = { fullName, initials, role: str(m.role), ...(m.archived === true ? { archived: true } : {}) };
+        if (m.accessRole === 'doctor' || m.accessRole === 'assistant') rec.accessRole = m.accessRole;
+        for (const f of ['department', 'phone', 'note'] as const) { const v = str(m[f]); if (v) rec[f] = v; }
+        seen.set(initials, rec); data.staff!.push(rec);
       });
     }
   }

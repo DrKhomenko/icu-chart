@@ -8,6 +8,7 @@ import type { Mucosa, Staff } from '../core/lists';
 import { Field, InitialsPicker, Sheet, useInitials } from './common';
 import { INITIALS_REQUIRED, addedByCaption, drugKey, drugMatches, editedByCaption, initialsOk, stampEditedDrugs, stampNewDrugs } from '../core/drugAdded';
 import { parseApproved } from '../core/approved';
+import { StaffDirectory } from './StaffDirectory';
 const APPROVED_NAMES = new Set((parseApproved().drugs ?? []).map(d => drugKey(d.name)));
 
 type Key = 'drugs' | 'routes' | 'frequencies' | 'staff' | 'mucosa' | 'stool' | 'vomit' | 'mental';
@@ -162,7 +163,7 @@ export function ListsSheet({ onClose }: { onClose: () => void }) {
       <div className="seg">{TABS.map(x => <button key={x.k} className={tab === x.k ? 'on' : ''} onClick={() => { setTab(x.k); setMsg(''); }}>{x.l}</button>)}</div>
       <div className="muted small" style={{ margin: '10px 2px' }}>{t.hint} Каждое сохранение — новая версия списка; изменения попадают в журнал правок.</div>
       {msg && <div className="info" style={{ marginBottom: 10 }}>{msg}</div>}
-      {cur && <Editor key={tab} k={tab} saved={cur[tab] as unknown[]} onDone={setMsg} />}
+      {cur && (tab === 'staff' ? <StaffDirectory saved={cur.staff} onDone={setMsg} /> : <Editor key={tab} k={tab} saved={cur[tab] as unknown[]} onDone={setMsg} />)}
     </Sheet>
   );
 }

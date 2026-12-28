@@ -772,3 +772,23 @@ input,select,textarea{font-size:16px}
 
 .day1-start{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .day1-start .btn{min-height:44px;padding:0 12px;font-size:14px}
+
+/* Справочник сотрудников: список → карточка */
+.staffdir{max-width:100%;overflow-x:hidden}
+.stafftop{display:flex;gap:8px;align-items:stretch;margin-bottom:10px}
+.stafftop .btn{min-height:44px;flex:0 0 auto}
+.staffsearch{flex:1 1 auto;min-width:0;min-height:44px;padding:0 14px;border-radius:12px;background:var(--field);font-size:17px;font-weight:500}
+.srow{display:flex;align-items:center;gap:12px;width:100%;max-width:100%;min-height:56px;padding:8px 12px;margin-bottom:8px;border:1px solid var(--line);border-radius:14px;background:var(--card);text-align:left}
+.sbadge{flex:0 0 auto;min-width:44px;height:36px;padding:0 8px;border-radius:10px;background:var(--field);display:inline-flex;align-items:center;justify-content:center;font-weight:700;font-size:15px}
+.smain{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:2px}
+.smain b{font-size:17px;overflow-wrap:anywhere}
+.smain small{font-size:13px;color:var(--mut);overflow-wrap:anywhere}
+.schev{flex:0 0 auto;color:var(--mut);font-size:24px;line-height:1}
+.archbtn{min-height:44px;margin:6px 0 10px}
+.staffdir .back{min-height:44px}
+.inirow{display:flex;gap:8px;align-items:center}
+.inirow input{flex:1 1 auto;min-width:0;text-transform:uppercase}
+.inirow .btn{min-height:44px;flex:0 0 auto;padding:0 14px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips .chip{min-height:44px}
+.chip.on{background:var(--blue);color:#fff;border-color:var(--blue)}

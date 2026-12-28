@@ -1,6 +1,41 @@
 import { isFixedMlUnit, isTabletUnit, tabMg } from './tablets';
 // Мелкие справочники листа: слизистые (с цветом), стул, рвота, сознание, сотрудники. Значения вносит клиника.
-export interface Staff { fullName: string; initials: string; role: string; /** Ушёл/скрыт: не показывается в выборе, старые отметки с его инициалами не меняются. */ archived?: boolean }
+export interface Staff {
+  fullName: string; initials: string; role: string; /** Ушёл/скрыт: не показывается в выборе, старые отметки с его инициалами не меняются. */ archived?: boolean;
+  /** Роль в ОРИТ. */ accessRole?: 'doctor' | 'assistant';
+  /** Отделение / смена. */ department?: string;
+  /** Телефон / контакт. */ phone?: string;
+  note?: string;
+}
+export const ACCESS_ROLE_LABEL: Record<'doctor' | 'assistant', string> = { doctor: 'Врач', assistant: 'Ассистент' };
+const iniKey = (s: string) => s.trim().toUpperCase();
+
+/**
+ * Свободные инициалы из ФИО, в порядке слов как введено (ФИО «Хоменко Александр» → «ХА»; тесты «Иван Петров» → «ИП»).
+ * 2 буквы (первые буквы 1-го и 2-го слова) → 3 буквы с отчеством → 1-я буква + 2-я буква 2-го слова → 2-я буква 1-го слова + 1-я буква 2-го → цифры (ХА2, ХА3…).
+ * Одно слово — первые две его буквы, затем цифры. Сравнение с занятыми — без учёта регистра.
+ */
+export function suggestInitials(fullName: string, takenInitials: Iterable<string>): string {
+  const words = fullName.toUpperCase().match(/\p{L}+/gu) ?? [];
+  if (!words.length) return '';
+  const taken = new Set([...takenInitials].map(iniKey));
+  const a = words[0]!, b = words[1], c = words[2];
+  const cands = b
+    ? [a[0] + b[0], ...(c ? [a[0] + b[0] + c[0]] : []), ...(b[1] ? [a[0] + b[0] + b[1]] : []), ...(a[1] ? [a[0] + a[1] + b[0]] : [])]
+    : [a.slice(0, 2)];
+  for (const x of cands) if (!taken.has(x)) return x;
+  const base = cands[0];
+  for (let n = 2; ; n++) if (!taken.has(base + n)) return base + n;
+}
+
+/** Сотрудник (активный или в архиве), у которого уже такие инициалы; null — свободно. */
+export function initialsOwner(staff: readonly Staff[], initials: string, except = -1): Staff | null {
+  const k = iniKey(initials);
+  return k ? staff.find((m, i) => i !== except && iniKey(m.initials) === k) ?? null : null;
+}
+export function initialsTakenText(initials: string, owner: Staff): string {
+  return `«${iniKey(initials)}» уже заняты: ${owner.fullName.trim() || owner.initials}${owner.archived ? ' (в архиве)' : ''}`;
+}
 export const activeStaff = (s: readonly Staff[]) => s.filter(m => !m.archived);
 export interface Mucosa { name: string; color: string }
 /** Описания слизистых — только названия и цвет плашки, редактируются в справочнике. Цифр и порогов нет. */
