@@ -2,6 +2,7 @@
 // Нормы берутся только из двух источников: референс, распознанный с бланка прибора и подтверждённый врачом
 // (LabItem.ref), или утверждённая клиникой таблица (reference/lab-norms.json). Своих норм здесь нет.
 import type { LabAnalyzer, LabItem, LabPanel } from './lab';
+import { labKindLabel } from './labCatalog';
 import labNormsJson from '../reference/lab-norms.json';
 
 export type LabSpecies = 'dog' | 'cat';
@@ -114,7 +115,7 @@ export function labRow(item: Partial<LabItem>, analyzer: LabAnalyzer, species: L
   return { ...base, unit, refText: ref.text, refSource, pos, status: high ? 'high' : low ? 'low' : 'normal', word: high ? 'ВЫШЕ' : low ? 'НИЖЕ' : '', arrow: high ? '↑' : low ? '↓' : '' };
 }
 
-const ELECTRO = new Set(['NA', 'K', 'CL']);
+const ELECTRO = new Set(['NA', 'K', 'CL', 'ICA']);
 const HEMA = new Set(['WBC', 'LYM#', 'MID#', 'GRA#', 'LYM%', 'MID%', 'GRA%', 'RBC', 'HGB', 'MCHC', 'MCH', 'MCV', 'RDW-CV', 'RDW-SD', 'HCT',
   'PLT', 'MPV', 'PDW', 'PCT', 'P-LCR', 'P-LCC', 'NEU#', 'NEU%', 'EOS#', 'EOS%', 'BAS#', 'BAS%', 'MON#', 'MON%']);
 const DEVICE: Record<string, string> = { easyra: 'easy RA', drichem: 'Dri-Chem', hema: 'HemaScreen' };
@@ -142,13 +143,25 @@ export function buildLabBlank(panel: Partial<LabPanel>, ctx: { patientName?: str
   const analyzer = (panel.analyzer ?? 'other') as LabAnalyzer;
   const sp = speciesKey(ctx.species);
   const map = new Map<string, LabBlankRow[]>();
+  const customKind = panel.kind && panel.kind !== 'oak' && panel.kind !== 'biochem' ? labKindLabel(panel.kind) : '';
   for (const it of Array.isArray(panel.items) ? panel.items : []) {
     if (!it) continue;
     const row = labRow(it, analyzer, sp, table);
-    const sec = sectionOf(row.code, analyzer);
+    const sec = customKind || sectionOf(row.code, analyzer);
     map.set(sec, [...(map.get(sec) ?? []), row]);
   }
-  const sections = ORDER.filter(t => map.has(t)).map(t => ({ title: t, device: DEVICE[analyzer] ?? '', rows: map.get(t)! }));
+  if (customKind && (panel.pending || panel.note?.trim())) {
+    const extra: LabBlankRow[] = [];
+    if (panel.pending) extra.push(labRow({ code: 'Статус', value: 'ожидается результат' }, analyzer, sp, table));
+    if (panel.note?.trim()) extra.push(labRow({ code: 'Результат', value: panel.note.trim() }, analyzer, sp, table));
+    map.set(customKind, [...(map.get(customKind) ?? []), ...extra]);
+  }
+  const order = customKind ? [customKind] : ORDER;
+  const sections = order.filter(t => map.has(t)).map(t => ({
+    title: t,
+    device: customKind ? (panel.title ?? '') : (DEVICE[analyzer] ?? ''),
+    rows: map.get(t)!,
+  }));
   return {
     patientName: ctx.patientName?.trim() || 'Без клички', species: ctx.species ?? '', age: ctx.age ?? '',
     takenAt: labTimeText(panel.takenAt) || labTimeText(ctx.fallbackTime), sections,

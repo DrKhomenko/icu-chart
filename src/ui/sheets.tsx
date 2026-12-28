@@ -27,7 +27,8 @@ import { CONC_UNITS, FIXED_ML_UNIT, formatTabQty, isFixedMlUnit, isTabletUnit, p
 import { doseVolume, formatMl, givenVolume, rxVolume, prescribedMarkDose, fractionalDoseInput, MARK_FRACTIONS, type Volume } from '../core/volume';
 import { Field, InitialsPicker, Sheet, StaffPick, Toast, useInitials, useRefList } from './common';
 import { Dot, RxLine } from './DayScreen';
-import { LabPhotoSheet } from './LabPhotoSheet';
+import { LabFormSheet } from './LabFormSheet';
+import { LAB_KINDS, type LabKind } from '../core/labCatalog';
 import { buildEnoteLabsPayload, sendEnoteLabs } from '../core/enoteLabs';
 import { patientAdmissionStatus, type PatientAdmissionStatus } from '../core/patientMeta';
 import type { PatientCardDraft } from '../core/patientCardOcr';
@@ -1209,21 +1210,28 @@ export function LabSheet({ day, slot, events, onClose }: { day: PatientDay; slot
   const [me] = useInitials();
   const cur = events.filter(e => e.kind === 'lab' && e.slot === slot).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
   const [v, setV] = useState(cur && cur.status !== 'void' ? String(cur.value ?? '') : '');
-  const [photo, setPhoto] = useState(false);
+  const [activeKind, setActiveKind] = useState<LabKind | null>(null);
   const [enoteMsg, setEnoteMsg] = useState<Record<number, string>>({});
   const [sendingIdx, setSendingIdx] = useState<number | null>(null);
   const panels = cur && cur.status !== 'void' ? cur.labs ?? [] : [];
   const patient = useLiveQuery(() => db.patients.get(day.patientId), [day.patientId]);
   const save = async () => { await addEvent({ patientDayId: day.id, kind: 'lab', rowId: 'labs', slot, time: clockIso(), value: v.trim(), status: v.trim() ? 'done' : 'void', authorInitials: me, ...(v.trim() && panels.length ? { labs: panels } : {}) }); onClose(); };
-  if (photo) return <LabPhotoSheet day={day} slot={slot} cur={cur} onClose={() => setPhoto(false)} onSaved={onClose} />;
+  if (activeKind) return <LabFormSheet day={day} slot={slot} cur={cur} initialKind={activeKind} species={patient?.species} onClose={() => setActiveKind(null)} onSaved={onClose} />;
   return (
     <Sheet title={`Анализы · ${hourLabel(slot)}:00`} onClose={onClose} wide={panels.length > 0}>
       <NeedInitials />
-      <div className="actions" style={{ marginTop: 0, marginBottom: 12 }}><button className="btn pri" onClick={() => setPhoto(true)}>Анализы по фото</button></div>
+      <div className="muted small" style={{ marginBottom: 6 }}>Добавить бланк (как в E-note)</div>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 14 }}>
+        {LAB_KINDS.map(k => (
+          <button key={k.id} type="button" className="btn pri" style={{ minHeight: 44, padding: '8px 14px', fontSize: 15 }} onClick={() => setActiveKind(k.id)}>
+            {k.short}
+          </button>
+        ))}
+      </div>
       {panels.length > 0 && <div className="labsaved">{panels.map((p, i) => <div key={i} className="lb-sheet-block"><LabBlank m={buildLabBlank(p, { patientName: patient?.name, species: patient?.species, age: ageText(patient, day.date), fallbackTime: cur?.time })} /><div style={{ marginTop: 8, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}><button type="button" className="btn sec" style={{ minHeight: 44 }} disabled={sendingIdx === i} onClick={() => { setSendingIdx(i); const payload = buildEnoteLabsPayload(p, { name: patient?.name ?? '', code: patient?.code, owner: patient?.ownerName, date: day.date }); sendEnoteLabs(payload, m => setEnoteMsg(prev => ({ ...prev, [i]: m })), () => setSendingIdx(null)); }}>Передать в E-note</button>{enoteMsg[i] && <span className="muted small" role="status">{enoteMsg[i]}</span>}</div></div>)}</div>}
-      <Field label="Что взято / результат" value={v} onChange={setV} autoFocus={!panels.length} />
+      <Field label="Быстрая текстовая заметка (если без бланка)" value={v} onChange={setV} />
       <MeLine />
-      <div className="actions"><button className="btn pri" disabled={!me} onClick={save}>Сохранить</button></div>
+      <div className="actions"><button className="btn pri" style={{ minHeight: 44 }} disabled={!me} onClick={save}>Сохранить</button></div>
     </Sheet>
   );
 }

@@ -1,3 +1,4 @@
+import { labKindShort, type LabKind } from './labCatalog';
 // Анализы по фото/тексту: разбор строк бланка анализатора. Своих норм, пересчётов единиц и порогов здесь нет:
 // всё, что показываем, напечатано на бланке (референс и метка H/L берутся оттуда же).
 
@@ -33,6 +34,14 @@ export interface LabPanel {
   items: LabItem[];
   /** Кто и когда подтвердил запись (для журнала); фото не хранится. */
   confirmedBy?: string;
+  /** Вид исследования по справочнику E-note (ОАК, БХ, ОАМ, ПЦР, Флуоро, Сторонняя). */
+  kind?: LabKind;
+  /** Название панели ПЦР или исследования сторонней лаборатории. */
+  title?: string;
+  /** Свободный текст/заключение (сторонняя лаборатория, примечание). */
+  note?: string;
+  /** Сторонняя лаборатория: результат ещё ожидается. */
+  pending?: boolean;
 }
 
 // Только для подсказки «код незнаком» и для приведения регистра. Не нормы.
@@ -40,7 +49,7 @@ const KNOWN = [
   'WBC', 'LYM#', 'MID#', 'GRA#', 'LYM%', 'MID%', 'GRA%', 'RBC', 'HGB', 'MCHC', 'MCH', 'MCV', 'RDW-CV', 'RDW-SD', 'HCT',
   'PLT', 'MPV', 'PDW', 'PCT', 'P-LCR', 'P-LCC', 'NEU#', 'NEU%', 'EOS#', 'EOS%', 'BAS#', 'BAS%', 'MON#', 'MON%',
   'ALT', 'AST', 'ALB', 'TBIL', 'DBIL', 'IBIL', 'BUN', 'CREA', 'GLU', 'TP', 'GLOB', 'A/G', 'ALP', 'GGT', 'CHOL', 'TG',
-  'AMY', 'LIPA', 'CK', 'CK-MB', 'LDH', 'UA', 'UREA', 'CA', 'PHOS', 'MG', 'FE', 'NA', 'K', 'CL', 'TCHO', 'CRE', 'LAC',
+  'AMY', 'AMYL', 'ALKP', 'LIPA', 'iCa', 'RDW', 'CK', 'CK-MB', 'LDH', 'UA', 'UREA', 'CA', 'PHOS', 'MG', 'FE', 'NA', 'K', 'CL', 'TCHO', 'CRE', 'LAC',
   'TCHO-PS', 'ALP-PS', 'ALT-PS', 'AST-PS', 'ALB-PS', 'TBIL-PS', 'BUN-PS', 'CREA-PS', 'GLU-PS', 'TP-PS', 'GGT-PS', 'AMY-PS',
   'CA-PS', 'PHOS-PS', 'UA-PS', 'TG-PS', 'LDH-PS', 'CK-PS', 'NH3-PS', 'CRP', 'NH3', 'BA', 'FRU', 'T-BIL',
 ];
@@ -89,7 +98,7 @@ function cleanLine(raw: string): string {
 }
 
 const CODE = String.raw`[A-Za-z][A-Za-z0-9]*(?:[-/][A-Za-z0-9]+)*[#%]?`;
-const LINE_RE = new RegExp(String.raw`^(?:\d{1,2}[.)]?\s+)?(${CODE})(?:\s+(HH|LL|H|L|↑|↓))?(?:\s*=\s*|\s+)(${NUM}|-E-|-{2,}|\*{2,})(?=\s|$)\s*(.*)$`);
+const LINE_RE = new RegExp(String.raw`^(?:\d{1,2}[.)]?\s+)?(${CODE})(?:\s+(HH|LL|H|L|↑|↓))?(?:\s*=\s*|\s+)(${NUM}|-E-|-{2,}|\*{2,})(%?)(?=\s|$)\s*(.*)$`);
 
 export interface ParsedLine { item: LabItem; stamp: string | null }
 
@@ -100,7 +109,7 @@ export function parseLabLine(raw: string): ParsedLine | null {
   const { iso, rest: line } = extractStamp(line0);
   const m = line.match(LINE_RE);
   if (!m) return null;
-  const [, codeRaw, flag1, valRaw, tail0] = m;
+  const [, codeRaw, flag1, valRaw, fusedPct, tail0] = m;
   let tail = tail0.trim();
   const error = ERR_RE.test(valRaw);
   const value = error ? '' : valRaw;
@@ -110,7 +119,7 @@ export function parseLabLine(raw: string): ParsedLine | null {
   // Время «5:01–5:03» без даты в строке (колонка «Время завершения») убираем: оно не часть единицы или метки.
   tail = tail.replace(new RegExp(TIME_RE.source, 'g'), ' ').replace(/\s+/g, ' ').trim();
   const toks = tail ? tail.split(' ') : [];
-  let unit = '';
+  let unit = fusedPct === '%' ? '%' : '';
   let flag = flag1 ? normFlag(flag1) : '';
   const restToks: string[] = [];
   for (const t of toks) {
@@ -173,8 +182,11 @@ export function parseLabText(text: string): LabParse {
 
 /** Короткая строка для клетки «Анализы» в листе и печати: как на бланке, без пересчётов. */
 export function labSummary(p: LabPanel): string {
+  const head = p.kind ? (p.title ? `${labKindShort(p.kind)} (${p.title})` : labKindShort(p.kind)) : (SHORT[p.analyzer] ?? 'Анализы');
   const parts = p.items.map(i => i.error ? `${i.code} ошибка` : `${i.code} ${i.value}${i.unit ? ` ${i.unit}` : ''}${i.flag ? ` ${i.flag}` : ''}`);
-  return `${SHORT[p.analyzer] ?? 'Анализы'}: ${parts.join('; ')}`;
+  if (p.pending) parts.unshift('ожидается');
+  if (p.note?.trim()) parts.push(p.note.trim());
+  return `${head}: ${parts.join('; ')}`;
 }
 export function labsSummary(panels: LabPanel[]): string { return panels.map(labSummary).join(' | '); }
 

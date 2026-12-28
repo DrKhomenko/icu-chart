@@ -1,6 +1,7 @@
 // Экспорт панелей анализов (LabPanel) в мост E-note (ENOTE_LABS) с текстовым фолбэком в буфер.
 import { hourLabel } from './day';
 import { analyzerLabel, type LabAnalyzer, type LabPanel } from './lab';
+import { labKindLabel, labKindShort } from './labCatalog';
 import type { MarkEvent } from '../db/db';
 
 const SHORT: Record<LabAnalyzer, string> = { easyra: 'easy RA', hema: 'Гематолог', drichem: 'Dri-Chem', other: 'Анализы' };
@@ -24,7 +25,7 @@ export interface EnoteLabItem {
   error: boolean;
 }
 
-export type EnoteLabKindHint = 'oak' | 'biochem' | 'ionca' | 'other';
+export type EnoteLabKindHint = 'oak' | 'biochem' | 'ionca' | 'urine' | 'pcr' | 'fluoro' | 'external' | 'other';
 
 export interface EnoteLabsPayload {
   name: string;
@@ -34,6 +35,8 @@ export interface EnoteLabsPayload {
   analyzer: LabAnalyzer;
   analyzerLabel: string;
   kindHint: EnoteLabKindHint;
+  title?: string;
+  note?: string;
   takenAt: string;
   items: EnoteLabItem[];
   text: string;
@@ -70,7 +73,7 @@ export function collectDayLabs(events: readonly MarkEvent[]): DayLabEntry[] {
         slot,
         panel,
         timeText,
-        label: `${SHORT[panel.analyzer] ?? 'Анализы'} · ${timeText}`,
+        label: `${panel.kind ? (panel.title ? `${labKindShort(panel.kind)} · ${panel.title}` : labKindShort(panel.kind)) : (SHORT[panel.analyzer] ?? 'Анализы')} · ${timeText}`,
       });
     });
   }
@@ -80,6 +83,7 @@ export function collectDayLabs(events: readonly MarkEvent[]): DayLabEntry[] {
 export function labKindHint(panel: LabPanel): EnoteLabKindHint {
   const codes = panel.items.map(i => i.code.trim().toUpperCase()).filter(Boolean);
   if (codes.length > 0 && codes.every(c => IONCA_CODES.has(c))) return 'ionca';
+  if (panel.kind) return panel.kind;
   if (panel.analyzer === 'hema') return 'oak';
   if (panel.analyzer === 'easyra' || panel.analyzer === 'drichem') return 'biochem';
   if (codes.some(c => OAK_CODES.has(c))) return 'oak';
@@ -91,7 +95,7 @@ export function buildEnoteLabText(panel: LabPanel, meta: EnoteLabMeta): string {
     ? `${ruDate(panel.takenAt.slice(0, 10))} ${panel.takenAt.slice(11, 16)}`
     : ruDate(meta.date);
   const head = [
-    `Анализы (${analyzerLabel(panel.analyzer)}) · ${stamp}`,
+    `Анализы (${panel.kind ? (panel.title ? `${labKindLabel(panel.kind)} — ${panel.title}` : labKindLabel(panel.kind)) : analyzerLabel(panel.analyzer)}) · ${stamp}`,
     [meta.name, meta.code && `№ ${meta.code}`, meta.owner && `владелец: ${meta.owner}`].filter(Boolean).join(' · '),
   ].filter(Boolean);
   const lines = panel.items.map(it => {
@@ -102,7 +106,8 @@ export function buildEnoteLabText(panel: LabPanel, meta: EnoteLabMeta): string {
     const flag = it.flag.trim() ? ` [${it.flag.trim()}]` : '';
     return `${code}: ${parts}${ref}${flag}`;
   });
-  return [...head, '', ...lines].join('\n');
+  const extra = [panel.pending ? 'Статус: ожидается результат' : '', panel.note?.trim() ?? ''].filter(Boolean);
+  return [...head, '', ...lines, ...extra].join('\n');
 }
 
 /** Собирает payload для сообщения ENOTE_LABS. Значения с error и </>/флагами сохраняются без обрезки. */
@@ -122,8 +127,10 @@ export function buildEnoteLabsPayload(panel: LabPanel, meta: EnoteLabMeta): Enot
     owner: meta.owner ?? '',
     dateRu: ruDate(meta.date),
     analyzer: panel.analyzer,
-    analyzerLabel: analyzerLabel(panel.analyzer),
+    analyzerLabel: panel.kind ? labKindLabel(panel.kind) : analyzerLabel(panel.analyzer),
     kindHint: labKindHint(panel),
+    ...(panel.title ? { title: panel.title } : {}),
+    ...(panel.note ? { note: panel.note } : {}),
     takenAt: panel.takenAt || '',
     items,
     text: buildEnoteLabText(panel, meta),
