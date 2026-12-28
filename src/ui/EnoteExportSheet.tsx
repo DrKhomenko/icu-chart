@@ -5,6 +5,7 @@ import { autoSyringes, billedShift, emptyDraft, givenDrugs, givenMarks, halfDayC
 import type { PrintSheetModel } from '../core/print';
 import { Sheet } from './common';
 import { buildEnoteShiftSummary, defaultShift } from '../core/enoteShift';
+import { buildEnoteLabsPayload, collectDayLabs, sendEnoteLabs, type DayLabEntry } from '../core/enoteLabs';
 
 async function copyText(s: string): Promise<boolean> {
   try { await navigator.clipboard.writeText(s); return true; } catch { /* iPad по HTTP — ниже */ }
@@ -20,7 +21,8 @@ const SHIFT_BTNS: [Half, string][] = [[0, 'День 09–19'], [1, 'Ночь 19�
 
 /** Передача смены и черновик списания для E-note. В данные карты ничего не пишет. */
 export function EnoteExportSheet({ model, prevModel = null, now = new Date(), date, rxs, events, infEvents, prevEvents, prevRxs, hasPrev, outcome = null, cathEvents = [], drugs = [], onClose, onPrint }: { model: PrintSheetModel; prevModel?: PrintSheetModel | null; now?: Date; date: string; rxs: Prescription[]; events?: MarkEvent[]; infEvents?: InfEvent[]; prevEvents?: MarkEvent[]; prevRxs?: Prescription[]; hasPrev?: boolean; outcome?: Outcome | null; cathEvents?: MarkEvent[]; drugs?: { name: string; bolusUnit?: string; criUnit?: string }[]; onClose: () => void; onPrint: () => void }) {
-  const [tab, setTab] = useState<'day' | 'half'>('day');
+  const [tab, setTab] = useState<'day' | 'half' | 'labs'>('day');
+  const dayLabs = collectDayLabs(events ?? []);
   const [shift, setShift] = useState<Half>(() => defaultShift(now));
   const [showText, setShowText] = useState(false);
   const [sending, setSending] = useState(false);
@@ -67,8 +69,11 @@ export function EnoteExportSheet({ model, prevModel = null, now = new Date(), da
       <div style={{ display: 'flex', gap: 16, marginBottom: 14 }}>
         <button type="button" className="link" style={{ opacity: tab === 'day' ? 1 : 0.45 }} onClick={() => { setTab('day'); setStatus(''); }}>Смена</button>
         <button type="button" className="link" style={{ opacity: tab === 'half' ? 1 : 0.45 }} onClick={() => { setTab('half'); setStatus(''); }}>Списание</button>
+        <button type="button" className="link" style={{ opacity: tab === 'labs' ? 1 : 0.45 }} onClick={() => { setTab('labs'); setStatus(''); }}>Анализы{dayLabs.length ? ` (${dayLabs.length})` : ''}</button>
       </div>
-      {tab === 'half' ? (
+      {tab === 'labs' ? (
+        <LabsDraft labs={dayLabs} date={date} model={model} copyText={copyText} onMsg={setStatus} msg={status} />
+      ) : tab === 'half' ? (
         <HalfDayDraft date={date} now={now} model={model} rxs={rxs} events={events ?? []} infEvents={infEvents ?? []} prevEvents={prevEvents ?? []} prevRxs={prevRxs ?? []} hasPrev={!!hasPrev} drugs={drugs} copyText={copyText} onMsg={setStatus} msg={status} />
       ) : (
         <div>
@@ -186,6 +191,53 @@ function HalfDayDraft({ date, now, model, rxs, events, infEvents, prevEvents, pr
       {showText && (
         <textarea value={shown} onChange={e => setText(e.target.value)} rows={12} spellCheck={false}
           style={{ width: '100%', boxSizing: 'border-box', fontSize: 15, lineHeight: 1.45, fontFamily: 'inherit', marginTop: 8 }} aria-label="Черновик списания за смену" />
+      )}
+    </div>
+  );
+}
+
+/** Передача панелей анализов суток в E-note (ENOTE_LABS) с текстовым фолбэком. */
+function LabsDraft({ labs, date, model, copyText, onMsg, msg }: { labs: DayLabEntry[]; date: string; model: PrintSheetModel; copyText: (s: string) => Promise<boolean>; onMsg: (s: string) => void; msg: string }) {
+  const [idx, setIdx] = useState(0);
+  const [showText, setShowText] = useState(false);
+  const [sending, setSending] = useState(false);
+  if (!labs.length) {
+    return <div className="muted small">За эти сутки сохранённых панелей анализов нет. Внесите их в строке «Анализы» по фото или тексту.</div>;
+  }
+  const cur = labs[Math.min(idx, labs.length - 1)];
+  const payload = buildEnoteLabsPayload(cur.panel, { name: model.patientName, code: model.code, owner: model.ownerName, date });
+  const send = () => {
+    setSending(true);
+    sendEnoteLabs(payload, onMsg, (_viaBridge, copied) => {
+      setSending(false);
+      if (!copied) setShowText(true);
+    });
+  };
+  return (
+    <div>
+      {labs.length > 1 && (
+        <div className="seg" style={{ marginBottom: 12, flexWrap: "wrap" }}>
+          {labs.map((l, i) => (
+            <button key={l.id} type="button" className={i === Math.min(idx, labs.length - 1) ? "on" : ""} onClick={() => { setIdx(i); onMsg(""); }}>
+              {l.label}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="muted small" style={{ marginBottom: 12 }}>{cur.label} · показателей: {payload.items.length}</div>
+      <button type="button" className="btn pri full" style={{ minHeight: 44 }} disabled={sending} onClick={send}>Передать в E-note</button>
+      {msg && <div className="muted small" role="status" style={{ marginTop: 10 }}>{msg}</div>}
+      <div style={{ marginTop: 12 }}>
+        <button type="button" className="link" onClick={() => setShowText(v => !v)}>{showText ? "Скрыть текст" : "Показать текст"}</button>
+      </div>
+      {showText && (
+        <div style={{ marginTop: 10 }}>
+          <textarea value={payload.text} readOnly rows={12} spellCheck={false}
+            style={{ width: "100%", boxSizing: "border-box", fontSize: 16, lineHeight: 1.45, fontFamily: "inherit" }} aria-label="Текст анализа для E-note" />
+          <div style={{ marginTop: 6 }}>
+            <button type="button" className="link" onClick={async () => onMsg((await copyText(payload.text)) ? "Скопировано ✓" : "Не удалось — выделите текст вручную")}>Скопировать текст</button>
+          </div>
+        </div>
       )}
     </div>
   );

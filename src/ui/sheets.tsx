@@ -27,6 +27,7 @@ import { doseVolume, formatMl, givenVolume, rxVolume, prescribedMarkDose, fracti
 import { Field, InitialsPicker, Sheet, StaffPick, Toast, useInitials, useRefList } from './common';
 import { Dot, RxLine } from './DayScreen';
 import { LabPhotoSheet } from './LabPhotoSheet';
+import { buildEnoteLabsPayload, sendEnoteLabs } from '../core/enoteLabs';
 import { patientAdmissionStatus, type PatientAdmissionStatus } from '../core/patientMeta';
 import type { PatientCardDraft } from '../core/patientCardOcr';
 import { PatientPhotoFill, photoFieldClass, type PhotoFieldKey, type PhotoFieldMap } from './PatientPhotoFill';
@@ -1049,6 +1050,8 @@ export function LabSheet({ day, slot, events, onClose }: { day: PatientDay; slot
   const cur = events.filter(e => e.kind === 'lab' && e.slot === slot).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
   const [v, setV] = useState(cur && cur.status !== 'void' ? String(cur.value ?? '') : '');
   const [photo, setPhoto] = useState(false);
+  const [enoteMsg, setEnoteMsg] = useState<Record<number, string>>({});
+  const [sendingIdx, setSendingIdx] = useState<number | null>(null);
   const panels = cur && cur.status !== 'void' ? cur.labs ?? [] : [];
   const patient = useLiveQuery(() => db.patients.get(day.patientId), [day.patientId]);
   const save = async () => { await addEvent({ patientDayId: day.id, kind: 'lab', rowId: 'labs', slot, time: clockIso(), value: v.trim(), status: v.trim() ? 'done' : 'void', authorInitials: me, ...(v.trim() && panels.length ? { labs: panels } : {}) }); onClose(); };
@@ -1057,7 +1060,7 @@ export function LabSheet({ day, slot, events, onClose }: { day: PatientDay; slot
     <Sheet title={`Анализы · ${hourLabel(slot)}:00`} onClose={onClose} wide={panels.length > 0}>
       <NeedInitials />
       <div className="actions" style={{ marginTop: 0, marginBottom: 12 }}><button className="btn pri" onClick={() => setPhoto(true)}>Анализы по фото</button></div>
-      {panels.length > 0 && <div className="labsaved">{panels.map((p, i) => <div key={i} className="lb-sheet-block"><LabBlank m={buildLabBlank(p, { patientName: patient?.name, species: patient?.species, age: ageText(patient, day.date), fallbackTime: cur?.time })} /></div>)}</div>}
+      {panels.length > 0 && <div className="labsaved">{panels.map((p, i) => <div key={i} className="lb-sheet-block"><LabBlank m={buildLabBlank(p, { patientName: patient?.name, species: patient?.species, age: ageText(patient, day.date), fallbackTime: cur?.time })} /><div style={{ marginTop: 8, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}><button type="button" className="btn sec" style={{ minHeight: 44 }} disabled={sendingIdx === i} onClick={() => { setSendingIdx(i); const payload = buildEnoteLabsPayload(p, { name: patient?.name ?? '', code: patient?.code, owner: patient?.ownerName, date: day.date }); sendEnoteLabs(payload, m => setEnoteMsg(prev => ({ ...prev, [i]: m })), () => setSendingIdx(null)); }}>Передать в E-note</button>{enoteMsg[i] && <span className="muted small" role="status">{enoteMsg[i]}</span>}</div></div>)}</div>}
       <Field label="Что взято / результат" value={v} onChange={setV} autoFocus={!panels.length} />
       <MeLine />
       <div className="actions"><button className="btn pri" disabled={!me} onClick={save}>Сохранить</button></div>
