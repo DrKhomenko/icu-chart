@@ -697,6 +697,8 @@ label[data-from-draft]:not(.field)::after,.chipbar[data-from-draft]::after,.seg[
 
 .plist-toolbar{flex-wrap:wrap;gap:8px}
 .plist-toolbar>div{flex-wrap:wrap;max-width:100%}
+.plist-toolbar>.plist-search{flex:1 1 220px;min-width:0;max-width:320px}
+@media(max-width:600px){.plist-toolbar>.plist-search{flex-basis:100%;max-width:100%}}
 
 /* Этап 3: быстрые отметки, обход, окно 6 часов */
 .quick-marks-wrap{min-width:0}

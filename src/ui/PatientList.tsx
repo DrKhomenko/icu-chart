@@ -43,6 +43,7 @@ export function PatientList({ onOpen, onBoard, onPlan, topRight }: { onOpen: (id
   const [sevDay, setSevDay] = useState<string | null>(null);
   const [showClosed, setShowClosed] = useState(false);
   const [closedQ, setClosedQ] = useState('');
+  const [q, setQ] = useState('');
   const [readmitId, setReadmitId] = useState<string | null>(null);
   const { cases: anesCases } = useAnesthesiaLive();
   const [viewAnes, setViewAnes] = useState<LiveAnesthesiaCase | null>(null);
@@ -74,15 +75,21 @@ export function PatientList({ onOpen, onBoard, onPlan, topRight }: { onOpen: (id
       { severity: severityOf(a.last), overdue: a.od.rx + a.od.mon + (a.od.ord ?? 0), name: a.p.name },
       { severity: severityOf(b.last), overdue: b.od.rx + b.od.mon + (b.od.ord ?? 0), name: b.p.name }));
 
+  const searching = !!q.trim();
+  const foundActive = active.filter(({ p }) => matchesPatient(p, q));
+  const foundPlanned = plannedPatients.filter(({ p }) => matchesPatient(p, q));
+  const foundClosed = searching ? closed.filter(({ p }) => matchesPatient(p, q)) : closed;
+
   if (rounds && data) return <RoundsScreen patients={active} outcomes={data.outcomes} days={data.days} onClose={() => setRounds(false)} />;
 
   return (
     <>
       <div className="top"><BrandMark /><h1>Пациенты ОРИТ</h1><SoundToggle />{topRight}</div>
       <div className="main">
-        <div className="plist-toolbar" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '4px 4px 14px' }}>
+        <div className="plist-toolbar" style={{ display: 'flex', justifyContent: 'flex-start', alignItems: 'center', margin: '4px 4px 14px' }}>
           <span className="muted dayrange"><span className="full">Сутки {ruDate(today)} · <span className="nowrap">12:00–11:00</span></span><span className="short">Сутки {ruDateShort(today)} · <span className="nowrap">12–11</span></span></span>
-          <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+          <SearchBox className="plist-search" value={q} onChange={setQ} placeholder="Поиск: кличка, код, владелец" />
+          <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginLeft: 'auto' }}>
             {onBoard && <button className="btn sec" type="button" onClick={onBoard}>Доска</button>}
             <button className="btn sec rounds-open" type="button" disabled={!data || active.length === 0} onClick={() => setRounds(true)}>Обход</button>
             {onPlan && <button className="btn sec plan-open" type="button" onClick={onPlan}>План смены</button>}
@@ -90,9 +97,10 @@ export function PatientList({ onOpen, onBoard, onPlan, topRight }: { onOpen: (id
             <button className="btn pri" onClick={() => setCreating(true)}>+ Пациент</button>
           </div>
         </div>
-        {data && active.length === 0 && plannedPatients.length === 0 && <div className="empty">Пациентов пока нет. Нажмите «+ Пациент».</div>}
+        {data && !searching && active.length === 0 && plannedPatients.length === 0 && <div className="empty">Пациентов пока нет. Нажмите «+ Пациент».</div>}
+        {data && searching && !foundActive.length && !foundPlanned.length && !foundClosed.length && <div className="empty">Никого не найдено.</div>}
         <div className="plist">
-          {active.map(({ p, days, last, od, hasW, planned, labs }) => (
+          {foundActive.map(({ p, days, last, od, hasW, planned, labs }) => (
             <div key={p.id} className={`card pcard sev-${severityOf(last) || 'none'}`}>
               <button style={{ textAlign: 'left' }} onClick={() => onOpen(last!.id)}>
                 <div className="row1"><b>{p.name || 'Без клички'}</b><span className="muted">{p.species}</span>{od.rx + od.mon + (od.ord ?? 0) > 0 && <span className="ovd" style={{ marginLeft: 'auto' }}><b>⏱ {od.rx + od.mon + (od.ord ?? 0)} просрочено</b><small>{overdueText(od)}</small></span>}</div>
@@ -133,10 +141,10 @@ export function PatientList({ onOpen, onBoard, onPlan, topRight }: { onOpen: (id
             </div>
           ))}
         </div>
-        {plannedPatients.length > 0 && <>
-          <div className="planned-sec-h">Запланированы ({plannedPatients.length})</div>
+        {foundPlanned.length > 0 && <>
+          <div className="planned-sec-h">Запланированы ({foundPlanned.length})</div>
           <div className="plist">
-            {plannedPatients.map(({ p, days, last }) => (
+            {foundPlanned.map(({ p, days, last }) => (
               <div key={p.id} className="card pcard planned">
                 <button style={{ textAlign: 'left' }} onClick={() => onOpen(last!.id)}>
                   <div className="row1"><b>{p.name || 'Без клички'}</b><span className="muted">{p.species}</span><span className="pill amber" style={{ marginLeft: 'auto' }}>Запланирован</span></div>
@@ -156,10 +164,10 @@ export function PatientList({ onOpen, onBoard, onPlan, topRight }: { onOpen: (id
             ))}
           </div>
         </>}
-        {closed.length > 0 && <>
-          <div className="h" style={{ marginTop: 22 }}><span>Закрытые карты ({closed.length})</span><button className="link" onClick={() => setShowClosed(!showClosed)}>{showClosed ? 'Скрыть' : 'Показать'}</button></div>
-          {showClosed && <SearchBox value={closedQ} onChange={setClosedQ} placeholder="Поиск: кличка, код, владелец" />}
-          {showClosed && <div className="plist">{closed.filter(({ p }) => matchesPatient(p, closedQ)).map(({ p, days, last, outcome }) => (
+        {foundClosed.length > 0 && <>
+          <div className="h" style={{ marginTop: 22 }}>{searching ? <span>В закрытых картах · {foundClosed.length}</span> : <><span>Закрытые карты ({closed.length})</span><button className="link" onClick={() => setShowClosed(!showClosed)}>{showClosed ? 'Скрыть' : 'Показать'}</button></>}</div>
+          {!searching && showClosed && <SearchBox value={closedQ} onChange={setClosedQ} placeholder="Поиск: кличка, код, владелец" />}
+          {(searching || showClosed) && <div className="plist">{(searching ? foundClosed : closed.filter(({ p }) => matchesPatient(p, closedQ))).map(({ p, days, last, outcome }) => (
             <div key={p.id} className="card pcard closed">
               <button style={{ textAlign: 'left' }} onClick={() => onOpen(last!.id)}>
                 <div className="row1"><b>{p.name || 'Без клички'}</b><span className="muted">{p.species}</span><span className="tag out" style={{ marginLeft: 'auto' }}>{outcomeLabel(outcome!.kind)}</span></div>
@@ -315,9 +323,9 @@ export function matchesPatient(p: Pick<Patient, 'name' | 'code' | 'ownerName'>, 
   return !n || [p.name, p.code, p.ownerName].some(x => (x ?? '').toLowerCase().replace(/ё/g, 'е').includes(n));
 }
 
-export function SearchBox({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder: string }) {
+export function SearchBox({ value, onChange, placeholder, className }: { value: string; onChange: (v: string) => void; placeholder: string; className?: string }) {
   return (
-    <div style={{ position: 'relative', margin: '0 0 10px' }}>
+    <div className={className} style={{ position: 'relative', margin: className ? 0 : '0 0 10px' }}>
       <input type="search" value={value} onChange={e => onChange(e.target.value)} placeholder={placeholder} aria-label={placeholder}
         onKeyDown={e => { if (e.key === 'Escape') onChange(''); }}
         style={{ width: '100%', boxSizing: 'border-box', fontSize: 16, minHeight: 44, padding: '0 44px 0 12px', borderRadius: 10, border: '1px solid var(--line, #d1d1d6)' }} />
