@@ -1,6 +1,5 @@
 // Защита от дублей карт/суток и подсчёт клинических записей перед скрытием дубля.
 import type { InfEvent, MarkEvent, Outcome, Patient, PatientDay, Photo, Prescription } from '../db/db';
-import { activeOutcome } from './outcome';
 
 export interface DuplicateCandidate {
   code?: string;
@@ -60,7 +59,6 @@ export function findDuplicatePatients(
 
   for (const p of patients) {
     if (p.archivedAt) continue;
-    if (activeOutcome(outcomes.filter(o => o.patientId === p.id))) continue;
 
     const codeMatch = Boolean(candCode && normalizeCode(p.code) === candCode);
     const pName = normalizeText(p.name);

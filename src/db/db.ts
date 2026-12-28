@@ -7,9 +7,9 @@ import { diffDrugs, diffFreqs, diffMucosa, diffRoutes, diffStaff, mergeNorms, ty
 import { DEFAULT_MUCOSA, type Mucosa, type Staff } from '../core/lists';
 import type { OutcomeKind } from '../core/outcome';
 import type { InfKind } from '../core/infusion';
-import { activeOutcome, outcomeLabel, validateOutcome } from '../core/outcome';
+import { currentOutcome, inCurrentEpisode, isLethalOutcome, outcomeLabel, validateOutcome } from '../core/outcome';
 import { buildInfusions } from '../core/infusion';
-import { dayKeyFor, hhmm, slotStart } from '../core/day';
+import { admitStart, dayKeyFor, hhmm, slotStart } from '../core/day';
 import { clockIso, clockNow, clockNowMs } from '../core/clock';
 import { diffNorms, emptyNorms, flagsFor, groupOf, type Flag, type NormSet, type NormsData } from '../core/norms';
 import { SYNC_TABLES, stampMs } from '../sync/core';
@@ -17,7 +17,7 @@ import { notifyLocalChange } from '../sync/bus';
 import { isWard, type WardId } from '../core/ward';
 import { isPlannedPatient, type PatientAdmissionStatus } from '../core/patientMeta';
 import { deterministicDayId } from '../core/duplicates';
-import { ensureCoursesOnDay } from './courseApply';
+import { ensureCoursesOnDay, rxsOnDay } from './courseApply';
 
 /** Время последней правки записи (ставится автоматически, нужно синхронизации). У старых записей нет — берётся время создания. */
 export interface Stamp { updatedAt?: string }
@@ -60,7 +60,12 @@ export interface PatientDay extends Stamp {
   archivedAt?: string; archivedBy?: string; archivedReason?: string;
   /** День 1: первая видимая клетка (час создания карты), 1..23. Нет поля или 0 — полные сутки 12:00–11:00. */
   startSlot?: number;
+  /** Повторное поступление: этот лист начинает новый эпизод. Прошлые исходы остаются, но пациента не закрывают. */
+  readmittedAt?: string;
+  /** Инфузии, перенесённые при повторном поступлении: план, не запущен (без событий start). */
+  plannedInfusions?: PlannedInfusion[];
 }
+export interface PlannedInfusion { id: string; solution: string; additives: string; rate: string; rateUnit: string; needsReview?: string }
 export interface Prescription extends Stamp {
   id: string; patientDayId: string; drug: string; concentration: string; concUnit: string; doseMgKg: string;
   route: string; frequency: string; freqKind?: FreqKind; slots: number[]; windowMin: number | null; prescribedBy: string;
@@ -95,6 +100,8 @@ export interface Prescription extends Stamp {
   entryKind?: 'rx' | 'proc';
   /** Для манипуляций с учётом отделяемого (дренаж, мочевой): при отметке вводится объём в мл. */
   trackVolume?: boolean;
+  /** Перенесено при повторном поступлении: янтарная пометка до подтверждения врачом. */
+  needsReview?: string;
 }
 /** Исход пациента. Не стирается: отмена — пометка voidedAt с причиной и записью в журнале. */
 export interface Outcome extends Stamp {
@@ -258,6 +265,8 @@ export async function createNextDay(prev: PatientDay, date: string): Promise<Pat
     archivedBy: undefined,
     archivedReason: undefined,
     startSlot: undefined, // День 2+ — полная сетка 12:00–11:00
+    readmittedAt: undefined,
+    plannedInfusions: undefined,
     createdAt: nowIso(),
     deviceId: deviceId(),
   };
@@ -656,7 +665,8 @@ export function setLastRoute(r: string) { try { if (r) localStorage.setItem('icu
 
 // ───────── Исход ─────────
 export async function activeOutcomeFor(patientId: string): Promise<Outcome | null> {
-  return activeOutcome(await db.outcomes.where('patientId').equals(patientId).toArray());
+  const [outcomes, days] = await Promise.all([db.outcomes.where('patientId').equals(patientId).toArray(), db.days.where('patientId').equals(patientId).toArray()]);
+  return currentOutcome(outcomes, days);
 }
 export interface OutcomeInputDb { kind: OutcomeKind; time: string; doctor: string; ownerConsent: boolean; authorInitials: string }
 /** Записать исход: карта закрывается, назначения без отмены отменяются временем исхода, открытые инфузии останавливаются. Всё — в журнал. */
@@ -669,7 +679,8 @@ export async function recordOutcome(patientId: string, patientDayId: string, i: 
     authorInitials: i.authorInitials, createdAt: at, deviceId: dev, cancelledRxIds: [], stopEventIds: [] };
   const log = (entity: string, entityId: string, dayId: string, field: string, oldValue: string, newValue: string): EditLog => ({ id: uuid(), entity, entityId, patientDayId: dayId, field, oldValue, newValue, authorInitials: i.authorInitials, at, deviceId: dev });
   await db.transaction('rw', [db.outcomes, db.days, db.prescriptions, db.infEvents, db.photos, db.edits], async () => {
-    const days = await db.days.where('patientId').equals(patientId).toArray();
+    const allDays = await db.days.where('patientId').equals(patientId).toArray();
+    const days = allDays.filter(d => inCurrentEpisode(d, allDays));
     const logs: EditLog[] = [log('исход', out.id, patientDayId, 'записан', '', `${outcomeLabel(out.kind)} · ${hhmm(out.time)} · ${out.doctor}${out.kind === 'euthanized' ? ' · согласие владельца получено' : ''}`)];
     for (const d of days) {
       await db.days.update(d.id, { closedAt: out.time });
@@ -681,7 +692,7 @@ export async function recordOutcome(patientId: string, patientDayId: string, i: 
         logs.push(log('назначение', r.id, d.id, 'cancelledAt', '', out.time));
       }
     }
-    const views = buildInfusions(await db.infEvents.where('patientId').equals(patientId).toArray());
+    const views = buildInfusions((await db.infEvents.where('patientId').equals(patientId).toArray()).filter(e => days.some(d => d.id === e.patientDayId)));
     for (const v of views) {
       if (!v.current && v.pausedMs == null) continue;
       const stop: InfEvent = { id: uuid(), patientId, patientDayId, infusionId: v.infusionId, kind: 'stop', time: new Date(Math.max(new Date(out.time).getTime(), v.lastEventMs)).toISOString(),
@@ -689,7 +700,7 @@ export async function recordOutcome(patientId: string, patientDayId: string, i: 
       await db.infEvents.add(stop); out.stopEventIds.push(stop.id);
       logs.push(log('инфузия', v.infusionId, patientDayId, 'остановлена исходом', '', hhmm(stop.time)));
     }
-    for (const ph of await db.photos.where('patientId').equals(patientId).toArray()) {
+    for (const ph of (await db.photos.where('patientId').equals(patientId).toArray()).filter(ph => days.some(d => d.id === ph.patientDayId))) {
       if (ph.voidedAt && !ph.thumb && !ph.full) continue;
       await db.photos.update(ph.id, { thumb: '', full: '', voidedAt: ph.voidedAt ?? at, voidedBy: ph.voidedBy ?? i.authorInitials });
       logs.push(log('фото', ph.id, ph.patientDayId || patientDayId, 'удалено исходом', '', outcomeLabel(out.kind)));
@@ -708,7 +719,10 @@ export async function voidOutcome(outcomeId: string, by: string, reason: string)
   const log = (entity: string, entityId: string, dayId: string, field: string, oldValue: string, newValue: string): EditLog => ({ id: uuid(), entity, entityId, patientDayId: dayId, field, oldValue, newValue, authorInitials: by, at, deviceId: dev });
   await db.transaction('rw', [db.outcomes, db.days, db.prescriptions, db.infEvents, db.edits], async () => {
     const logs: EditLog[] = [log('исход', out.id, out.patientDayId, 'отменён', `${outcomeLabel(out.kind)} · ${hhmm(out.time)}`, `причина: ${reason.trim()}`)];
-    for (const d of await db.days.where('patientId').equals(out.patientId).toArray()) {
+    const all = await db.days.where('patientId').equals(out.patientId).toArray();
+    const home = all.find(d => d.id === out.patientDayId);
+    if (home && !inCurrentEpisode(home, all)) throw new Error('Это исход прошлой госпитализации — после повторного поступления его не отменить');
+    for (const d of all.filter(d => inCurrentEpisode(d, all))) {
       await db.days.update(d.id, { closedAt: undefined });
       logs.push(log('сутки', d.id, d.id, 'closedAt', d.closedAt ?? '', ''));
     }
@@ -736,4 +750,74 @@ export async function addInfEvent(e: Omit<InfEvent, 'id' | 'createdAt' | 'device
 export async function voidInfEvent(ev: InfEvent, by: string): Promise<void> {
   if (await activeOutcomeFor(ev.patientId)) throw new Error(CLOSED_ERR);
   await updateWithLog(db.infEvents, 'инфузия', ev.patientDayId, ev, { voidedAt: nowIso(), voidedBy: by }, by);
+}
+
+export const READMIT_RX_NOTE = 'перенесено — сверьте вес и дозу';
+export const READMIT_INF_NOTE = 'перенесено — сверьте дозу';
+
+/** Последний лист прошлой госпитализации и что на нём было активно до исхода (для выбора при повторном поступлении). */
+export async function readmitSource(patientId: string) {
+  const [outcomes, allDays] = await Promise.all([db.outcomes.where('patientId').equals(patientId).toArray(), db.days.where('patientId').equals(patientId).toArray()]);
+  const outcome = currentOutcome(outcomes, allDays);
+  if (!outcome) return null;
+  const days = allDays.filter(d => !d.archivedAt);
+  const last = days.find(d => d.id === outcome.patientDayId) ?? days.slice().sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt))[0];
+  if (!last) return null;
+  // Исход отменяет активные назначения временем исхода; отменённые врачом раньше — не активны.
+  const rxs = rxsOnDay(last, await db.prescriptions.toArray(), allDays).filter(r => !r.cancelledAt || r.cancelledAt === outcome.time || outcome.cancelledRxIds.includes(r.id));
+  const infEvents = await db.infEvents.where('patientId').equals(patientId).toArray();
+  const stoppedByOutcome = new Set(infEvents.filter(e => outcome.stopEventIds.includes(e.id)).map(e => e.infusionId));
+  const infs = buildInfusions(infEvents)
+    .filter(v => v.stoppedMs == null || stoppedByOutcome.has(v.infusionId))
+    .map(v => { const seg = v.lastRunning ?? v.segments[v.segments.length - 1]; return { infusionId: v.infusionId, solution: seg.solution, additives: seg.additives, rate: seg.rate, rateUnit: seg.rateUnit }; });
+  return { outcome, last, rxs, infs };
+}
+
+export interface ReadmitOpts { hospitalDay: string; ward?: WardId; doctor?: string; status?: string; problems?: string; copyRxIds?: string[]; copyInfIds?: string[]; now?: Date }
+/** Повторное поступление выписанного/переведённого пациента: новый лист того же пациента. Прошлые листы и исход не меняются. */
+export async function readmitPatient(patientId: string, by: string, opts: ReadmitOpts): Promise<PatientDay> {
+  if (!by.trim()) throw new Error('Выберите инициалы');
+  const patient = await db.patients.get(patientId);
+  if (!patient || patient.archivedAt) throw new Error('Пациент не найден или скрыт');
+  const src = await readmitSource(patientId);
+  if (!src) throw new Error('Карта не закрыта исходом — повторное поступление не нужно');
+  if (isLethalOutcome(src.outcome.kind)) throw new Error('Летальный исход — повторное поступление невозможно');
+  const now = opts.now ?? clockNow();
+  const { date, startSlot } = admitStart(now);
+  const at = nowIso();
+  const det = deterministicDayId(patientId, date);
+  const day: PatientDay = {
+    ...emptyDay(patientId, date),
+    id: await dayOnDate(patientId, date) || await db.days.get(det) ? uuid() : det,
+    hospitalDay: opts.hospitalDay.trim() || '1',
+    doctor: opts.doctor ?? src.last.doctor,
+    status: opts.status ?? '',
+    problems: opts.problems ?? '',
+    chronic: src.last.chronic ?? '',
+    allergies: src.last.allergies ?? '',
+    normGroup: src.last.normGroup ?? '',
+    ...(startSlot ? { startSlot } : {}),
+    readmittedAt: at,
+    createdAt: at,
+  };
+  const rxIds = new Set(opts.copyRxIds ?? []);
+  const infIds = new Set(opts.copyInfIds ?? []);
+  const rxs: Prescription[] = src.rxs.filter(r => rxIds.has(r.id)).map(r => {
+    const id = uuid();
+    const c: Prescription = { ...r, id, patientDayId: day.id, createdAt: at, deviceId: deviceId(), cancelledAt: null, cancelledBy: null,
+      billed: undefined, billedAt: null, billedBy: null, awaitingDoctorConfirm: true, confirmedAt: null, confirmedBy: null, needsReview: READMIT_RX_NOTE };
+    // Курс продолжается от новой записи: id снимков курса не столкнутся со снимками прошлой госпитализации.
+    if (r.courseOriginId || r.courseLen || r.courseUntilCancel) Object.assign(c, { courseOriginId: id, courseStartDate: date, courseDate: date });
+    return c;
+  });
+  const planned = src.infs.filter(i => infIds.has(i.infusionId)).map(i => ({ id: uuid(), solution: i.solution, additives: i.additives, rate: i.rate, rateUnit: i.rateUnit, needsReview: READMIT_INF_NOTE }));
+  if (planned.length) day.plannedInfusions = planned;
+  await db.transaction('rw', [db.patients, db.days, db.prescriptions, db.edits], async () => {
+    await db.days.add(day);
+    if (rxs.length) await db.prescriptions.bulkAdd(rxs);
+    if (isWard(opts.ward) && opts.ward !== patient.ward) await db.patients.update(patientId, { ward: opts.ward });
+    await db.edits.add({ id: uuid(), entity: 'пациент', entityId: patientId, patientDayId: day.id, field: 'повторное поступление', oldValue: outcomeLabel(src.outcome.kind) + ' · ' + hhmm(src.outcome.time),
+      newValue: date + ' · день ' + day.hospitalDay + ' · перенесено назначений: ' + rxs.length + ', инфузий: ' + planned.length, authorInitials: by.trim(), at, deviceId: deviceId() });
+  });
+  return day;
 }

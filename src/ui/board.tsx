@@ -8,7 +8,8 @@ import { buildBoardPatient, overduePhrase, sortBoard, type BoardPatient } from '
 import { readBoardWard, saveBoardWard, wardCounts, wardGroups, wardTag, WARDS, type BoardWardFilter } from '../core/ward';
 import { dayKeyFor, ruDate, ruDateShort } from '../core/day';
 import { CLINIC_NAME, footerLine, formatGeneratedAt, MODULE_VERSION } from '../core/print';
-import { activeOutcome } from '../core/outcome';
+import { currentOutcome } from '../core/outcome';
+import { matchesPatient, SearchBox } from './PatientList';
 import { isPlannedPatient } from '../core/patientMeta';
 import { BrandMark } from './brand';
 import { useInitials, useNow, useRefList } from './common';
@@ -37,7 +38,7 @@ function useBoardRows(now: Date) {
     if (!data) return [];
     const out: BoardPatient[] = [];
     for (const p of data.patients) {
-      if (p.archivedAt || activeOutcome(data.outcomes.filter(o => o.patientId === p.id))) continue;
+      if (p.archivedAt || currentOutcome(data.outcomes.filter(o => o.patientId === p.id), data.days.filter(d => d.patientId === p.id))) continue;
       const pdays = data.days.filter(d => d.patientId === p.id && !d.archivedAt).sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));
       const day = pdays.find(d => d.date === today) ?? pdays[0];
       if (!day) continue;
@@ -49,7 +50,7 @@ function useBoardRows(now: Date) {
     return sortBoard(out);
   }, [data, now, today, win]);
   const ownerById = useMemo(() => new Map((data?.patients ?? []).map(p => [p.id, p.ownerName ?? ''])), [data]);
-  return { rows, ownerById, today, loading: data === undefined };
+  return { rows, ownerById, today, loading: data === undefined, data };
 }
 
 function BoardCard({ r, anes, onOpen, onViewAnes }: { r: ReturnType<typeof useBoardRows>['rows'][number]; anes: LiveAnesthesiaCase | null; onOpen: (dayId: string) => void; onViewAnes: (c: LiveAnesthesiaCase) => void }) {
@@ -88,7 +89,11 @@ export function BoardScreen({ onOpen, onList, onHandover, topRight }: {
   topRight: ReactNode;
 }) {
   const now = useNow();
-  const { rows, ownerById, today, loading } = useBoardRows(now);
+  const { rows: allRows, ownerById, today, loading, data } = useBoardRows(now);
+  const [q, setQ] = useState('');
+  const hit = (pid: string, name: string) => { const p = data?.patients.find(x => x.id === pid); return matchesPatient({ name, code: p?.code ?? '', ownerName: ownerById.get(pid) }, q); };
+  const rows = allRows.filter(r => hit(r.patientId, r.name));
+  const closedHits = q.trim() && data ? data.patients.filter(p => !p.archivedAt && currentOutcome(data.outcomes.filter(o => o.patientId === p.id), data.days.filter(d => d.patientId === p.id)) && matchesPatient(p, q)).map(p => ({ p, day: data.days.filter(d => d.patientId === p.id && !d.archivedAt).sort((a, b) => b.date.localeCompare(a.date))[0] })).filter(x => x.day) : [];
   const { cases: anesCases } = useAnesthesiaLive();
   const [viewAnes, setViewAnes] = useState<LiveAnesthesiaCase | null>(null);
   const [filter, setFilterRaw] = useState<BoardWardFilter>(() => readBoardWard());
@@ -111,6 +116,7 @@ export function BoardScreen({ onOpen, onList, onHandover, topRight }: {
             <button className="btn sec" type="button" onClick={onHandover}>Передача смены</button>
           </div>
         </div>
+        <SearchBox value={q} onChange={setQ} placeholder="Поиск: кличка, код, владелец" />
         <div className="wardbar" role="tablist" aria-label="Стационары">
           {tabs.map(w => (
             <button key={w.id} type="button" role="tab" aria-selected={filter === w.id} className={'btn ' + (filter === w.id ? 'pri' : 'sec')} onClick={() => setFilter(w.id)}>
@@ -119,7 +125,9 @@ export function BoardScreen({ onOpen, onList, onHandover, topRight }: {
           ))}
         </div>
         {loading && <div className="muted">Загрузка…</div>}
-        {!loading && rows.length === 0 && <div className="empty">На доске никого нет.</div>}
+        {!loading && allRows.length === 0 && <div className="empty">На доске никого нет.</div>}
+        {!loading && allRows.length > 0 && rows.length === 0 && !closedHits.length && <div className="empty">Никого не найдено.</div>}
+        {closedHits.length > 0 && <div className="wardgroup"><div className="h"><span>В закрытых картах · {closedHits.length}</span></div><div className="plist">{closedHits.map(({ p, day }) => <button key={p.id} className="card pcard closed" style={{ textAlign: 'left', minHeight: 44 }} onClick={() => onOpen(day!.id)}><div className="row1"><b>{p.name || 'Без клички'}</b><span className="muted">{p.species}</span>{p.code && <span className="tag">{p.code}</span>}{p.ownerName && <span className="tag">{p.ownerName}</span>}</div></button>)}</div></div>}
         {!loading && rows.length > 0 && filter !== 'all' && counts[filter] === 0 && <div className="empty">В стационаре «{wardName}» никого нет.</div>}
         {groups.map(g => (
           <div key={g.ward || 'none'} className="wardgroup">

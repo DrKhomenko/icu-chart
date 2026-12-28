@@ -1,9 +1,9 @@
 // Быстрые отметки со списка и обход: те же append-only события мониторинга, что и в листе суток.
-import { addEvent, CLOSED_ERR, createNextDay, db, saveSingleMon, voidSingleMon, type MarkEvent, type Outcome, type Patient, type PatientDay } from './db';
+import { activeOutcomeFor, addEvent, CLOSED_ERR, createNextDay, db, saveSingleMon, voidSingleMon, type MarkEvent, type Outcome, type Patient, type PatientDay } from './db';
 import { countsByDay, sortDaysNewest } from '../core/audit';
 import { dayKeyFor, slotIndexOf } from '../core/day';
 import { clockNow } from '../core/clock';
-import { activeOutcome } from '../core/outcome';
+import { currentOutcome, inCurrentEpisode } from '../core/outcome';
 import { isPlannedPatient } from '../core/patientMeta';
 import { wardOf, type BoardWardFilter } from '../core/ward';
 import { isEmptyValue, type MonValue } from '../core/carry';
@@ -26,9 +26,9 @@ export class NeedsConfirm extends Error {
   constructor(message: string, public signature = '') { super(message); }
 }
 
-export function roundPatients<T extends { p: Patient }>(rows: readonly T[], ward: BoardWardFilter, outcomes: readonly Outcome[]): T[] {
+export function roundPatients<T extends { p: Patient }>(rows: readonly T[], ward: BoardWardFilter, outcomes: readonly Outcome[], days: readonly PatientDay[] = []): T[] {
   return rows.filter(({ p }) => !p.archivedAt && !isPlannedPatient(p)
-    && !activeOutcome(outcomes.filter(o => o.patientId === p.id))
+    && !currentOutcome(outcomes.filter(o => o.patientId === p.id), days.filter(d => d.patientId === p.id))
     && (ward === 'all' || wardOf(p) === ward));
 }
 
@@ -74,12 +74,12 @@ async function patientEvents(patientId: string): Promise<MarkEvent[]> {
 async function currentDay(patientId: string, at: Date) {
   const patient: Patient | undefined = await db.patients.get(patientId);
   if (!patient || patient.archivedAt || isPlannedPatient(patient)) throw new Error('Пациент не находится в стационаре');
-  if (activeOutcome(await db.outcomes.where('patientId').equals(patientId).toArray())) throw new Error(CLOSED_ERR);
+  if (await activeOutcomeFor(patientId)) throw new Error(CLOSED_ERR);
   const key = dayKeyFor(at);
   const days = (await db.days.where('patientId').equals(patientId).toArray()).filter(d => !d.archivedAt);
   const all = await patientEvents(patientId);
   const sorted = sortDaysNewest(days, countsByDay(days, all, [], []));
-  const day = sorted.find(d => d.date === key);
+  const day = sorted.find(d => d.date === key && inCurrentEpisode(d, days)) ?? sorted.find(d => d.date === key);
   const prev = sorted.find(d => d.date < key);
   if (day?.closedAt) throw new Error(CLOSED_ERR);
   if (!day && !prev) {
@@ -133,7 +133,9 @@ export function activeQuickMarks(days: readonly PatientDay[], events: readonly M
   if (!candidates.length) return out;
   const ids = new Set(ownDays.map(d => d.id));
   const all = events.filter(e => ids.has(e.patientDayId));
-  const day = candidates.length === 1 ? candidates[0] : sortDaysNewest(candidates, countsByDay(candidates, all, [], []))[0];
+  const cur = candidates.filter(d => inCurrentEpisode(d, ownDays));
+  const pick = cur.length ? cur : candidates;
+  const day = pick.length === 1 ? pick[0] : sortDaysNewest(pick, countsByDay(pick, all, [], []))[0];
   for (const q of QUICK_MARKS) {
     const e = cellOf(all, day.id, q.id, slot);
     if (live(e) && !e.carried && positive(q.id, e.value)) out[q.id] = e;

@@ -70,9 +70,9 @@ describe('findDuplicatePatients', () => {
     expect(findDuplicatePatients(list, outcomes, { name: 'мурка', species: 'собака' })).toEqual([]);
   });
 
-  it('игнорирует архивных и закрытых исходом пациентов', () => {
+  it('игнорирует архивных, но показывает закрытых исходом (для повторного поступления)', () => {
     expect(findDuplicatePatients(list, outcomes, { code: 'EN-9999' })).toEqual([]);
-    expect(findDuplicatePatients(list, outcomes, { code: 'EN-4444' })).toEqual([]);
+    expect(findDuplicatePatients(list, outcomes, { code: 'EN-4444' }).map(p => p.id)).toEqual(['p4']);
   });
 });
 

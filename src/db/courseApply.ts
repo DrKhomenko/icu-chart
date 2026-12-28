@@ -5,7 +5,7 @@ import {
   originIdOf, slotsToClockHours, startDateOf,
 } from '../core/course';
 import { DEFAULT_FREQS, freqMaxSlots, type Freq } from '../core/freq';
-import { activeOutcome } from '../core/outcome';
+import { currentOutcome } from '../core/outcome';
 import { db, deviceId, nowIso, uuid, type EditLog, type PatientDay, type Prescription } from './db';
 
 function log(entityId: string, dayId: string, field: string, oldValue: string, newValue: string, author: string): EditLog {
@@ -109,7 +109,7 @@ export async function ensureCoursesOnDay(day: PatientDay, freqs: readonly Freq[]
     const fresh = await db.days.get(day.id);
     if (!fresh || fresh.closedAt || fresh.archivedAt) return;
     const outcomes = await db.outcomes.where('patientId').equals(fresh.patientId).toArray();
-    if (activeOutcome(outcomes)) return;
+    if (currentOutcome(outcomes, await db.days.where('patientId').equals(fresh.patientId).toArray())) return;
     const days = await db.days.where('patientId').equals(fresh.patientId).toArray();
     const { rxs, dayById } = await rxsOfPatient(fresh.patientId, days);
     const byOrigin = new Map<string, Prescription[]>();
@@ -267,7 +267,7 @@ export async function ensureCoursesForActiveDays(freqs: readonly Freq[] = DEFAUL
   const latestByPatient = new Map<string, PatientDay>();
   for (const d of days) {
     if (d.closedAt) continue;
-    if (activeOutcome(outcomesByPatient.get(d.patientId) ?? [])) continue;
+    if (currentOutcome(outcomesByPatient.get(d.patientId) ?? [], days.filter(x => x.patientId === d.patientId))) continue;
     const prev = latestByPatient.get(d.patientId);
     if (!prev || d.date > prev.date || (d.date === prev.date && d.createdAt > prev.createdAt)) latestByPatient.set(d.patientId, d);
   }

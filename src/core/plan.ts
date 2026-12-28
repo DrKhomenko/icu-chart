@@ -2,7 +2,7 @@
 import type { MarkEvent, Outcome, Patient, PatientDay, Prescription } from '../db/db';
 import { rxsOnDay } from '../db/courseApply';
 import { withLegacyFeeding } from './feeding';
-import { activeOutcome } from './outcome';
+import { currentOutcome } from './outcome';
 import { isPlannedPatient } from './patientMeta';
 import type { Drug } from './reference';
 import { orderLabel, rxDose } from './summary';
@@ -85,7 +85,7 @@ export function shiftPlanItems(
   const byDay = new Map<string, MarkEvent[]>();
   for (const e of data.events) { const l = byDay.get(e.patientDayId); if (l) l.push(e); else byDay.set(e.patientDayId, [e]); }
   for (const p of data.patients) {
-    if (p.archivedAt || isPlannedPatient(p) || activeOutcome(data.outcomes.filter(o => o.patientId === p.id))) continue;
+    if (p.archivedAt || isPlannedPatient(p) || currentOutcome(data.outcomes.filter(o => o.patientId === p.id), data.days.filter(d => d.patientId === p.id))) continue;
     const day = data.days.filter(d => d.patientId === p.id && d.date === today && !d.closedAt && !d.archivedAt).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
     if (!day) continue;
     const events = withLegacyFeeding(byDay.get(day.id) ?? []);

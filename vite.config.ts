@@ -1,9 +1,19 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
+import { execSync } from 'node:child_process';
+
+// Версия сборки: «ДД.ММ ЧЧ:ММ · короткий хеш» по Москве; без git — только дата.
+function appVersion(): string {
+  let sha = '';
+  try { sha = execSync('git rev-parse --short HEAD', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim(); } catch { /* git недоступен */ }
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('ru-RU', { timeZone: 'Europe/Moscow', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date()).map(p => [p.type, p.value]));
+  return [`${parts.day}.${parts.month} ${parts.hour}:${parts.minute}`, sha].filter(Boolean).join(' · ');
+}
 
 export default defineConfig({
   base: '/icu-chart/',
+  define: { __APP_VERSION__: JSON.stringify(appVersion()) },
   plugins: [react(), VitePWA({
     registerType: 'autoUpdate',
     includeAssets: ['icon-180.png', 'favicon.ico', 'favicon.svg', 'favicon-32.png', 'icon-maskable-512.png'],

@@ -2,7 +2,7 @@ import { EnoteExportSheet } from './EnoteExportSheet';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { labCellText } from '../core/print';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { addInfEvent, db, getDefaultWindow, livePhotos, lateEntryText, updateWithLog, type MarkEvent, type Outcome, type Patient, type PatientDay, type Photo, type Prescription } from '../db/db';
+import { addInfEvent, db, getDefaultWindow, livePhotos, lateEntryText, updateWithLog, type MarkEvent, type Outcome, type Patient, type PatientDay, type Photo, type PlannedInfusion, type Prescription } from '../db/db';
 import { isPlannedPatient, normalizePhoneHref } from '../core/patientMeta';
 import { ensureCoursesOnDay, rxsOnDay, setRxBilled } from '../db/courseApply';
 import { courseCounterText, isLastCourseDay, isMultiDayCourse, weightChanged } from '../core/course';
@@ -17,7 +17,7 @@ import { groupLabel, groupOf } from '../core/norms';
 import type { CellState } from '../core/state';
 import type { MonValue } from '../core/carry';
 import { ageText } from '../core/age';
-import { activeOutcome, outcomeLabel } from '../core/outcome';
+import { outcomeForDay, outcomeLabel } from '../core/outcome';
 import { buildInfusions, fmtMl, infusionTotal, overlapsDay, rateText, segEnd, sumTotals, type InfusionView } from '../core/infusion';
 import { InfusionSheet, OutcomeSheet } from './lifecycle';
 import { DayNav, DaysSheet } from './DaysSheet';
@@ -51,7 +51,7 @@ import { formatProcMl, isProcedure, parseProcVolumeMl, procTotalMl } from '../co
 export type Open =
   | { t: 'header' } | { t: 'weight' } | { t: 'freq'; rowId: string } | { t: 'rx'; rx?: Prescription } | { t: 'proc'; rx?: Prescription }
   | { t: 'hour'; slot: number } | { t: 'orderNew'; slot: number; type?: string } | { t: 'order'; id: string }
-  | { t: 'quick'; slot: number } | { t: 'mon'; rowId: string; slot: number } | { t: 'mark'; task: Task } | { t: 'lab'; slot: number } | { t: 'inf'; infusionId: string | null; focusOrderId?: string } | { t: 'outcome' } | { t: 'diet' } | { t: 'days' }
+  | { t: 'quick'; slot: number } | { t: 'mon'; rowId: string; slot: number } | { t: 'mark'; task: Task } | { t: 'lab'; slot: number } | { t: 'inf'; infusionId: string | null; focusOrderId?: string; prefill?: PlannedInfusion } | { t: 'outcome' } | { t: 'diet' } | { t: 'days' }
   | { t: 'photo'; scope: 'patient' | 'row'; slot?: number; caption?: string }
   | { t: 'anesStart' } | { t: 'anes'; id: string }
   | { t: 'scalepick'; only?: string[]; title?: string } | { t: 'scale'; scaleId?: string; event?: MarkEvent }
@@ -118,7 +118,7 @@ export function DayScreen({ dayId, onBack, onOpen, topRight, target }: { dayId: 
   if (data === null) return <div className="main"><button className="back" onClick={onBack}>‹ Пациенты</button><div className="empty">Лист не найден</div></div>;
   const { day, patient, rxs, events, edits, photos, outcomes, infEvents, allDays, allEvents, allRxs } = data;
   const dayCounts = countsByDay(allDays, allEvents, allRxs, infEvents);
-  const outcome = activeOutcome(outcomes);
+  const outcome = outcomeForDay(day, allDays, outcomes);
   const patientDayIds = new Set(allDays.map(d => d.id));
   const catheters = buildCatheters(allEvents.filter(e => e.kind === 'catheter' && patientDayIds.has(e.patientDayId)));
   const activeCaths = activeCatheters(catheters, now);
@@ -447,7 +447,7 @@ function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen, infViews, 
                 <span className="rx-badges">
                   {rx.ownerSupply ? <span className="pill own">Свой</span> : null}
                   {!rx.ownerSupply && rx.billed ? <span className="pill billed">Списан</span> : null}
-                  {awaiting ? <span className="pill amber">Ждёт врача</span> : null}
+                  {awaiting ? <span className="pill amber">{rx.needsReview ?? 'Ждёт врача'}</span> : null}
                 </span>
               )}
               {isOffFormularyName(rx.drug, drugs, rx) ? <span className="pill neutral">{OFF_FORMULARY_LABEL}</span> : null}
@@ -507,6 +507,7 @@ function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen, infViews, 
         );})}
         <div className="gr sec"><div className="gl" style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>Инфузии<button className="add" disabled={locked} style={{ fontSize: 22, lineHeight: 1, padding: '0 6px' }} aria-label="Начать инфузию" onClick={() => setOpen({ t: 'inf', infusionId: null })}>+</button></div>{slots.map(i => <div key={i} className={nc(i)} style={{ minHeight: 34 }} />)}</div>
         {infViews.length === 0 && <div className="gr"><button className="gl" disabled={locked} onClick={() => setOpen({ t: 'inf', infusionId: null })}><span className="n add">+ Инфузия</span></button>{slots.map(i => <div key={i} className={nc(i)} />)}</div>}
+        {(day.plannedInfusions ?? []).map(pi => <div className="gr" key={pi.id}><button className="gl" disabled={locked} onClick={() => setOpen({ t: 'inf', infusionId: null, prefill: pi })}><span className="n">{pi.solution || '—'}</span><span className="pill amber">{pi.needsReview ?? 'перенесено'}</span></button>{slots.map(i => <div key={i} className={nc(i)} />)}</div>)}
         {infViews.map(v => <InfLane key={v.infusionId} v={v} day={day} now={now} weightKg={weightKg} win={win} rateOrders={infRateOrders.filter(o => o.infusionId === v.infusionId)} nc={nc} slots={slots} setOpen={setOpen} />)}
         <div className="gr" data-row="lab:labs"><button className="gl" disabled={locked} onClick={() => setOpen({ t: 'orderNew', slot: nowSlot ?? 0, type: 'labs' })} aria-label="Анализы — назначить забор"><span className="n">Анализы</span><span className="s">название — назначить забор · час — запись</span></button>
           {slots.map(i => {
@@ -573,7 +574,7 @@ function Sheets(p: { catheters: CatheterView[]; anesEvents: MarkEvent[]; outcome
     case 'cathRemove': { const c = p.catheters.find(x => x.id === open.id); return c ? <CatheterRemoveSheet day={p.day} cath={c} now={p.now} onClose={close} /> : null; }
     case 'lab': return <LabSheet day={p.day} slot={open.slot} events={p.events} onClose={close} />;
     case 'fluids': return <FluidsSheet day={p.day} patient={p.patient} events={p.events} weightKg={p.weightKg} locked={p.locked} initialStep={open.step} onClose={close} />;
-    case 'inf': return <InfusionSheet key={open.infusionId ?? 'new'} day={p.day} infusionId={open.infusionId} weightKg={p.weightKg} locked={p.locked} focusOrderId={open.focusOrderId} onClose={close} />;
+    case 'inf': return <InfusionSheet key={open.infusionId ?? open.prefill?.id ?? 'new'} day={p.day} infusionId={open.infusionId} prefill={open.prefill} weightKg={p.weightKg} locked={p.locked} focusOrderId={open.focusOrderId} onClose={close} />;
     case 'outcome': return <OutcomeSheet day={p.day} patient={p.patient} outcome={p.outcome} onArchived={p.onBack} onClose={close} />;
     case 'scalepick': return <ScalePickSheet species={p.patient?.species} only={open.only} title={open.title} onPick={id => p.setOpen({ t: 'scale', scaleId: id })} onClose={close} />;
     case 'scale': return (open.event || open.scaleId) ? <ScaleSheet day={p.day} species={p.patient?.species} scaleId={open.scaleId} existing={open.event} locked={p.locked} onClose={close} /> : null;
@@ -760,7 +761,8 @@ function InfusionsCard({ day, views, events, now, weightKg, locked, setOpen }: {
   return (
     <div className="card" style={{ textAlign: 'left' }}>
       <div className="h" style={{ margin: '0 0 8px' }}><span>Инфузии</span><button className="link" disabled={locked} onClick={() => setOpen({ t: 'inf', infusionId: null })}>+ Начать</button></div>
-      {views.length === 0 && <div className="muted">Инфузий нет</div>}
+      {(day.plannedInfusions ?? []).map(pi => <div key={pi.id} className="infrow-wrap"><button className="infrow" disabled={locked} onClick={() => setOpen({ t: 'inf', infusionId: null, prefill: pi })}><span><b>{pi.solution || '—'}</b><small className="muted">{[pi.rate, pi.rateUnit].filter(Boolean).join(' ')}{pi.additives ? ' · ' + pi.additives : ''} · не запущена</small></span><span className="pill amber">{pi.needsReview ?? 'перенесено'}</span></button>{!locked && <button className="inf-quick" onClick={() => void updateWithLog(db.days, 'сутки', day.id, day, { plannedInfusions: day.plannedInfusions!.filter(x => x.id !== pi.id) }, me || '—')}>Убрать</button>}</div>)}
+      {views.length === 0 && !(day.plannedInfusions ?? []).length && <div className="muted">Инфузий нет</div>}
       {views.map((v, i) => {
         const cur = v.current ?? v.lastRunning ?? v.segments[v.segments.length - 1], t = totals[i];
         const plans = openPlans.filter(o => o.infusionId === v.infusionId);

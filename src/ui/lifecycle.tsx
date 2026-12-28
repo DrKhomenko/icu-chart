@@ -1,7 +1,7 @@
 import { clockNow, clockNowMs } from '../core/clock';
 import { useEffect, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { addInfEvent, archiveDuplicatePatient, db, recordOutcome, uuid, voidInfEvent, voidOutcome, type InfEvent, type Outcome, type Patient, type PatientDay } from '../db/db';
+import { addInfEvent, archiveDuplicatePatient, db, recordOutcome, uuid, voidInfEvent, voidOutcome, type InfEvent, type Outcome, type PlannedInfusion, type Patient, type PatientDay } from '../db/db';
 import { countPatientRecords } from '../core/duplicates';
 import { plural } from '../core/compute';
 import { OUTCOMES, CONSENT_TEXT, outcomeLabel, validateOutcome, type OutcomeKind } from '../core/outcome';
@@ -142,7 +142,7 @@ export function OutcomeSheet({ day, patient, outcome, onArchived, onClose }: { d
 }
 
 /** Инфузия: новая (start) или существующая — пауза/возобновление, изменить скорость/состав, запланировать скорость, остановить, отменить последнюю запись. */
-export function InfusionSheet({ day, infusionId, weightKg, locked, focusOrderId, onClose }: { day: PatientDay; infusionId: string | null; weightKg: number | null; locked: boolean; focusOrderId?: string; onClose: () => void }) {
+export function InfusionSheet({ day, infusionId, weightKg, locked, focusOrderId, prefill, onClose }: { day: PatientDay; infusionId: string | null; weightKg: number | null; locked: boolean; focusOrderId?: string; prefill?: PlannedInfusion; onClose: () => void }) {
   const [me] = useInitials();
   const events = useLiveQuery(() => db.infEvents.where('patientId').equals(day.patientId).toArray(), [day.patientId]) ?? [];
   const orderEvs = useLiveQuery(() => db.events.where('[patientDayId+kind]').equals([day.id, 'order']).toArray(), [day.id]) ?? [];
@@ -161,7 +161,7 @@ export function InfusionSheet({ day, infusionId, weightKg, locked, focusOrderId,
   const patient = useLiveQuery(() => db.patients.get(day.patientId), [day.patientId]);
   const rxs = useLiveQuery(() => db.prescriptions.where('patientDayId').equals(day.id).toArray(), [day.id]) ?? [];
   const [mode, setMode] = useState<'change' | 'plan' | 'stop'>('change');
-  const [f, setF] = useState({ solution: lastRun?.solution ?? '', additives: lastRun?.additives ?? '', rate: lastRun?.rate ?? '', rateUnit: lastRun?.rateUnit ?? '' });
+  const [f, setF] = useState({ solution: lastRun?.solution ?? prefill?.solution ?? '', additives: lastRun?.additives ?? prefill?.additives ?? '', rate: lastRun?.rate ?? prefill?.rate ?? '', rateUnit: lastRun?.rateUnit ?? prefill?.rateUnit ?? '' });
   const seeded = useRef(!!lastRun);
   useEffect(() => { if (lastRun && !seeded.current) { seeded.current = true; setF({ solution: lastRun.solution, additives: lastRun.additives, rate: lastRun.rate, rateUnit: lastRun.rateUnit }); } }, [lastRun]);
   const [time, setTime] = useState(() => toLocalInput(clockNow()));
@@ -236,6 +236,7 @@ export function InfusionSheet({ day, infusionId, weightKg, locked, focusOrderId,
       await addInfEvent({ patientId: day.patientId, patientDayId: day.id, infusionId: infusionId ?? uuid(), kind, time: t, authorInitials: me,
         solution: kind === 'stop' ? '' : f.solution.trim(), additives: kind === 'stop' ? '' : f.additives.trim(), rate: kind === 'stop' ? '' : f.rate.trim().replace(',', '.'), rateUnit: kind === 'stop' ? '' : f.rateUnit });
       if (kind === 'stop' && infusionId) await cancelInfusionRatePlans(day, infusionId, me);
+      if (prefill && kind === 'start') { const fresh = await db.days.get(day.id); if (fresh?.plannedInfusions) await db.days.update(day.id, { plannedInfusions: fresh.plannedInfusions.filter(x => x.id !== prefill.id) }); }
       onClose();
     } catch (x) { setErr((x as Error).message); }
   };

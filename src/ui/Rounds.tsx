@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { db, type MarkEvent, type Outcome, type Patient } from '../db/db';
+import { db, type MarkEvent, type Outcome, type Patient, type PatientDay } from '../db/db';
 import { clockNow } from '../core/clock';
 import { activeCatheters, buildCatheters, catheterLine } from '../core/catheter';
 import { lastPatientValues, monText, NeedsConfirm, QUICK_MARKS, quickMark, roundPatients, saveRound, undoQuickMark, type QuickMarkId, type QuickMarkResult } from '../db/rounds';
@@ -85,11 +85,11 @@ export function QuickMarks({ patient, active }: { patient: Patient; active: Part
   );
 }
 
-export function RoundsScreen({ patients, outcomes, onClose }: { patients: { p: Patient }[]; outcomes: Outcome[]; onClose: () => void }) {
+export function RoundsScreen({ patients, outcomes, days = [], onClose }: { patients: { p: Patient }[]; outcomes: Outcome[]; days?: PatientDay[]; onClose: () => void }) {
   const [ward, setWard] = useState<BoardWardFilter>(() => readBoardWard());
   // Состав и порядок фиксируются на время обхода: синхронизация не должна переключить пациента с введёнными данными.
   const [initial] = useState(() => ({ patients: patients.map(r => ({ p: r.p })), outcomes }));
-  const list = roundPatients(initial.patients, ward, initial.outcomes);
+  const list = roundPatients(initial.patients, ward, initial.outcomes, days);
   const [index, setIndex] = useState(0);
   const [dirty, setDirty] = useState(false);
   const [pending, setPending] = useState<(() => void) | null>(null);
