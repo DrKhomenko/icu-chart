@@ -37,9 +37,10 @@ input,textarea,select{font:inherit;color:inherit;background:none;border:0;outlin
 /* список пациентов */
 .plist{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
 .pcard{text-align:left;display:flex;flex-direction:column;gap:8px}
-.pcard .row1{display:flex;align-items:baseline;gap:10px}
+.pcard .row1{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;align-items:center;gap:6px 8px;min-width:0}
+.pcard .row1 > b{min-width:0;overflow-wrap:anywhere}
 .pcard b{font-size:24px;font-weight:700;letter-spacing:-.4px}
-.tag{display:inline-flex;align-items:center;height:24px;padding:0 9px;border-radius:7px;background:var(--field);font-size:13px;font-weight:700;color:var(--mut)}
+.tag{display:inline-flex;align-items:center;min-height:24px;height:auto;padding:2px 9px;white-space:nowrap;border-radius:7px;background:var(--field);font-size:13px;font-weight:700;color:var(--mut)}
 .tag.st{background:color-mix(in srgb,var(--blue) 12%,var(--card));color:var(--blue)}
 .red{background:var(--red);color:#fff;border-radius:12px;min-width:24px;height:24px;padding:0 8px;display:inline-flex;align-items:center;justify-content:center;font-size:14px;font-weight:700}
 .empty{padding:48px 20px;text-align:center;color:var(--mut);font-size:17px}
@@ -130,7 +131,7 @@ input,textarea,select{font:inherit;color:inherit;background:none;border:0;outlin
 .gc.oor{font-weight:800}.gc.oor .sub{font-weight:700;color:var(--txt)}
 .gc.oor:not(:has(.late-note)){text-decoration:underline;text-decoration-color:var(--oor);text-decoration-thickness:3px;text-underline-offset:3px}
 .gc.oor:has(.late-note) .oorv{text-decoration:underline;text-decoration-color:var(--oor);text-decoration-thickness:3px;text-underline-offset:3px}
-.ovd{background:#1e3a8a;color:#fff;border-radius:12px;padding:5px 10px;display:inline-flex;flex-direction:column;align-items:flex-end;gap:1px}.ovd b{font-size:15px}.ovd small{font-size:12px;opacity:.9}
+.ovd{white-space:nowrap;background:#1e3a8a;color:#fff;border-radius:12px;padding:5px 10px;display:inline-flex;flex-direction:column;align-items:flex-end;gap:1px}.ovd b{font-size:15px}.ovd small{font-size:12px;opacity:.9}
 /* PRN / CRI: строка не выглядит пустой или отменённой */
 .bandlab{position:sticky;left:var(--lw);width:0;min-width:0;z-index:2;overflow:visible;pointer-events:none}
 .bandlab span{position:absolute;top:50%;left:8px;transform:translateY(-50%);white-space:nowrap;font-size:12px;font-weight:700;color:var(--mut);background:color-mix(in srgb,var(--card) 80%,transparent);padding:2px 6px;border-radius:6px}
@@ -297,7 +298,7 @@ input,textarea,select{font:inherit;color:inherit;background:none;border:0;outlin
 
 .board-list{display:flex;flex-direction:column;gap:10px}
 .plist.handover-list{display:flex;flex-direction:column;gap:12px;grid-template-columns:none}
-.board-row{width:100%}
+.board-row{width:100%;min-width:0;max-width:100%}
 .board-meta{display:flex;flex-wrap:wrap;gap:8px 14px;margin-top:6px;font-size:15px}
 .board-pain{margin-top:6px;font-size:14px;line-height:1.35}
 .board-note{margin-top:6px;font-size:14px;line-height:1.35;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;white-space:pre-wrap}
