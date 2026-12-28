@@ -96,7 +96,7 @@ export const BIOCHEM_FIELDS: readonly LabFieldDef[] = [
   { code: 'NA', label: 'Натрий (Na)', unit: 'mmol/l', group: 'Электролиты', guid: 'a390c164-0e0a-11e6-6d86-5254a20149d5' },
   { code: 'K', label: 'Калий (K)', unit: 'mmol/l', group: 'Электролиты', guid: 'a391e350-0e0a-11e6-6d86-5254a20149d5' },
   { code: 'CL', label: 'Хлор (Cl)', unit: 'mEq/l', group: 'Электролиты', guid: 'a393e650-0e0a-11e6-6d86-5254a20149d5' },
-  { code: 'iCa', label: 'Кальций ионизированный (Ca²⁺)', unit: 'mmol/l', group: 'Электролиты', aliases: ['ICA', 'CA++', 'CA2+'], guid: '702f2e1e-26be-11ef-8a32-bc24110ca8f0' },
+  { code: 'iCa', label: 'Кальций ионизированный (Ca²⁺)', unit: 'mmol/l', group: 'Электролиты', aliases: ['ICA', 'CA++', 'CA2+'], guid: 'cac48b6e-f63a-11ee-c495-bc24118a5400' },
 ];
 
 export const URINE_FIELDS: readonly LabFieldDef[] = [
