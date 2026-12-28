@@ -21,6 +21,8 @@ import { InfusionSheet } from './lifecycle';
 import { matchAnesthesiaForPatient, type LiveAnesthesiaCase } from '../core/anesthesiaLive';
 import { AnesthesiaLiveBanner, AnesthesiaLiveSheet, useAnesthesiaLive } from './AnesthesiaLiveView';
 import './print.css';
+import { changeAlerts, changeBadge, type ChangeAlert } from '../core/changeAlerts';
+import { SoundToggle, useChangeAlertData, useRemoteChangeChime } from './changeAlerts';
 
 const MARK = `${import.meta.env.BASE_URL}brand/mark-flat.svg`;
 
@@ -53,7 +55,7 @@ function useBoardRows(now: Date) {
   return { rows, ownerById, today, loading: data === undefined, data };
 }
 
-function BoardCard({ r, anes, onOpen, onViewAnes }: { r: ReturnType<typeof useBoardRows>['rows'][number]; anes: LiveAnesthesiaCase | null; onOpen: (dayId: string) => void; onViewAnes: (c: LiveAnesthesiaCase) => void }) {
+function BoardCard({ r, anes, alerts = [], onOpen, onViewAnes }: { r: ReturnType<typeof useBoardRows>['rows'][number]; anes: LiveAnesthesiaCase | null; onOpen: (dayId: string) => void; onViewAnes: (c: LiveAnesthesiaCase) => void; alerts?: ChangeAlert[] }) {
   const tag = wardTag(r.ward);
   return (
     <div className={'card pcard ' + (r.planned ? 'planned' : 'sev-' + (r.severity || 'none')) + ' board-row'}>
@@ -72,6 +74,7 @@ function BoardCard({ r, anes, onOpen, onViewAnes }: { r: ReturnType<typeof useBo
           {r.overdueList.length > 0 && <span>{overduePhrase(r.overdueList)}</span>}
           {r.planned ? <span className="muted">Ожидает поступления в ОРИТ</span> : r.soon ? <span>скоро: {r.soon.drug} {r.soon.time}</span> : <span className="muted">в ближайшие 2 ч введений нет</span>}
         </div>
+        {alerts.length > 0 && <div style={{ marginTop: 6 }}><span className="pill amber">{changeBadge(alerts)}</span></div>}
         {r.catheter && <div className="board-cath">{r.catheter}</div>}
         {r.pain && <div className="muted board-pain">боль · {r.pain.time} · {r.pain.text}</div>}
         {(r.notes.at(-1) || r.handoverNote.trim()) && <div className="board-note">{r.notes.at(-1) || r.handoverNote}</div>}
@@ -90,6 +93,9 @@ export function BoardScreen({ onOpen, onList, onHandover, topRight }: {
 }) {
   const now = useNow();
   const { rows: allRows, ownerById, today, loading, data } = useBoardRows(now);
+  const alertData = useChangeAlertData();
+  const alertsFor = (dayId: string) => { const d = data?.days.find(x => x.id === dayId); return d && alertData && !d.closedAt ? changeAlerts(d, alertData.rxs, alertData.edits, alertData.infEvents, alertData.events, now) : []; };
+  useRemoteChangeChime(data && alertData ? allRows.flatMap(r => alertsFor(r.dayId)) : undefined);
   const [q, setQ] = useState('');
   const hit = (pid: string, name: string) => { const p = data?.patients.find(x => x.id === pid); return matchesPatient({ name, code: p?.code ?? '', ownerName: ownerById.get(pid) }, q); };
   const rows = allRows.filter(r => hit(r.patientId, r.name));
@@ -104,7 +110,7 @@ export function BoardScreen({ onOpen, onList, onHandover, topRight }: {
   const tabs: { id: BoardWardFilter; label: string }[] = [{ id: 'all', label: 'Все' }, ...WARDS];
   return (
     <>
-      <div className="top"><BrandMark /><h1>Доска отделения</h1>{topRight}</div>
+      <div className="top"><BrandMark /><h1>Доска отделения</h1><SoundToggle />{topRight}</div>
       <div className="main">
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '4px 4px 14px', gap: 8, flexWrap: 'wrap' }}>
           <span className="muted dayrange">
@@ -133,7 +139,7 @@ export function BoardScreen({ onOpen, onList, onHandover, topRight }: {
           <div key={g.ward || 'none'} className="wardgroup">
             {(filter === 'all' || !g.ward) && <div className="h"><span>{g.title} · {g.rows.length}</span></div>}
             <div className="plist board-list">
-              {g.rows.map(r => <BoardCard key={r.dayId} r={r} anes={matchAnesthesiaForPatient(anesCases, { id: r.patientId, name: r.name, species: r.species, ownerName: ownerById.get(r.patientId) })} onOpen={onOpen} onViewAnes={setViewAnes} />)}
+              {g.rows.map(r => <BoardCard key={r.dayId} r={r} anes={matchAnesthesiaForPatient(anesCases, { id: r.patientId, name: r.name, species: r.species, ownerName: ownerById.get(r.patientId) })} alerts={alertsFor(r.dayId)} onOpen={onOpen} onViewAnes={setViewAnes} />)}
             </div>
           </div>
         ))}

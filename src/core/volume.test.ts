@@ -63,3 +63,44 @@ describe('объём введения', () => {
     expect(formatMl(10.04)).toBe('10,04');
   });
 });
+
+describe('единица дозы по концентрации (Ед/мл, мкг/мл, мэкв/мл)', () => {
+  const fragmin = { doseMgKg: '100', concentration: '12500', concUnit: 'Ед/мл', freqKind: 'timed' as const, frequency: 'BID' };
+  it('Фрагмин вне справочника: Ед/мл → Ед/кг, 100 Ед/кг × 5 кг / 12500 Ед/мл = 0,04 мл', () => {
+    expect(doseUnitOf(fragmin, null)).toBe('Ед/кг');
+    expect(rxVolume(fragmin, 5, null)).toMatchObject({ ok: true, text: '0,04 мл' });
+  });
+  it('мкг/мл вне справочника: мкг/кг, без ошибки ×1000', () => {
+    const m = { doseMgKg: '10', concentration: '100', concUnit: 'мкг/мл', freqKind: 'timed' as const, frequency: 'BID' };
+    expect(doseUnitOf(m, null)).toBe('мкг/кг');
+    expect(rxVolume(m, 5, null)).toMatchObject({ ok: true, text: '0,5 мл' });
+  });
+  it('мэкв/мл вне справочника → мэкв/кг', () => {
+    const m = { doseMgKg: '2', concentration: '1', concUnit: 'мэкв/мл', frequency: 'SID' };
+    expect(doseUnitOf(m, null)).toBe('мэкв/кг');
+    expect(rxVolume(m, 5, null)).toMatchObject({ ok: true, text: '10 мл' });
+  });
+  it('явная единица дозы назначения главнее справочника и концентрации', () => {
+    expect(doseVolume({ dose: '5', doseUnit: 'мкг/кг', weightKg: 4, concentration: '0,5', concUnit: 'мг/мл' })).toMatchObject({ ok: true, text: '0,04 мл' });
+    const rx = { doseMgKg: '5', doseUnit: 'мкг/кг', concentration: '0,5', concUnit: 'мг/мл', frequency: 'SID' };
+    expect(doseUnitOf(rx, { bolusUnit: 'мг/кг' })).toBe('мкг/кг');
+    expect(rxVolume(rx, 4, { bolusUnit: 'мг/кг' })).toMatchObject({ ok: true, text: '0,04 мл' });
+  });
+  it('справочник мг/кг, а концентрация переключена на Ед/мл → Ед/кг', () => {
+    expect(doseUnitOf(fragmin, { bolusUnit: 'мг/кг' })).toBe('Ед/кг');
+  });
+  it('гидрокарбонат: мэкв/кг при мг/мл остаётся из справочника', () => {
+    expect(doseUnitOf({ concUnit: 'мг/мл', frequency: 'SID' }, { bolusUnit: 'мэкв/кг' })).toBe('мэкв/кг');
+  });
+  it('CRI: единица из концентрации в час; справочник сохраняется', () => {
+    expect(doseUnitOf({ freqKind: 'cri', concUnit: 'Ед/мл' }, null)).toBe('Ед/кг/ч');
+    expect(doseUnitOf({ freqKind: 'cri', concUnit: 'мкг/мл' }, null)).toBe('мкг/кг/ч');
+    expect(doseUnitOf({ freqKind: 'cri', concUnit: 'мг/мл' }, { criUnit: 'мкг/кг/мин' })).toBe('мкг/кг/мин');
+    expect(rxVolume({ doseMgKg: '2', concentration: '100', concUnit: 'Ед/мл', freqKind: 'cri' }, 5, null)).toMatchObject({ ok: true, text: '0,1 мл/ч' });
+  });
+  it('старые назначения без doseUnit и без концентрации — как раньше', () => {
+    expect(doseUnitOf({ frequency: 'SID' }, null)).toBe('мг/кг');
+    expect(doseUnitOf({ concUnit: 'мг/мл', frequency: 'SID' }, null)).toBe('мг/кг');
+    expect(doseUnitOf({ frequency: 'CRI' }, {})).toBe('');
+  });
+});

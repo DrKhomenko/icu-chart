@@ -2,7 +2,7 @@
 export const TABLET_UNIT = 'мг/таб';
 export const FIXED_ML_UNIT = 'мл';
 /** Единицы концентрации в назначении и справочнике препаратов. */
-export const CONC_UNITS = ['мг/мл', '%', 'мкг/мл', 'Ед/мл', TABLET_UNIT, FIXED_ML_UNIT] as const;
+export const CONC_UNITS = ['мг/мл', '%', 'мкг/мл', 'Ед/мл', 'мэкв/мл', TABLET_UNIT, FIXED_ML_UNIT] as const;
 export const isTabletUnit = (u: string | undefined | null): boolean => (u ?? '').trim().toLowerCase() === TABLET_UNIT;
 export const isFixedMlUnit = (u: string | undefined | null): boolean => (u ?? '').trim().toLowerCase() === FIXED_ML_UNIT;
 export const TAB_FRACTIONS = ['¼', '½', '¾', '1', '1½', '2', '2½', '3'] as const;

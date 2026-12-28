@@ -68,6 +68,8 @@ export interface PatientDay extends Stamp {
 export interface PlannedInfusion { id: string; solution: string; additives: string; rate: string; rateUnit: string; needsReview?: string }
 export interface Prescription extends Stamp {
   id: string; patientDayId: string; drug: string; concentration: string; concUnit: string; doseMgKg: string;
+  /** Единица дозы, выбранная врачом (Ед/кг, мкг/кг, …). Нет у старых назначений — берётся из справочника или концентрации. */
+  doseUnit?: string;
   route: string; frequency: string; freqKind?: FreqKind; slots: number[]; windowMin: number | null; prescribedBy: string;
   createdAt: string; deviceId: string; cancelledAt: string | null; cancelledBy: string | null;
   /** Таблетки (концентрация в «мг/таб»): мг на приём и число таблеток как ввели («½», «1½»). */
@@ -117,7 +119,7 @@ export interface InfEvent extends Stamp {
   solution: string; additives: string; rate: string; rateUnit: string; auto?: boolean;
   authorInitials: string; createdAt: string; deviceId: string; voidedAt?: string; voidedBy?: string;
 }
-export type EventKind = 'rx' | 'mon' | 'weight' | 'lab' | 'scale' | 'order' | 'anesthesia' | 'catheter' | 'fluid' | 'note';
+export type EventKind = 'rx' | 'mon' | 'weight' | 'lab' | 'scale' | 'order' | 'anesthesia' | 'catheter' | 'fluid' | 'note' | 'change_ack';
 /** Отметка — только добавление, ничего не перезаписывается (готово к синхронизации нескольких устройств). */
 export interface MarkEvent extends Stamp {
   id: string; patientDayId: string; kind: EventKind; rowId: string; slot: number; time: string;

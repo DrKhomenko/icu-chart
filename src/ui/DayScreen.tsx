@@ -28,6 +28,8 @@ import { useInitials, useNow, useRefList } from './common';
 import { clockNow, clockNowMs } from '../core/clock';
 import { isOffFormularyName, OFF_FORMULARY_LABEL } from '../core/formulary';
 import { rxVolume } from '../core/volume';
+import { changeAlerts } from '../core/changeAlerts';
+import { ChangeBanner } from './changeAlerts';
 import { PhotoSheet } from './PhotoSheet';
 import { HourMenu, OrderCell, OrderPlaceSheet, OrderSheet, pickForCell } from './OrderSheets';
 import { infRateMarkerText, isInfRateOrder, liveOrders, orderState, orderTypeOf, ORDER_TYPES, type OrderView } from '../core/orders';
@@ -167,6 +169,7 @@ export function DayScreen({ dayId, onBack, onOpen, topRight, target }: { dayId: 
             setLabTarget({ slot: labsPending[0].slot, row: 'order:' + labsPending[0].id });
           }}>{labsBadgeText(labsPending)}</button>}
         </div>
+        {!locked && <ChangeBanner dayId={day.id} alerts={changeAlerts(day, rxs, edits, infEvents, events, now)} />}
         {liveAnesCase && <AnesthesiaLiveBanner c={liveAnesCase} onView={() => setViewLiveAnes(true)} />}
         {summary && <DaySummary day={day} rxs={rxs} events={events} infEvents={infEvents} drugs={drugs} freqs={freqs}
           weightKg={w ? Number(w.value) : null} now={now} win={win} locked={locked}

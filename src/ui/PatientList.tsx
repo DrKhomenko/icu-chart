@@ -25,6 +25,8 @@ import { clockNow } from '../core/clock';
 import type { PatientCardDraft } from '../core/patientCardOcr';
 import { PatientPhotoFill, photoFieldClass, type PhotoFieldKey, type PhotoFieldMap } from './PatientPhotoFill';
 import { labsBadgeText, pendingLabs } from '../core/summary';
+import { changeAlerts, changeBadge } from '../core/changeAlerts';
+import { SoundToggle, useChangeAlertData, useRemoteChangeChime } from './changeAlerts';
 
 export function PatientList({ onOpen, onBoard, onPlan, topRight }: { onOpen: (id: string) => void; onBoard?: () => void; onPlan?: () => void; topRight: ReactNode }) {
   const now = useNow();
@@ -50,6 +52,10 @@ export function PatientList({ onOpen, onBoard, onPlan, topRight }: { onOpen: (id
   const plan = nextDayKey(today);
   const win = getDefaultWindow();
   const allCounts = data ? countsByDay(data.days, data.events, data.rxs, data.infs) : {};
+  const alertData = useChangeAlertData();
+  const alertsOf = (d: PatientDay | undefined) => d && alertData && !d.closedAt ? changeAlerts(d, alertData.rxs, alertData.edits, alertData.infEvents, alertData.events, now) : [];
+  useRemoteChangeChime(data && alertData ? active0() : undefined);
+  function active0() { return (data?.patients ?? []).flatMap(p => { const ds = data!.days.filter(d => d.patientId === p.id); const last = ds.filter(d => d.date <= today).sort((a, b) => b.date.localeCompare(a.date))[0]; return alertsOf(last); }); }
   const rows = (data?.patients ?? []).map(p => {
     const days = episodeFirst(sortDaysNewest(data!.days.filter(d => d.patientId === p.id), allCounts));
     // Открываем лист текущих суток; заранее созданный лист следующих — отдельной кнопкой «План».
@@ -72,7 +78,7 @@ export function PatientList({ onOpen, onBoard, onPlan, topRight }: { onOpen: (id
 
   return (
     <>
-      <div className="top"><BrandMark /><h1>Пациенты ОРИТ</h1>{topRight}</div>
+      <div className="top"><BrandMark /><h1>Пациенты ОРИТ</h1><SoundToggle />{topRight}</div>
       <div className="main">
         <div className="plist-toolbar" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '4px 4px 14px' }}>
           <span className="muted dayrange"><span className="full">Сутки {ruDate(today)} · <span className="nowrap">12:00–11:00</span></span><span className="short">Сутки {ruDateShort(today)} · <span className="nowrap">12–11</span></span></span>
@@ -96,6 +102,7 @@ export function PatientList({ onOpen, onBoard, onPlan, topRight }: { onOpen: (id
                   {p.code && <span className="tag">{p.code}</span>}
                   <span className="tag">День {last!.hospitalDay || '—'}</span>
                   <span className="tag">{dayTag(last!)}</span>
+                  {alertsOf(last).length > 0 && <span className="pill amber">{changeBadge(alertsOf(last))}</span>}
                 </div>
                 {last!.problems && <div className="muted" style={{ marginTop: 6, fontSize: 15 }}>{last!.problems}</div>}
               </button>

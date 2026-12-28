@@ -24,7 +24,7 @@ import { drugDoseHint, type Drug } from '../core/reference';
 import { drugMatches, matchedSynonym } from '../core/drugAdded';
 import { isOffFormularyName, OFF_FORMULARY_LABEL } from '../core/formulary';
 import { CONC_UNITS, FIXED_ML_UNIT, formatTabQty, isFixedMlUnit, isTabletUnit, parseTabQty, TAB_FRACTIONS, TABLET_UNIT, tabMg, tabMismatch } from '../core/tablets';
-import { doseVolume, formatMl, givenVolume, rxVolume, prescribedMarkDose, fractionalDoseInput, MARK_FRACTIONS, type Volume } from '../core/volume';
+import { doseUnitForConc, doseUnitOf, doseVolume, formatMl, givenVolume, rxVolume, prescribedMarkDose, fractionalDoseInput, MARK_FRACTIONS, unitFitsConc, type Volume } from '../core/volume';
 import { Field, InitialsPicker, Sheet, StaffPick, Toast, useInitials, useRefList } from './common';
 import { Dot, RxLine } from './DayScreen';
 import { LabFormSheet } from './LabFormSheet';
@@ -318,6 +318,10 @@ export function RxSheet({ day, rx, species, weightKg, onClose }: { day: PatientD
   const [slots, setSlots] = useState<number[]>(rx?.slots ?? []);
   const [firstHour, setFirstHour] = useState<number | null>(rx?.courseFirstHour ?? (rx?.slots.length ? HOURS[rx.slots[0]] : null));
   const [kind, setKind] = useState(rx?.freqKind ?? 'timed');
+  // null — не трогали: берём сохранённую единицу назначения (если есть).
+  const [doseUnitPick, setDoseUnitPick] = useState<string | null>(null);
+  const chosenUnit = doseUnitPick ?? rx?.doseUnit ?? '';
+  const unitForKind = (u: string) => !u ? '' : kind === 'cri' ? (/\/(ч|мин|сут)$/.test(u) ? u : u + '/ч') : u.replace(/\/(ч|мин|сут)$/, '');
   const [ownerSupply, setOwnerSupply] = useState(!!rx?.ownerSupply);
   const [billed, setBilled] = useState(!!rx?.billed && !rx?.ownerSupply);
   const [requireDoctorConfirm, setRequireDoctorConfirm] = useState(!!rx?.courseRequireDoctorConfirm);
@@ -338,7 +342,10 @@ export function RxSheet({ day, rx, species, weightKg, onClose }: { day: PatientD
     const tab = isTabletUnit(f.concUnit);
     // Таблетки: мг и число таблеток вместо мг/кг; остальные препараты — как раньше.
     const fixedMl = isFixedMlUnit(f.concUnit);
-    const data = { ...f, drug: f.drug.trim(), concentration: fixedMl ? '' : f.concentration, windowMin: Number(f.windowMin) || null, freqKind: kind, slots,
+    const tab0 = isTabletUnit(f.concUnit) || isFixedMlUnit(f.concUnit);
+    const pickedDrugNow = drugs.find(x => x.name.toLowerCase() === f.drug.trim().toLowerCase());
+    const savedUnit = unitForKind(chosenUnit);
+    const data = { ...f, drug: f.drug.trim(), doseUnit: tab0 ? undefined : (savedUnit || doseUnitOf({ freqKind: kind, frequency: f.frequency, concUnit: f.concUnit }, pickedDrugNow) || undefined), concentration: fixedMl ? '' : f.concentration, windowMin: Number(f.windowMin) || null, freqKind: kind, slots,
       doseMgKg: tab ? '' : f.doseMgKg, doseMg: tab ? f.doseMg.trim() : '', tabQty: tab ? f.tabQty.trim() : '' };
     const course = parseCourseInput({ preset: coursePreset, other: courseOther });
     const isMulti = !!(course.courseUntilCancel || (course.courseLen ?? 1) > 1);
@@ -412,6 +419,7 @@ export function RxSheet({ day, rx, species, weightKg, onClose }: { day: PatientD
               concUnit: changed ? nextUnit : f.concUnit,
               route: nextRoute,
             });
+            if (changed) setDoseUnitPick('');
             setDrugFocus(false);
             setAddedToRef('');
           };
@@ -440,7 +448,9 @@ export function RxSheet({ day, rx, species, weightKg, onClose }: { day: PatientD
           const routeTop = allowed.length ? Math.max(allowed.length, 4) : 4;
           const vis = visibleRoutes(orderedRoutes, f.route, moreRoutes, routeTop);
           const mode = kind === 'cri' ? 'cri' as const : 'bolus' as const;
-          const unit = mode === 'cri' ? (pickedDrug?.criUnit || '') : (pickedDrug?.bolusUnit || 'мг/кг');
+          const unit = unitForKind(chosenUnit) || doseUnitOf({ freqKind: kind, frequency: f.frequency, concUnit: f.concUnit }, pickedDrug);
+          const unitOpts: string[] = mode === 'cri' ? ['мг/кг/ч', 'мкг/кг/мин', 'мкг/кг/ч', 'Ед/кг/ч', 'мэкв/кг/ч', 'мл/кг/ч'] : ['мг/кг', 'мкг/кг', 'Ед/кг', 'мэкв/кг', 'мл/кг'];
+          if (unit && !unitOpts.includes(unit)) unitOpts.push(unit);
           const hint = pickedDrug ? drugDoseHint(pickedDrug, mode, species, day.normGroup) : null;
           return <>
             <div className="field w"><label>Препарат{drugs.length ? ' (поиск по названию и торговому имени)' : ''}</label>
@@ -477,14 +487,20 @@ export function RxSheet({ day, rx, species, weightKg, onClose }: { day: PatientD
             <div className="w">
               <div className="muted small" style={{ margin: '0 2px 6px' }}>Форма дозирования</div>
               <div className="seg">
-                <button type="button" className={!dosingTab && !dosingFixedMl ? 'on' : ''} onClick={() => setF({ ...f, concUnit: dosingTab || dosingFixedMl ? 'мг/мл' : f.concUnit })}>По весу (мг/мл)</button>
+                <button type="button" className={!dosingTab && !dosingFixedMl ? 'on' : ''} onClick={() => setF({ ...f, concUnit: dosingTab || dosingFixedMl ? 'мг/мл' : f.concUnit })}>По весу</button>
                 <button type="button" className={dosingTab ? 'on' : ''} onClick={() => setF({ ...f, concUnit: TABLET_UNIT })}>Таблетки (мг/таб)</button>
                 <button type="button" className={dosingFixedMl ? 'on' : ''} onClick={() => setF({ ...f, concUnit: FIXED_ML_UNIT })}>Фикс. объём (мл)</button>
               </div>
             </div>
             {!dosingFixedMl && <>
               <Field label="Концентрация" value={f.concentration} inputMode="decimal" onChange={s('concentration')} />
-              <div className="field"><label>Единица</label><select value={f.concUnit} onChange={e => s('concUnit')(e.target.value)}>{[...CONC_UNITS, ...(f.concUnit && !(CONC_UNITS as readonly string[]).includes(f.concUnit) ? [f.concUnit] : [])].map(u => <option key={u}>{u}</option>)}</select></div>
+              <div className="field"><label>Единица</label><select value={f.concUnit} onChange={e => {
+                const cu = e.target.value;
+                s('concUnit')(cu);
+                const cur = unitForKind(chosenUnit) || doseUnitOf({ freqKind: kind, frequency: f.frequency, concUnit: f.concUnit }, pickedDrug);
+                // Совместимую единицу (например, мкг/кг при мг/мл) оставляем, иначе — по новой концентрации.
+                if (!unitFitsConc(cur, cu)) setDoseUnitPick(doseUnitForConc(cu, kind === 'cri'));
+              }}>{[...CONC_UNITS, ...(f.concUnit && !(CONC_UNITS as readonly string[]).includes(f.concUnit) ? [f.concUnit] : [])].map(u => <option key={u}>{u}</option>)}</select></div>
             </>}
             {dosingTab ? (() => {
               const q = parseTabQty(f.tabQty), calc = tabMg(f);
@@ -503,6 +519,7 @@ export function RxSheet({ day, rx, species, weightKg, onClose }: { day: PatientD
               const vol = doseVolume({ dose: f.doseMgKg, doseUnit: unit, weightKg, concentration: f.concentration, concUnit: f.concUnit });
               return <>
                 <Field label={unit ? `Доза, ${unit}` : 'Доза'} value={f.doseMgKg} inputMode="decimal" onChange={s('doseMgKg')} />
+                <div className="field"><label>Единица дозы</label><select style={{ fontSize: 16 }} value={unit} onChange={e => setDoseUnitPick(e.target.value)}>{!unit && <option value="">—</option>}{unitOpts.map(u => <option key={u}>{u}</option>)}</select></div>
                 <VolumeLine vol={vol} emptyUnit={kind === 'cri' && !unit && !!f.doseMgKg.trim()} />
                 {hint ? <div className="info w" style={{ alignSelf: 'center' }}>{hint}</div> : null}
               </>;

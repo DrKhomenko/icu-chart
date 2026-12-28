@@ -33,14 +33,46 @@ function substanceOf(unit: string): Substance | null {
   return null;
 }
 
-/** Единица дозы назначения: CRI — из справочника (если указана), болюс — из справочника или «мг/кг». */
+export type DoseUnitRx = { freqKind?: string; frequency?: string; doseUnit?: string; concUnit?: string };
+
+const isCriRx = (rx: DoseUnitRx) => rx.freqKind === 'cri' || (rx.frequency ?? '').trim().toLowerCase() === 'cri';
+
+/** Единица дозы по единице концентрации: Ед/мл → Ед/кг, мкг/мл → мкг/кг, мэкв/мл → мэкв/кг, мг/мл → мг/кг (CRI — в час). */
+export function doseUnitForConc(concUnit: string | undefined, cri: boolean): string {
+  const cu = (concUnit ?? '').trim().toLowerCase();
+  const base = cu === 'ед/мл' ? 'Ед/кг' : cu === 'мкг/мл' ? 'мкг/кг' : cu === 'мэкв/мл' ? 'мэкв/кг' : cu === 'мг/мл' ? 'мг/кг' : '';
+  return base && cri ? `${base}/ч` : base;
+}
+
+/** Единица дозы из справочника годится, если объём по ней считается при этой концентрации (мг ↔ мкг переводятся). */
+export function unitFitsConc(unit: string, concUnit: string | undefined): boolean {
+  const cu = (concUnit ?? '').trim().toLowerCase();
+  if (!cu || cu === '%') return true;
+  if (unit.startsWith('мл/')) return true;
+  const ds = substanceOf(unit), cs = substanceOf(cu.replace(/^ед\//, 'Ед/'));
+  if (!ds || !cs) return true;
+  // Гидрокарбонат: доза в мэкв/кг, концентрация в справочнике мг/мл — единицу справочника не подменяем.
+  if (ds === 'meq' && cs === 'mg') return true;
+  return ds === cs || (ds === 'mg' && cs === 'mcg') || (ds === 'mcg' && cs === 'mg');
+}
+
+/**
+ * Единица дозы назначения: выбранная врачом (rx.doseUnit) → справочник, если он сходится с концентрацией →
+ * по единице концентрации → для болюса «мг/кг». CRI без единицы — '' (не угадываем).
+ */
 export function doseUnitOf(
-  rx: { freqKind?: string; frequency?: string },
+  rx: DoseUnitRx,
   drug?: { bolusUnit?: string; criUnit?: string } | null,
 ): string {
-  const cri = rx.freqKind === 'cri' || (rx.frequency ?? '').trim().toLowerCase() === 'cri';
-  if (cri) return (drug?.criUnit ?? '').trim();
-  return (drug?.bolusUnit ?? '').trim() || 'мг/кг';
+  const own = (rx.doseUnit ?? '').trim();
+  if (own) return own;
+  const cri = isCriRx(rx);
+  const fromDrug = ((cri ? drug?.criUnit : drug?.bolusUnit) ?? '').trim();
+  if (fromDrug && unitFitsConc(fromDrug, rx.concUnit)) return fromDrug;
+  const derived = doseUnitForConc(rx.concUnit, cri);
+  if (fromDrug) return derived || fromDrug;
+  if (cri) return derived;
+  return derived || 'мг/кг';
 }
 
 /**
@@ -112,7 +144,7 @@ export function doseVolume(input: {
 
 /** Объём назначения по сохранённой дозе. Таблетки — null. */
 export function rxVolume(
-  rx: { doseMgKg: string; concentration: string; concUnit: string; freqKind?: string; frequency?: string },
+  rx: { doseMgKg: string; concentration: string; concUnit: string; freqKind?: string; frequency?: string; doseUnit?: string },
   weightKg: number | null | undefined,
   drug?: { bolusUnit?: string; criUnit?: string } | null,
 ): Volume | null {
@@ -141,7 +173,7 @@ export function givenVolume(amount: string, unit: string, concentration: string,
   return doseVolume({ dose: amount, doseUnit: mapped, weightKg: 1, concentration, concUnit });
 }
 
-export type MarkDoseRx = { doseMgKg: string; concentration: string; concUnit: string; freqKind?: string; frequency?: string; doseMg?: string; tabQty?: string };
+export type MarkDoseRx = { doseMgKg: string; concentration: string; concUnit: string; freqKind?: string; frequency?: string; doseUnit?: string; doseMg?: string; tabQty?: string };
 
 /** Фактическая доза по назначению для отметки в один тап. Неизвестную дозу не придумываем. */
 export function prescribedMarkDose(rx: MarkDoseRx, weightKg: number | null | undefined, drug?: { bolusUnit?: string; criUnit?: string } | null): { dose: string; unit: string } | null {

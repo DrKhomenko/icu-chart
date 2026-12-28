@@ -37,7 +37,7 @@ function copyOnDay(src: Prescription, day: PatientDay, freqs: readonly Freq[], s
     id: day.date === start ? origin : courseCopyId(origin, day.date),
     patientDayId: day.id,
     drug: src.drug, concentration: src.concentration, concUnit: src.concUnit,
-    doseMgKg: src.doseMgKg, doseMg: src.doseMg, tabQty: src.tabQty,
+    doseMgKg: src.doseMgKg, doseMg: src.doseMg, tabQty: src.tabQty, doseUnit: src.doseUnit,
     route: src.route, frequency: src.frequency, freqKind: src.freqKind,
     slots: slotsFor(src, day.date, freqs, start),
     windowMin: src.windowMin, prescribedBy: src.prescribedBy,
@@ -136,7 +136,7 @@ export async function ensureCoursesOnDay(day: PatientDay, freqs: readonly Freq[]
 }
 
 export type RxClinicalPatch = Partial<Pick<Prescription,
-  'drug' | 'concentration' | 'concUnit' | 'doseMgKg' | 'doseMg' | 'tabQty' | 'route' |
+  'drug' | 'concentration' | 'concUnit' | 'doseMgKg' | 'doseMg' | 'tabQty' | 'doseUnit' | 'route' |
   'frequency' | 'freqKind' | 'slots' | 'windowMin' | 'prescribedBy' |
   'courseLen' | 'courseUntilCancel' | 'courseOriginId' | 'courseStartDate' | 'courseDate' |
   'courseFirstHour' | 'courseCustomHours' |
