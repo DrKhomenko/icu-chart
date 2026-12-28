@@ -46,7 +46,7 @@ export const OAK_FIELDS: readonly LabFieldDef[] = [
   { code: 'MCV', label: 'Средний объём эритроцита (MCV)', unit: 'фл', group: 'Общие показатели', guid: 'a69c47b8-95d2-11e4-5c8c-448a5b5dd04b' },
   { code: 'MCH', label: 'Среднее сод. гемоглобина (MCH)', unit: 'пг', group: 'Общие показатели', guid: 'a69b752c-95d2-11e4-5c8c-448a5b5dd04b' },
   { code: 'MCHC', label: 'Средняя конц. гемоглобина (MCHC)', unit: 'г/л', group: 'Общие показатели', guid: 'a69cb0ae-95d2-11e4-5c8c-448a5b5dd04b' },
-  { code: 'RDW', label: 'Ширина распр. эритроцитов (RDW)', unit: '%', group: 'Общие показатели', aliases: ['RDW-CV', 'RDW-SD'], guid: 'a69e530a-95d2-11e4-5c8c-448a5b5dd04b' },
+  { code: 'RDW', label: 'Ширина распр. эритроцитов (RDW)', unit: '%', group: 'Общие показатели', aliases: ['RDW-CV'], guid: 'a69e530a-95d2-11e4-5c8c-448a5b5dd04b' },
   { code: 'PLT', label: 'Тромбоциты (PLT)', unit: 'тыс/мкл', group: 'Общие показатели', guid: 'a69d81b4-95d2-11e4-5c8c-448a5b5dd04b' },
   { code: 'MPV', label: 'Средний объём тромбоцита (MPV)', unit: 'фл', group: 'Общие показатели', guid: 'a69bdf12-95d2-11e4-5c8c-448a5b5dd04b' },
   { code: 'PDW', label: 'Ширина распр. тромбоцитов (PDW)', unit: '%', group: 'Общие показатели', guid: 'a69dea78-95d2-11e4-5c8c-448a5b5dd04b' },
@@ -228,6 +228,9 @@ export const OCR_TYPO_MAP: Readonly<Record<string, string>> = {
   'LM#': 'LYM#',
   HCB: 'HGB',
   PL1: 'PLT',
+  MCU: 'MCV',
+  PLI: 'PLT',
+  'RDW-CU': 'RDW-CV',
 };
 
 export interface MappedOcrResult {

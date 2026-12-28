@@ -98,7 +98,27 @@ function cleanLine(raw: string): string {
 }
 
 const CODE = String.raw`[A-Za-z][A-Za-z0-9]*(?:[-/][A-Za-z0-9]+)*[#%]?`;
-const LINE_RE = new RegExp(String.raw`^(?:\d{1,2}[.)]?\s+)?(${CODE})(?:\s+(HH|LL|H|L|↑|↓))?(?:\s*=\s*|\s+)(${NUM}|-E-|-{2,}|\*{2,})(%?)(?=\s|$)\s*(.*)$`);
+// Единица, слипшаяся с числом («7fL», «32%»): только известные единицы, чтобы не принять мусор за единицу.
+const FUSED_UNIT = String.raw`(?:%|[fF][lL]|[pP][gG]|[gG]/[lL]|[gG]/[dD][lL]|[mM][gG]/[dD][lL]|[mM][mM][oO][lL]/[lL]|[uU]/[lL])`;
+const LINE_RE = new RegExp(String.raw`^(?:\d{1,2}[.)]?\s+)?(${CODE})(?:\s+(HH|LL|H|L|↑|↓))?(?:\s*=\s*|\s+)(${NUM}|-E-|-{2,}|\*{2,})(${FUSED_UNIT})?(?=\s|$)\s*(.*)$`);
+
+// Опечатки OCR, которые labCatalog потом сопоставляет с полем (здесь — только чтобы узнать код за шумом слева).
+const OCR_TYPO_CODES = new Set(['MPU', 'HCI', 'LM%', 'LM#', 'HCB', 'PL1', 'MCU', 'PLI', 'RDW-CU']);
+/**
+ * Шум OCR слева от кода («P LYM# …», «, T MID% …», «0bl PCT …»): отбросить короткий префикс (≤ 3 токена по ≤ 4 знака,
+ * без известных кодов) до известного кода или опечатки OCR. Иначе null — строка остаётся неразобранной и видимой.
+ */
+function stripNoisePrefix(line: string): string | null {
+  const toks = line.split(' ');
+  for (let i = 1; i < toks.length && i <= 3; i++) {
+    const t = toks[i].toUpperCase();
+    if (!KNOWN_MAP.has(t) && !OCR_TYPO_CODES.has(t)) continue;
+    const pre = toks.slice(0, i);
+    if (pre.some(p => p.length > 4 || KNOWN_MAP.has(p.toUpperCase()) || OCR_TYPO_CODES.has(p.toUpperCase()))) return null;
+    return toks.slice(i).join(' ');
+  }
+  return null;
+}
 
 export interface ParsedLine { item: LabItem; stamp: string | null }
 
@@ -107,9 +127,10 @@ export function parseLabLine(raw: string): ParsedLine | null {
   const line0 = cleanLine(raw);
   if (!line0) return null;
   const { iso, rest: line } = extractStamp(line0);
-  const m = line.match(LINE_RE);
+  let m = line.match(LINE_RE);
+  if (!m) { const s = stripNoisePrefix(line); if (s) m = s.match(LINE_RE); }
   if (!m) return null;
-  const [, codeRaw, flag1, valRaw, fusedPct, tail0] = m;
+  const [, codeRaw, flag1, valRaw, fusedUnit, tail0] = m;
   let tail = tail0.trim();
   const error = ERR_RE.test(valRaw);
   const value = error ? '' : valRaw;
@@ -119,7 +140,7 @@ export function parseLabLine(raw: string): ParsedLine | null {
   // Время «5:01–5:03» без даты в строке (колонка «Время завершения») убираем: оно не часть единицы или метки.
   tail = tail.replace(new RegExp(TIME_RE.source, 'g'), ' ').replace(/\s+/g, ' ').trim();
   const toks = tail ? tail.split(' ') : [];
-  let unit = fusedPct === '%' ? '%' : '';
+  let unit = fusedUnit ?? '';
   let flag = flag1 ? normFlag(flag1) : '';
   const restToks: string[] = [];
   for (const t of toks) {

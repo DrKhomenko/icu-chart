@@ -36,6 +36,9 @@ import { PatientPhotoFill, photoFieldClass, type PhotoFieldKey, type PhotoFieldM
 import { buildLabBlank } from '../core/labBlank';
 import { ageText } from '../core/age';
 import { LabBlank } from './LabBlank';
+import { completeOrder } from '../db/orders';
+import { hm, liveOrders, orderState } from '../core/orders';
+import { ORDER_STATE_LABEL } from './OrderSheets';
 import { VoiceSheet } from './VoiceSheet';
 import { StoolPicker } from './stool';
 import { stoolScoreOf, stoolValue } from '../core/stoolScore';
@@ -1215,11 +1218,23 @@ export function LabSheet({ day, slot, events, onClose }: { day: PatientDay; slot
   const [sendingIdx, setSendingIdx] = useState<number | null>(null);
   const panels = cur && cur.status !== 'void' ? cur.labs ?? [] : [];
   const patient = useLiveQuery(() => db.patients.get(day.patientId), [day.patientId]);
+  // Назначения «Взять анализы»: на этот час — любые, с других часов — только открытые.
+  const labOrders = liveOrders(events).filter(o => o.type === 'labs' && (o.slot === slot || o.status === 'open')).sort((a, b) => a.plannedAt.getTime() - b.plannedAt.getTime());
+  const [ordErr, setOrdErr] = useState('');
   const save = async () => { await addEvent({ patientDayId: day.id, kind: 'lab', rowId: 'labs', slot, time: clockIso(), value: v.trim(), status: v.trim() ? 'done' : 'void', authorInitials: me, ...(v.trim() && panels.length ? { labs: panels } : {}) }); onClose(); };
   if (activeKind) return <LabFormSheet day={day} slot={slot} cur={cur} initialKind={activeKind} species={patient?.species} onClose={() => setActiveKind(null)} onSaved={onClose} />;
   return (
     <Sheet title={`Анализы · ${hourLabel(slot)}:00`} onClose={onClose} wide={panels.length > 0}>
       <NeedInitials />
+      {labOrders.length > 0 && <div style={{ marginBottom: 14 }}>
+        {labOrders.map(o => { const st = orderState(o, clockNow(), null); return (
+          <div key={o.id} style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', padding: '6px 0', borderBottom: '1px solid var(--line2)' }}>
+            <span style={{ flex: 1, minWidth: 140 }}>{hourLabel(o.slot)}:00 · {o.note.trim() || 'Взять анализы'} · <b>{ORDER_STATE_LABEL[st]}</b>{o.status === 'done' && o.doneBy ? ` ${hm(o.doneAt!)} ${o.doneBy}` : ''}{o.status === 'skipped' && o.reason ? ` · ${o.reason}` : ''}</span>
+            {o.status === 'open' && <button type="button" className="btn sec" style={{ minHeight: 44 }} disabled={!me} onClick={async () => { try { await completeOrder(day, o, { time: hhmm(clockIso()), by: me }); setOrdErr(''); } catch (e) { setOrdErr(errorText(e)); } }}>Взято</button>}
+          </div>
+        ); })}
+        {ordErr && <div className="err" role="alert">{ordErr}</div>}
+      </div>}
       <div className="muted small" style={{ marginBottom: 6 }}>Добавить бланк (как в E-note)</div>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 14 }}>
         {LAB_KINDS.map(k => (

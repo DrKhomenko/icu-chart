@@ -310,6 +310,8 @@ function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen, infViews, 
     const extra = [...new Set(nonInfOrders.map(o => o.type))].filter(id => !ORDER_TYPES.some(t => t.id === id)).map(id => orderTypeOf(id));
     return [...known, ...extra];
   }, [nonInfOrders]);
+  // «Взять анализы» перенесено в строку «Анализы»; orderTypes целиком нужен для прокрутки из уведомлений.
+  const gridOrderTypes = orderTypes.filter(t => t.id !== 'labs');
   const wrap = useRef<HTMLDivElement>(null);
   const scrolled = useRef(false);
   // Переход из уведомления: прокрутить к нужному часу и строке и ненадолго подсветить клетку.
@@ -325,7 +327,7 @@ function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen, infViews, 
       const o = orders.find(x => x.id === id);
       row = o && isInfRateOrder(o) && o.infusionId
         ? el.querySelector<HTMLElement>(`[data-row="inf:${CSS.escape(o.infusionId)}"]`)
-        : el.querySelector<HTMLElement>(`[data-row="order:${o?.type ?? ''}"]`);
+        : el.querySelector<HTMLElement>(o?.type === 'labs' ? '[data-row="lab:labs"]' : `[data-row="order:${o?.type ?? ''}"]`);
     } else if (target.row) row = el.querySelector<HTMLElement>(`[data-row="${CSS.escape(target.row)}"]`);
     if (target.row?.startsWith('order:') && !orders.length) return;
     targeted.current = target;
@@ -496,14 +498,21 @@ function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen, infViews, 
         <div className="gr sec"><div className="gl" style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>Инфузии<button className="add" disabled={locked} style={{ fontSize: 22, lineHeight: 1, padding: '0 6px' }} aria-label="Начать инфузию" onClick={() => setOpen({ t: 'inf', infusionId: null })}>+</button></div>{slots.map(i => <div key={i} className={nc(i)} style={{ minHeight: 34 }} />)}</div>
         {infViews.length === 0 && <div className="gr"><button className="gl" disabled={locked} onClick={() => setOpen({ t: 'inf', infusionId: null })}><span className="n add">+ Инфузия</span></button>{slots.map(i => <div key={i} className={nc(i)} />)}</div>}
         {infViews.map(v => <InfLane key={v.infusionId} v={v} day={day} now={now} weightKg={weightKg} win={win} rateOrders={infRateOrders.filter(o => o.infusionId === v.infusionId)} nc={nc} slots={slots} setOpen={setOpen} />)}
-        <div className="gr" data-row="lab:labs"><div className="gl"><span className="n">Анализы</span><span className="s">касание часа — запись</span></div>
-          {slots.map(i => { const e = monLatest.get(`lab|labs|${i}`); return <button key={i} className={nc(i, 'txt')} onClick={() => setOpen({ t: 'lab', slot: i })} title={e && e.status !== 'void' ? String(e.value ?? '') : undefined}>{e && e.status !== 'void' ? labCellText(e) : ''}</button>; })}</div>
+        <div className="gr" data-row="lab:labs"><button className="gl" disabled={locked} onClick={() => setOpen({ t: 'orderNew', slot: nowSlot ?? 0, type: 'labs' })} aria-label="Анализы — назначить забор"><span className="n">Анализы</span><span className="s">название — назначить забор · час — запись</span></button>
+          {slots.map(i => {
+            const e = monLatest.get(`lab|labs|${i}`);
+            const pk = pickForCell(orders.filter(o => o.type === 'labs' && o.slot === i), now, win);
+            return <button key={i} className={nc(i, 'txt')} onClick={() => setOpen({ t: 'lab', slot: i })} title={e && e.status !== 'void' ? String(e.value ?? '') : undefined}>
+              {e && e.status !== 'void' ? labCellText(e) : ''}
+              {pk && <OrderCell o={pk.o} st={pk.st} more={pk.more} />}
+            </button>;
+          })}</div>
         <div className="gr"><div className="gl"><span className="n">Боль</span><span className="s">шкала · балл</span></div>
           {slots.map(i => { const e = pains.get(i); return <button key={i} className={nc(i, 'txt')} disabled={locked && !e} onClick={() => setOpen(e ? { t: 'scale', event: e } : { t: 'pain', slot: i })} aria-label={'Боль ' + hourLabel(i)}>{e?.scale ? <><span>{(e.scale.total ?? '—') + '/' + e.scale.totalMax}</span><span className="sub">{painScoreText(e.scale.scaleId, null, undefined).split(' ')[0]}</span></> : ''}</button>; })}</div>
         <div className="gr"><div className="gl"><span className="n">Катетер</span><span className="s">постановка · снятие</span></div>
           {slots.map(i => <button key={i} className={nc(i, 'txt')} disabled={locked} onClick={() => setOpen({ t: 'cath' })} aria-label={'Катетер ' + hourLabel(i)}>{(cathCells.get(i) ?? '').split(' ').filter(Boolean).map((w, k) => <div key={k} style={{ lineHeight: 1.2 }}>{w}</div>)}</button>)}</div>
-        {orderTypes.length > 0 && <div className="gr sec"><div className="gl">Разовые назначения</div>{slots.map(i => <div key={i} className={nc(i)} style={{ minHeight: 34 }} />)}</div>}
-        {orderTypes.map(t => (
+        {gridOrderTypes.length > 0 && <div className="gr sec"><div className="gl">Разовые назначения</div>{slots.map(i => <div key={i} className={nc(i)} style={{ minHeight: 34 }} />)}</div>}
+        {gridOrderTypes.map(t => (
           <div className="gr" key={t.id} data-row={`order:${t.id}`}>
             <div className="gl"><span className="n">{t.rowLabel}</span><span className="s">касание — отметить</span></div>
             {slots.map(i => {
