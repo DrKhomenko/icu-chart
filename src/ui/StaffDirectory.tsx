@@ -57,7 +57,7 @@ export function StaffDirectory({ saved, onDone }: { saved: Staff[]; onDone: (msg
     if (!clean.accessRole) delete clean.accessRole;
     if (!clean.archived) delete clean.archived;
     const next = open === 'new' ? [...list, clean] : list.map((m, i) => (i === idx ? clean : m));
-    const r = parseReference(JSON.stringify({ format: REF_FORMAT, formatVersion: 1, staff: next }));
+    const r = parseReference(JSON.stringify({ format: REF_FORMAT, formatVersion: 1, staff: next }), open === 'new' ? next.length - 1 : idx);
     if (!r.ok || !r.data?.staff) { setErrs(r.errors); return; }
     const res = await applyReference(r.data, me);
     setList(JSON.parse(JSON.stringify(await refList('staff'))));

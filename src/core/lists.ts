@@ -8,7 +8,7 @@ export interface Staff {
   note?: string;
 }
 export const ACCESS_ROLE_LABEL: Record<'doctor' | 'assistant', string> = { doctor: 'Врач', assistant: 'Ассистент' };
-const iniKey = (s: string) => s.trim().toUpperCase();
+export const iniKey = (s: string) => s.replace(/[.\s]/g, '').toUpperCase();
 
 /**
  * Свободные инициалы из ФИО, в порядке слов как введено (ФИО «Хоменко Александр» → «ХА»; тесты «Иван Петров» → «ИП»).

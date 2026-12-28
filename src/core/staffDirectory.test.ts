@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import 'fake-indexeddb/auto';
+import { describe, expect, it, vi } from 'vitest';
 import { initialsOwner, initialsTakenText, suggestInitials } from './lists';
 import { parseReference, REF_FORMAT, exportReference } from './reference';
 import { emptyNorms } from './norms';
@@ -68,4 +69,78 @@ describe('расширенная карточка сотрудника', () => {
     const exp = JSON.parse(exportReference({ norms: emptyNorms(), drugs: [], routes: [], frequencies: [], staff: r.data!.staff!, mucosa: [], stool: [], vomit: [], mental: [] }, null, 'x'));
     expect(parseReference(JSON.stringify(exp)).data!.staff).toEqual(r.data!.staff);
   });
+});
+
+describe('инициалы: точки и пробелы не различаются', () => {
+  const pairs = [['А.И', 'АИ'], ['А. И.', 'АИ'], ['АИ', 'а. и.']];
+  for (const [first, second] of pairs) for (const archived of [false, true]) {
+    it(`${first} и ${second} — дубль${archived ? ' (в архиве)' : ''}`, () => {
+      const existing = { fullName: 'Первый Сотрудник', initials: first!, role: '', ...(archived ? { archived: true } : {}) };
+      const next = { fullName: 'Второй Сотрудник', initials: second!, role: '' };
+      expect(initialsOwner([existing], second!)).toEqual(existing);
+      const r = ref({ staff: [existing, next] });
+      expect(r.ok).toBe(false);
+      expect(r.errors.join(' ')).toContain('Первый Сотрудник');
+      expect(ref({ staff: [existing, { ...next, archived: true }] }).ok).toBe(false);
+    });
+  }
+  it('подбор обходит инициалы с точками и пробелами', () => {
+    expect(suggestInitials('Андреев Иван', ['А.И'])).toBe('АИВ');
+    expect(suggestInitials('Андреев Иван Петрович', ['а. и.', 'А. И. П.'])).toBe('АИВ');
+    expect(suggestInitials('Андреев Иван', ['А.И', 'А. И. В.'])).toBe('АНИ');
+    expect(suggestInitials('Андреев Иван', ['А.И', 'А.И.В', 'А.Н.И', 'А. И. 2'])).toBe('АИ3');
+  });
+  it('сохранённые инициалы с точками остаются как были', () => {
+    const staff = [{ fullName: 'Первый Сотрудник', initials: 'А. И.', role: '' }];
+    expect(ref({ staff }).data!.staff).toEqual(staff);
+    expect(initialsOwner(staff, 'АИ', 0)).toBeNull();
+  });
+});
+
+describe('старые дубли в сохранённом списке', () => {
+  const staff = [
+    { fullName: 'Первый Сотрудник', initials: 'А.И', role: '' },
+    { fullName: 'Второй Сотрудник', initials: 'АИ', role: '', archived: true },
+    { fullName: 'Третий Сотрудник', initials: 'ТС', role: '' },
+  ];
+  const save = (list: typeof staff | object[], edited: number) =>
+    parseReference(JSON.stringify({ format: REF_FORMAT, formatVersion: 1, staff: list }), edited);
+  it('другая карточка сохраняется, старые сотрудники остаются без изменений', () => {
+    const next = [...staff.slice(0, 2), { ...staff[2]!, role: 'Ассистент' }];
+    const r = save(next, 2);
+    expect(r.ok).toBe(true);
+    expect(r.data!.staff).toEqual(next);
+    const added = [...staff, { fullName: 'Новый Сотрудник', initials: 'НС', role: '' }];
+    expect(save(added, 3).data!.staff).toEqual(added);
+    expect(save(added, 3).ok).toBe(true);
+  });
+  it('сохранение дубля запрещено, исправление дубля разрешено', () => {
+    expect(save(staff, 0).ok).toBe(false);
+    expect(save(staff, 1).ok).toBe(false);
+    expect(save([...staff, { fullName: 'Новый Сотрудник', initials: 'а. и.', role: '' }], 3).ok).toBe(false);
+    expect(save([staff[0]!, staff[1]!, { ...staff[2]!, initials: 'А. И' }], 2).ok).toBe(false);
+    const fixed = [staff[0]!, { ...staff[1]!, initials: 'ВС' }, staff[2]!];
+    expect(save(fixed, 1).ok).toBe(true);
+    expect(ref({ staff: fixed }).ok).toBe(true);
+  });
+});
+
+it('справочник показывает всех сотрудников, даже если старые инициалы совпадают без точек', async () => {
+  const { createElement } = await import('react');
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const { StaffDirectory } = await import('../ui/StaffDirectory');
+  vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {}, removeItem: () => {} });
+  try {
+    const saved = [
+      { fullName: 'Первый Сотрудник', initials: 'А.И', role: '' },
+      { fullName: 'Второй Сотрудник', initials: 'АИ', role: '' },
+      { fullName: 'Третий Сотрудник', initials: 'А. И.', role: '', archived: true },
+    ];
+    const before = JSON.stringify(saved);
+    const html = renderToStaticMarkup(createElement(StaffDirectory, { saved, onDone: () => {} }));
+    expect(html).toContain('Первый Сотрудник');
+    expect(html).toContain('Второй Сотрудник');
+    expect(html).toContain('Архив (1)');
+    expect(JSON.stringify(saved)).toBe(before);
+  } finally { vi.unstubAllGlobals(); }
 });

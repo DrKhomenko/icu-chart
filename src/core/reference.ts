@@ -1,7 +1,7 @@
 // Импорт/экспорт справочников (нормы, препараты, пути введения) одним JSON-файлом. Формат — REFERENCE-FORMAT.md.
 import { isTabletUnit, TABLET_UNIT } from './tablets';
 import { DEFAULT_FREQS, type Freq, type FreqKind } from './freq';
-import { DEFAULT_MUCOSA, type Mucosa, type Staff } from './lists';
+import { DEFAULT_MUCOSA, iniKey, type Mucosa, type Staff } from './lists';
 import { diffNorms, emptyNorms, groupOf, NORM_GROUPS, NORM_PARAMS, validateNorms, type NormGroup, type NormsData } from './norms';
 
 export const REF_FORMAT = 'icu-reference';
@@ -71,7 +71,8 @@ export interface ParseResult { ok: boolean; errors: string[]; warnings: string[]
 const str = (v: unknown): string => (v == null ? '' : typeof v === 'number' ? String(v) : typeof v === 'string' ? v.trim() : '');
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
-export function parseReference(text: string): ParseResult {
+/** editedStaff: индекс сохраняемой карточки; старые дубли между другими сотрудниками не мешают её сохранить. */
+export function parseReference(text: string, editedStaff?: number): ParseResult {
   const errors: string[] = [], warnings: string[] = [];
   let raw: unknown;
   try { raw = JSON.parse(text); } catch { return { ok: false, errors: ['Файл не читается как JSON'], warnings }; }
@@ -186,16 +187,18 @@ export function parseReference(text: string): ParseResult {
     if (!Array.isArray(raw.staff)) errors.push('«staff» должен быть списком');
     else {
       const seen = new Map<string, Staff>(); data.staff = [];
+      const target: unknown = editedStaff === undefined ? undefined : raw.staff[editedStaff];
+      const targetKey = isObj(target) ? iniKey(str(target.initials)) : null;
       raw.staff.forEach((m, i) => {
         if (!isObj(m)) { errors.push(`Сотрудник №${i + 1}: нужен объект`); return; }
         const initials = str(m.initials).toUpperCase(), fullName = str(m.fullName);
         if (!initials) { errors.push(`Сотрудник №${i + 1}: нет инициалов`); return; }
-        const prev = seen.get(initials);
-        if (prev) { errors.push(`Инициалы «${initials}» повторяются: ${prev.fullName || prev.initials}${prev.archived ? ' (в архиве)' : ''} и ${fullName || initials}${m.archived === true ? ' (в архиве)' : ''}`); return; }
+        const prev = seen.get(iniKey(initials));
+        if (prev && !(targetKey !== null && i !== editedStaff && targetKey !== iniKey(initials))) { errors.push(`Инициалы «${initials}» повторяются: ${prev.fullName || prev.initials}${prev.archived ? ' (в архиве)' : ''} и ${fullName || initials}${m.archived === true ? ' (в архиве)' : ''}`); return; }
         const rec: Staff = { fullName, initials, role: str(m.role), ...(m.archived === true ? { archived: true } : {}) };
         if (m.accessRole === 'doctor' || m.accessRole === 'assistant') rec.accessRole = m.accessRole;
         for (const f of ['department', 'phone', 'note'] as const) { const v = str(m[f]); if (v) rec[f] = v; }
-        seen.set(initials, rec); data.staff!.push(rec);
+        if (!prev) seen.set(iniKey(initials), rec); data.staff!.push(rec);
       });
     }
   }
