@@ -476,7 +476,7 @@ function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen, infViews, 
             })}
           </div>
         );})}
-        {procRxs.length > 0 && <div className="gr sec"><div className="gl" style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>Манипуляции<button className="add" disabled={locked} style={{ fontSize: 22, lineHeight: 1, padding: '0 6px' }} aria-label="Добавить манипуляцию" onClick={() => setOpen({ t: 'proc' })}>+</button></div>{slots.map(i => <div key={i} className={nc(i)} style={{ minHeight: 34 }} />)}</div>}
+        <div className="gr sec"><div className="gl" style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>Манипуляции<button className="add" disabled={locked} style={{ fontSize: 22, lineHeight: 1, padding: '0 6px' }} aria-label="Добавить манипуляцию" onClick={() => setOpen({ t: 'proc' })}>+</button></div>{slots.map(i => <div key={i} className={nc(i)} style={{ minHeight: 34 }} />)}</div>
         {procRxs.map(rx => {
           const last = isMultiDayCourse(rx) && isLastCourseDay(rx, day.date, day.date);
           const cnt = courseCounterText(rx, day.date, day.date);
