@@ -21,6 +21,30 @@ import { parseOpenTarget, type OpenTarget } from '../push/push';
 
 function applyTheme(t: string) { document.documentElement.classList.toggle('dark', t === 'dark'); }
 
+type FsDoc = Document & { webkitFullscreenEnabled?: boolean; webkitFullscreenElement?: Element | null; webkitExitFullscreen?: () => void };
+type FsEl = HTMLElement & { webkitRequestFullscreen?: () => void };
+function FullscreenToggle() {
+  const d = document as FsDoc;
+  const active = () => !!(d.fullscreenElement || d.webkitFullscreenElement);
+  const [on, setOn] = useState(active);
+  useEffect(() => {
+    const f = () => setOn(active());
+    d.addEventListener('fullscreenchange', f); d.addEventListener('webkitfullscreenchange', f);
+    return () => { d.removeEventListener('fullscreenchange', f); d.removeEventListener('webkitfullscreenchange', f); };
+  }, []);
+  if (!d.fullscreenEnabled && !d.webkitFullscreenEnabled) return null;
+  const toggle = () => {
+    const r = d.documentElement as FsEl;
+    if (active()) { if (d.exitFullscreen) void d.exitFullscreen().catch(() => {}); else d.webkitExitFullscreen?.(); }
+    else if (r.requestFullscreen) void r.requestFullscreen().catch(() => {}); else r.webkitRequestFullscreen?.();
+  };
+  const label = on ? 'Выйти из полноэкранного режима' : 'Во весь экран';
+  return <button type="button" className="icon fs-toggle" aria-label={label} title={label} aria-pressed={on} onClick={toggle}>
+    <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ verticalAlign: 'middle' }}>
+      <path d={on ? 'M7 2v5H2M11 2v5h5M7 16v-5H2M11 16v-5h5' : 'M2 7V2h5M16 7V2h-5M2 11v5h5M16 11v5h-5'} />
+    </svg></button>;
+}
+
 export function App() {
   const [dayId, setDayId] = useState<string | null>(() => sessionStorage.getItem('icu.open'));
   const [home, setHome] = useState<'list' | 'board' | 'handover' | 'plan'>('list');
@@ -49,7 +73,7 @@ export function App() {
 
   const meChip = <button className={`chip ${me ? '' : 'warn'}`} onClick={() => setSheet('me')}>{me || 'Инициалы'}</button>;
   const gear = <button className="icon" aria-label="Настройки" onClick={() => setSheet('settings')}>⚙︎</button>;
-  const topRight = <><SyncIndicator />{meChip}{gear}</>;
+  const topRight = <><SyncIndicator /><FullscreenToggle />{meChip}{gear}</>;
   return (
     <>
       <BackupBanner />

@@ -6,7 +6,7 @@ import { addInfEvent, db, getDefaultWindow, livePhotos, lateEntryText, updateWit
 import { isPlannedPatient, normalizePhoneHref } from '../core/patientMeta';
 import { ensureCoursesOnDay, rxsOnDay, setRxBilled } from '../db/courseApply';
 import { courseCounterText, isLastCourseDay, isMultiDayCourse, weightChanged } from '../core/course';
-import { DAY_START_HOUR, catheterDay, catheterPlaceLabel, dayStart, ymd, hhmm, hourLabel, isNightSlot, isThirdHour, minutesIntoDay, ruDate, ruDateShort, SLOTS, slotIndexOf, dayDisplayStart, visibleSlots } from '../core/day';
+import { DAY_START_HOUR, catheterDay, catheterPlaceLabel, dayStart, ymd, hhmm, hourLabel, isNightSlot, isThirdHour, minutesIntoDay, ruDate, ruDateShort, SLOTS, slotIndexOf, dayDisplayStart, visibleSlots, hourRowOffset } from '../core/day';
 import { crtShort, mucosaColor, parseMucosa, rxParts, showPm, type Mucosa, type RxLike } from '../core/lists';
 import { monSlots, rowFreqLabel, rxSlots, stateOf, type Task } from '../core/compute';
 import { urineCellDisplay } from '../core/urine';
@@ -380,6 +380,15 @@ function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen, infViews, 
     const cw = parseFloat(getComputedStyle(el).getPropertyValue('--cw')) || 46;
     el.scrollLeft = Math.max(0, (mins / 60 - offset) * cw - el.clientWidth / 2);
   }, [mins]);
+  // Сетка прокручивается сама по себе, поэтому сдвиг строки часов под шапку страницы считаем вручную.
+  useEffect(() => {
+    const el = wrap.current, hr = el?.querySelector<HTMLElement>('.hr'), top = document.querySelector<HTMLElement>('.top');
+    if (!el || !hr || !top) return;
+    const pin = () => { hr.style.top = hourRowOffset(top.getBoundingClientRect().bottom, el.getBoundingClientRect().top + el.clientTop) + 'px'; };
+    pin();
+    addEventListener('scroll', pin, { passive: true }); addEventListener('resize', pin);
+    return () => { removeEventListener('scroll', pin); removeEventListener('resize', pin); };
+  }, []);
   const mucosa = useRefList('mucosa');
   const nc = (i: number, extra = '') => `gc ${isNightSlot(i) ? 'nt' : ''} ${isThirdHour(i) ? 'g3' : ''} ${extra}`;
   const rowPhotos = photos.filter(p => p.scope === 'row' && p.patientDayId === day.id);

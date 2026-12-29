@@ -106,3 +106,6 @@ export function visibleSlots(firstSlot: number, six: boolean, start: number): nu
   const s = Math.max(from, Math.min(Math.max(from, SLOTS - 6), Math.trunc(Number.isFinite(start) ? start : from)));
   return Array.from({ length: Math.min(6, SLOTS - s) }, (_, i) => s + i);
 }
+
+/** Сдвиг строки часов внутри сетки, чтобы она оставалась под шапкой страницы. */
+export const hourRowOffset = (topBottom: number, gridTop: number) => Math.max(0, Math.round(topBottom - gridTop));

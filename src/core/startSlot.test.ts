@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
-import { admitStart, dayDisplayStart, dayKeyFor, ruDate, visibleSlots } from './day';
+import { admitStart, dayDisplayStart, dayKeyFor, ruDate, visibleSlots, hourRowOffset } from './day';
 import { createNextDay, createPatientDay, db } from '../db/db';
 
 const at = (d: number, h: number, m: number) => new Date(2026, 11, d, h, m);
@@ -39,4 +39,9 @@ describe('День 1 с часа создания карты', () => {
     expect((await db.days.get(d2.id))!.startSlot).toBeUndefined();
     expect(dayKeyFor(at(28, 12, 0))).toBe(d2.date);
   });
+});
+
+it('строка часов остаётся под шапкой при прокрутке страницы', () => {
+  expect(hourRowOffset(60, 300)).toBe(0);
+  expect(hourRowOffset(60, -240)).toBe(300);
 });
