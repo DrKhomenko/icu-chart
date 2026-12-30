@@ -4,7 +4,7 @@ import { statusNotes } from './statusNotes';
 import { lateEntryText } from '../db/db';
 import type { EditLog, InfEvent, MarkEvent, Outcome, Patient, PatientDay, Prescription } from '../db/db';
 import { ageText } from './age';
-import { overdueCount, monSlots, rowFreqLabel, rxSlots, stateOf, discontinuedDose, stoppedNote } from './compute';
+import { overdueCount, monSlots, rowFreqLabel, rxSlots, stateOf, inactiveDose, stoppedNote } from './compute';
 import { urineCellDisplay } from './urine';
 import { courseCounterText, isLastCourseDay, isMultiDayCourse, startDateOf, weightChanged } from './course';
 import { catheterPlaceLabel, hhmm, hourLabel, HOURS, isNightSlot, isThirdHour, nextDayKey, ruDateShort, SLOTS } from './day';
@@ -452,7 +452,7 @@ export function buildPrintSheet(input: {
       const st = planned.includes(i) && !(e && e.status !== 'void')
         ? stateOf({ kind: 'rx', rowId: rx.id, slot: i }, day, rxs, events, now, defaultWindow)
         : 'none';
-      return discontinuedCell(rxCell(e, planned.includes(i), st, i), discontinuedDose(rx, day.closedAt, st));
+      return discontinuedCell(rxCell(e, planned.includes(i), st, i), inactiveDose(rx, day.closedAt, st));
     });
     const cnt = courseCounterText(rx, day.date, startDateOf(rx, day.date));
     const last = isMultiDayCourse(rx) && isLastCourseDay(rx, day.date, startDateOf(rx, day.date));
@@ -479,7 +479,7 @@ export function buildPrintSheet(input: {
         const st = planned.includes(i) && !(e && e.status !== 'void')
           ? stateOf({ kind: 'rx', rowId: rx.id, slot: i }, day, rxs, events, now, defaultWindow)
           : 'none';
-        const c = discontinuedCell(rxCell(e, planned.includes(i), st, i), discontinuedDose(rx, day.closedAt, st));
+        const c = discontinuedCell(rxCell(e, planned.includes(i), st, i), inactiveDose(rx, day.closedAt, st));
         if (e && e.status === 'done' && e.value && String(e.value).trim() && String(e.value).trim() !== '✓') {
           return { ...c, text: String(e.value).trim() };
         }

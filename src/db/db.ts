@@ -1,4 +1,5 @@
 import Dexie, { type Table } from 'dexie';
+import { afterCancellation, FUTURE_MARK_ERR, futureMark } from '../core/validate';
 import type { MonValue } from '../core/carry';
 import type { MarkStatus } from '../core/state';
 import { DEFAULT_FREQS, type Freq, type FreqKind } from '../core/freq';
@@ -1070,11 +1071,18 @@ export function lateEntryText(e: { lateEntry?: { savedAt: string; by: string } |
 
 export const AWAITING_DOCTOR_ERR = 'Назначение ждёт подтверждения врача';
 
-export async function addEvent(e: Omit<MarkEvent, 'id' | 'createdAt' | 'deviceId'>): Promise<MarkEvent> {
+export async function addEvent(e: Omit<MarkEvent, 'id' | 'createdAt' | 'deviceId'>, confirmedCancelledAt?: string): Promise<MarkEvent> {
   if ((await db.days.get(e.patientDayId))?.closedAt) throw new Error(CLOSED_ERR);
   if (e.kind === 'rx' && e.status !== 'void') {
     const rx = await db.prescriptions.get(e.rowId);
     if (rx?.awaitingDoctorConfirm) throw new Error(AWAITING_DOCTOR_ERR);
+    if (e.status === 'done') {
+      const t = Date.parse(e.time);
+      if (!Number.isFinite(t)) throw new Error('Укажите время введения в формате ЧЧ:ММ');
+      if (futureMark(t, clockNowMs())) throw new Error(FUTURE_MARK_ERR);
+      if (afterCancellation(t, rx?.cancelledAt) && confirmedCancelledAt !== rx?.cancelledAt)
+        throw new Error('Время введения позже отмены назначения. Подтвердите введение после отмены.');
+    }
   }
   const ev: MarkEvent = { ...e, id: uuid(), createdAt: nowIso(), deviceId: deviceId() };
   if (e.kind === 'mon') {

@@ -14,3 +14,9 @@ export function validateMark(m: { status: 'done' | 'skipped'; reason?: string; a
 }
 /** Доза в мл считается только при весе дня > 0. */
 export function canCalcDose(weightKg: number | null | undefined): boolean { return weightKg != null && weightKg > 0; }
+
+export const FUTURE_MARK_ERR = 'Нельзя сохранить введение больше чем на 5 минут вперёд. Исправьте время.';
+export function futureMark(time: number, now: number): boolean { return time - now > 5 * 60000; }
+export function afterCancellation(time: number, cancelledAt?: string | null): boolean {
+  return !!cancelledAt && time > Date.parse(cancelledAt);
+}

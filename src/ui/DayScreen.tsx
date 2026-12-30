@@ -8,7 +8,7 @@ import { ensureCoursesOnDay, rxsOnDay, setRxBilled } from '../db/courseApply';
 import { courseCounterText, isLastCourseDay, isMultiDayCourse, weightChanged } from '../core/course';
 import { DAY_START_HOUR, catheterDay, catheterPlaceLabel, dayStart, ymd, hhmm, hourLabel, isNightSlot, isThirdHour, minutesIntoDay, ruDate, ruDateShort, SLOTS, slotIndexOf, dayDisplayStart, visibleSlots, hourRowOffset } from '../core/day';
 import { crtShort, mucosaColor, parseMucosa, rxParts, showPm, type Mucosa, type RxLike } from '../core/lists';
-import { monSlots, rowFreqLabel, rxSlots, stateOf, discontinuedDose, stoppedNote, withCancelReasons, type Task } from '../core/compute';
+import { monSlots, rowFreqLabel, rxSlots, stateOf, discontinuedDose, inactiveDose, stoppedNote, withCancelReasons, type Task } from '../core/compute';
 import { urineCellDisplay } from '../core/urine';
 import { MON_ROWS } from '../core/rows';
 import { feedBanInSlot, FEED_MON_ROW, legacyFeedingOther, withLegacyFeeding } from '../core/feeding';
@@ -435,8 +435,8 @@ function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen, infViews, 
               const st = stateOf(t, day, rxs, events, now, win);
               const m = st === 'done' || st === 'skipped' ? events.filter(e => e.kind === 'rx' && e.rowId === rx.id && e.slot === i).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] : null;
               return (
-                <button key={i} className={nc(i, kindx === 'cri' ? 'criband' : '')} disabled={kindx === 'cri' || (kindx !== 'prn' && !planned && st === 'none')} onClick={() => setOpen({ t: 'mark', task: t })} title={discontinuedDose(rx, day.closedAt, st) ? stoppedNote(rx, day.closedAt) : undefined} aria-label={`${rx.drug} ${hourLabel(i)}`}>
-                  {discontinuedDose(rx, day.closedAt, st) ? <span className="dose-discontinued">отм.</span> : <Dot st={st} />}
+                <button key={i} className={nc(i, kindx === 'cri' ? 'criband' : '')} disabled={kindx === 'cri' || (kindx !== 'prn' && !planned && st === 'none')} onClick={() => setOpen({ t: 'mark', task: t })} title={discontinuedDose(rx, day.closedAt, st) ? stoppedNote(rx, day.closedAt) : inactiveDose(rx, day.closedAt, st) ? 'Карта закрыта исходом — доза не дана' : undefined} aria-label={`${rx.drug} ${hourLabel(i)}`}>
+                  {inactiveDose(rx, day.closedAt, st) ? <span className="dose-discontinued">отм.</span> : <Dot st={st} />}
                   {m && <span className="sub">{m.authorInitials}</span>}
                   {m && st === 'done' && <span className="sub">{hhmm(m.time)}</span>}
                   {m && m.lateEntry && <span className="sub late-note">{lateEntryText(m).split(' · ').map((x, k) => <span key={k}>{x}</span>)}</span>}
@@ -467,8 +467,8 @@ function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen, infViews, 
               const m = st === 'done' || st === 'skipped' ? events.filter(e => e.kind === 'rx' && e.rowId === rx.id && e.slot === i).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] : null;
               const ml = m && st === 'done' ? parseProcVolumeMl(m.value) : null;
               return (
-                <button key={i} className={nc(i, ml != null ? 'txt' : '')} disabled={kindx !== 'prn' && !planned && st === 'none'} onClick={() => setOpen({ t: 'mark', task: t })} title={discontinuedDose(rx, day.closedAt, st) ? stoppedNote(rx, day.closedAt) : undefined} aria-label={`${rx.drug} ${hourLabel(i)}`}>
-                  {ml != null ? <span>{formatProcMl(ml)}</span> : discontinuedDose(rx, day.closedAt, st) ? <span className="dose-discontinued">отм.</span> : <Dot st={st} />}
+                <button key={i} className={nc(i, ml != null ? 'txt' : '')} disabled={kindx !== 'prn' && !planned && st === 'none'} onClick={() => setOpen({ t: 'mark', task: t })} title={discontinuedDose(rx, day.closedAt, st) ? stoppedNote(rx, day.closedAt) : inactiveDose(rx, day.closedAt, st) ? 'Карта закрыта исходом — доза не дана' : undefined} aria-label={`${rx.drug} ${hourLabel(i)}`}>
+                  {ml != null ? <span>{formatProcMl(ml)}</span> : inactiveDose(rx, day.closedAt, st) ? <span className="dose-discontinued">отм.</span> : <Dot st={st} />}
                   {m && <span className="sub">{m.authorInitials}</span>}
                   {m && st === 'done' && <span className="sub">{hhmm(m.time)}</span>}
                   {m && m.lateEntry && <span className="sub late-note">{lateEntryText(m).split(' · ').map((x, k) => <span key={k}>{x}</span>)}</span>}

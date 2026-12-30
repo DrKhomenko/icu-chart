@@ -15,8 +15,8 @@ import { MON_ROWS, MON_ROW_BY_ID, SPECIES, STATUSES } from '../core/rows';
 import { isEmptyValue, previousValues, type MonValue } from '../core/carry';
 import { errorText } from './errorText';
 import { calcMap, makeBp } from '../core/vitals';
-import { parseWeight, validateMark } from '../core/validate';
-import { discontinuedDose, monSlots, nextRxInHour, stateOf, type Task } from '../core/compute';
+import { afterCancellation, FUTURE_MARK_ERR, futureMark, parseWeight, validateMark } from '../core/validate';
+import { discontinuedDose, inactiveDose, monSlots, nextRxInHour, stateOf, type Task } from '../core/compute';
 import { STATE_LABEL } from '../core/state';
 import { clockIso, clockNow } from '../core/clock';
 import { FEED_LEGACY_ROW, hasLegacyFeeding, FEED_MON_ROW, FEED_OVERRIDE_NOTE, feedBanAt, feedBanInSlot, feedBanLabel, liftFeedBan, setFeedBan } from '../core/feeding';
@@ -1164,6 +1164,31 @@ export function MarkSheet({ day, task, rxs, events, weightKg, now, win, onClose,
   const changed = (doseEdit !== null && doseEdit !== (defaultDose?.dose ?? '')) || (unitEdit !== null && unitEdit !== defaultDose?.unit) || timeEdited;
   const compact = !!defaultDose && !mismatch && mode === 'done' && !changed && manualFor !== markKey && !(last && last.status !== 'void');
   const fact = mode === 'done' && unit !== 'мл' && unit !== 'таб' ? givenVolume(dose, unit, rx.concentration, rx.concUnit) : null;
+  const [afterCancelFor, setAfterCancelFor] = useState<string | null>(null);
+  const validMarkTime = /^([01]?\d|2[0-3]):[0-5]\d$/.test(time);
+  const enteredMs = validMarkTime ? timeNearSlot(day.date, task.slot, time).getTime() : NaN;
+  const future = mode === 'done' && validMarkTime && futureMark(enteredMs, clockNow().getTime());
+  const cancelKey = [markKey, time, rx.cancelledAt ?? ''].join('|');
+  const afterConfirmed = afterCancelFor === cancelKey;
+  const manualAfter = mode === 'done' && validMarkTime && afterCancellation(enteredMs, rx.cancelledAt);
+  const quickAvailable = !discontinued && mode === 'done' && (proc
+    ? !rx.trackVolume && !procNote.trim() && !timeEdited
+    : !!defaultDose && !mismatch && !changed);
+  const quickAfter = quickAvailable && afterCancellation(clockNow().getTime(), rx.cancelledAt);
+  const manualBlocked = future || (manualAfter && !afterConfirmed);
+  const quickBlocked = quickAfter && !afterConfirmed;
+  const timeNotice = future || manualAfter || quickAfter ? (
+    <div className="info" style={{ marginTop: 12 }} role="alert">
+      {future && <div>{FUTURE_MARK_ERR}</div>}
+      {(manualAfter || quickAfter) && <>
+        <div>{manualAfter ? 'Время введения' : 'Кнопка «Выполнено» запишет текущее время, которое'} позже отмены назначения ({hhmm(rx.cancelledAt!)}). Сохранённое введение препарата попадёт в списание.</div>
+        {!future && <label style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 44, cursor: 'pointer' }}>
+          <input type="checkbox" checked={afterConfirmed} onChange={e => setAfterCancelFor(e.target.checked ? cancelKey : null)} style={{ width: 24, height: 24, flexShrink: 0 }} />
+          <span>Подтверждаю введение после отмены назначения</span>
+        </label>}
+      </>}
+    </div>
+  ) : null;
   const confirm = async (asPrescribed = false) => {
     if (saving.current) return;
     if (discontinued && (!enteringGiven || asPrescribed || mode !== 'done' || !/^([01]?\d|2[0-3]):[0-5]\d$/.test(time))) {
@@ -1189,10 +1214,18 @@ export function MarkSheet({ day, task, rxs, events, weightKg, now, win, onClose,
     if (saveMode === 'done' && !/^([01]?\d|2[0-3]):[0-5]\d$/.test(saveTime)) { setErr('Время в формате ЧЧ:ММ'); return; }
     saving.current = true;
     try {
-      const ev = await addEvent({ patientDayId: day.id, kind: 'rx', rowId: rx.id, slot: task.slot, time: asPrescribed ? clockIso() : timeNearSlot(day.date, task.slot, saveTime).toISOString(),
-        value: saveMode === 'done' ? saveVal : null, status: saveMode, reason: saveMode === 'skipped' ? reason.trim() : undefined, authorInitials: me });
+      const at = asPrescribed ? clockIso() : timeNearSlot(day.date, task.slot, saveTime).toISOString();
+      if (saveMode === 'done') {
+        const ms = Date.parse(at);
+        if (futureMark(ms, clockNow().getTime())) throw new Error(FUTURE_MARK_ERR);
+        if (afterCancellation(ms, rx.cancelledAt) && !afterConfirmed)
+          throw new Error('Время введения позже отмены назначения. Подтвердите введение после отмены.');
+      }
+      const ev = await addEvent({ patientDayId: day.id, kind: 'rx', rowId: rx.id, slot: task.slot, time: at,
+        value: saveMode === 'done' ? saveVal : null, status: saveMode, reason: saveMode === 'skipped' ? reason.trim() : undefined, authorInitials: me },
+        saveMode === 'done' && afterConfirmed && rx.cancelledAt ? rx.cancelledAt : undefined);
       const next = discontinued ? null : nextRxInHour(task, day, rxs, [...events, ev], now, win);
-      if (next) { setToast(`Дальше: ${rxs.find(r => r.id === next.rowId)?.drug}`); setDose(null); setUnit(null); setProcMl(''); setProcNote(''); setTime(hhmm(clockNow())); setTimeEdited(false); setReason(''); setMode('done'); setErr(''); setManualFor(null); onNext(next); }
+      if (next) { setToast(`Дальше: ${rxs.find(r => r.id === next.rowId)?.drug}`); setDose(null); setUnit(null); setProcMl(''); setProcNote(''); setTime(hhmm(clockNow())); setTimeEdited(false); setReason(''); setMode('done'); setErr(''); setManualFor(null); setAfterCancelFor(null); onNext(next); }
       else onClose();
     } catch (er) {
       setErr(er instanceof Error ? er.message : String(er));
@@ -1206,7 +1239,7 @@ export function MarkSheet({ day, task, rxs, events, weightKg, now, win, onClose,
   return (
     <Sheet key={task.rowId + task.slot} title={`${rx.drug} · ${hourLabel(task.slot)}:00`} onClose={onClose}>
       {discontinued ? <div className="muted" style={{ marginBottom: 12 }}>Отменено врачом в {hhmm(rx.cancelledAt!)} · доза не дана</div> :
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}><Dot st={st} /><b className={st === 'overdue' ? 'sum-late' : undefined} style={{ fontSize: 17 }}>{STATE_LABEL[st] || 'не запланировано'}</b></div>}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>{inactiveDose(rx, day.closedAt, st) ? <b style={{ fontSize: 17 }}>Карта закрыта исходом — доза не дана</b> : <><Dot st={st} /><b className={st === 'overdue' ? 'sum-late' : undefined} style={{ fontSize: 17 }}>{STATE_LABEL[st] || 'не запланировано'}</b></>}</div>}
       {proc ? <div className="info">
         <div>{[rx.route, rx.frequency].filter(Boolean).join(' · ') || 'Манипуляция'}</div>
         <div className="muted small">Назначил: {rx.prescribedBy}</div>
@@ -1234,7 +1267,7 @@ export function MarkSheet({ day, task, rxs, events, weightKg, now, win, onClose,
       </> : discontinued ? <>
         {enteringGiven ? <>
           <div className="fields" style={{ marginTop: 12 }}>
-            <Field label="Время введения, ЧЧ:ММ" value={time} inputMode="numeric" autoFocus onChange={x => { setTime(normTime(x)); setTimeEdited(true); setErr(''); }} />
+            <Field label="Время введения, ЧЧ:ММ" value={time} inputMode="numeric" autoFocus onChange={x => { setTime(normTime(x)); setTimeEdited(true); setErr(''); setAfterCancelFor(null); }} />
             {proc ? <>
               {rx.trackVolume && <Field label="Объём (мл)" value={procMl} inputMode="decimal" onChange={x => { setProcMl(x); setErr(''); }} />}
               <Field label={rx.trackVolume ? 'Характер / заметка' : 'Заметка (необязательно)'} value={procNote} onChange={x => { setProcNote(x); setErr(''); }} wide />
@@ -1248,28 +1281,30 @@ export function MarkSheet({ day, task, rxs, events, weightKg, now, win, onClose,
           <NeedInitials />
           {err && <div className="err">{err}</div>}
           <MeLine />
-          <div className="actions"><button type="button" className="btn sec" disabled={!me || !/^([01]?\d|2[0-3]):[0-5]\d$/.test(time) || (!proc && !dose.trim())} onClick={() => void confirm()}>Подтвердить</button></div>
+          {timeNotice}
+          <div className="actions"><button type="button" className="btn sec" disabled={!me || manualBlocked || !/^([01]?\d|2[0-3]):[0-5]\d$/.test(time) || (!proc && !dose.trim())} onClick={() => void confirm()}>Подтвердить</button></div>
         </> : <>
           {err && <div className="err">{err}</div>}
           <div className="actions"><button type="button" className="link" style={{ color: 'var(--mut)', fontSize: 13, fontWeight: 400, textDecoration: 'underline' }} onClick={() => { setMode('done'); setTime(''); setTimeEdited(true); setErr(''); setGivenFor(markKey); }}>Всё же была дана…</button></div>
         </>}
       </> : <>
+        {!proc && compact && timeNotice}
         {proc ? <>
-          {!rx.trackVolume && mode === 'done' && !procNote.trim() && !timeEdited && <button type="button" className="btn ok full mark-quick" disabled={!me} onClick={() => void confirm(true)}>✓ Выполнено</button>}
+          {!rx.trackVolume && mode === 'done' && !procNote.trim() && !timeEdited && <button type="button" className="btn ok full mark-quick" disabled={!me || quickBlocked} onClick={() => void confirm(true)}>✓ Выполнено</button>}
           <div className="seg status" style={{ marginTop: 14 }}>
             <button type="button" className={mode === 'done' ? 'on ok' : ''} onClick={() => setMode('done')}>✓ Выполнено</button>
             <button type="button" className={mode === 'skipped' ? 'on skip' : ''} onClick={() => setMode('skipped')}>– Пропущено</button>
           </div>
           <div className="fields" style={{ marginTop: 12 }}>
             {mode === 'done' ? <>
-              <Field label="Время, ЧЧ:ММ" value={time} inputMode="numeric" onChange={x => { setTime(normTime(x)); setTimeEdited(true); setErr(''); }} />
+              <Field label="Время, ЧЧ:ММ" value={time} inputMode="numeric" onChange={x => { setTime(normTime(x)); setTimeEdited(true); setErr(''); setAfterCancelFor(null); }} />
               {rx.trackVolume && <div className="field dosef"><label>Объём (мл)</label><div className="dose"><input aria-label="Объём (мл)" value={procMl} inputMode="decimal" autoFocus onChange={e => { setProcMl(e.target.value); setErr(''); }} placeholder="0" /><span className="unit">мл</span></div></div>}
               <Field label={rx.trackVolume ? 'Характер / заметка' : 'Заметка (необязательно)'} value={procNote} onChange={x => { setProcNote(x); setErr(''); }} placeholder={rx.trackVolume ? 'серозн., геморр., мутн.…' : 'без особенностей…'} wide />
             </> : <Field label="Причина (обязательно)" value={reason} onChange={x => { setReason(x); setErr(''); }} wide autoFocus />}
           </div>
           <NeedInitials />
         </> : <>
-          {defaultDose && !mismatch && mode === 'done' && !changed && <button type="button" className="btn ok full mark-quick" disabled={!me} onClick={() => void confirm(true)}>✓ Выполнено · {doseWithUnit(defaultDose.dose, defaultDose.unit)}</button>}
+          {defaultDose && !mismatch && mode === 'done' && !changed && <button type="button" className="btn ok full mark-quick" disabled={!me || quickBlocked} onClick={() => void confirm(true)}>✓ Выполнено · {doseWithUnit(defaultDose.dose, defaultDose.unit)}</button>}
           {mismatch && <div className="info" style={{ marginTop: 10 }}>Число таблеток и доза в мг в назначении не сходятся — проверьте дозу.</div>}
           {compact ? <div className="mark-secondary">
             <button type="button" className="link" onClick={() => setManualFor(markKey)}>Изменить дозу или время</button>
@@ -1281,7 +1316,7 @@ export function MarkSheet({ day, task, rxs, events, weightKg, now, win, onClose,
           </div>
           <div className="fields" style={{ marginTop: 12 }}>
             {mode === 'done' ? <>
-              <Field label="Время, ЧЧ:ММ" value={time} inputMode="numeric" onChange={x => { setTime(normTime(x)); setTimeEdited(true); setErr(''); }} />
+              <Field label="Время, ЧЧ:ММ" value={time} inputMode="numeric" onChange={x => { setTime(normTime(x)); setTimeEdited(true); setErr(''); setAfterCancelFor(null); }} />
               <div className="field dosef"><label>Факт. доза (обязательно)</label><div className="dose"><input aria-label="Факт. доза (обязательно)" value={dose} inputMode={fractional ? 'text' : 'decimal'} onChange={e => { setDose(e.target.value); setErr(''); }} placeholder={prescribed?.ok && prescribed.per === 'dose' && unit === 'мл' ? formatMl(prescribed.ml) : unit} /><span className="unit">{unit}</span></div></div>
               {prescribed?.ok && prescribed.per === 'dose' && <div className="w"><button type="button" className="link" onClick={() => { setUnit('мл'); setDose(formatMl(prescribed.ml)); setErr(''); }}>Вписать {prescribed.text}</button></div>}
               {fact?.ok && <div className="info w">По введённой дозе: <b>{fact.text}</b></div>}
@@ -1296,7 +1331,8 @@ export function MarkSheet({ day, task, rxs, events, weightKg, now, win, onClose,
         </>}
         {err && <div className="err">{err}</div>}
         <MeLine />
-        {!compact && <div className="actions"><button className={`btn ${mode === 'done' ? 'ok' : 'skip'}`} disabled={!me || (mode === 'done' && !dose.trim())} onClick={() => void confirm()}>Подтвердить</button></div>}
+        {(proc || !compact) && timeNotice}
+        {!compact && <div className="actions"><button className={`btn ${mode === 'done' ? 'ok' : 'skip'}`} disabled={!me || manualBlocked || (mode === 'done' && !dose.trim())} onClick={() => void confirm()}>Подтвердить</button></div>}
       </>}
       {toast && <Toast text={toast} onDone={() => setToast('')} />}
     </Sheet>

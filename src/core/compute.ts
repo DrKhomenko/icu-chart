@@ -25,6 +25,10 @@ export function stoppedByDoctor(rx: Prescription, closedAt?: string | null): boo
 export function discontinuedDose(rx: Prescription | undefined, closedAt: string | null | undefined, st: CellState): boolean {
   return !!rx && (st === 'planned' || st === 'due' || st === 'overdue') && stoppedByDoctor(rx, closedAt);
 }
+/** После закрытия карты доза текущего часа больше не требует введения; прежняя просрочка остаётся. */
+export function inactiveDose(rx: Prescription | undefined, closedAt: string | null | undefined, st: CellState): boolean {
+  return discontinuedDose(rx, closedAt, st) || (!!rx && !!closedAt && st === 'due');
+}
 export function stoppedNote(rx: Prescription, closedAt?: string | null): string {
   return stoppedByDoctor(rx, closedAt) ? 'отменено в ' + hhmm(rx.cancelledAt!) : '';
 }
