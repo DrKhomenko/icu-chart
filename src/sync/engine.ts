@@ -1,6 +1,6 @@
 import type { Table } from 'dexie';
 import { db as defaultDb, markRaw, markRemoteSync, nowIso, uuid, deviceId, type IcuDbType } from '../db/db';
-import { SYNC_TABLES, cursorBack, decideMerge, fromRemote, keyOf, normalizeRemote, remoteVersion, stampMs, toRemote, isNetworkError, isStorageError, storageErrorDetail, needsRelogin, SyncHttpError, SyncStepError, type Row, type SyncTable, type RemoteRow } from './core';
+import { SYNC_TABLES, cursorBack, decideMerge, stampOf, fromRemote, keyOf, normalizeRemote, remoteVersion, stampMs, toRemote, isoOf, isNetworkError, isStorageError, storageErrorDetail, needsRelogin, SyncHttpError, SyncStepError, type Row, type SyncTable, type RemoteRow, type PushResult } from './core';
 import type { SyncClient } from './client';
 
 export interface SyncFail { key: string; error: string; step: 'push' | 'apply' }
@@ -39,13 +39,17 @@ function prepare(t: SyncTable, row: Row): { ok: RemoteRow } | { fail: SyncFail }
 }
 
 /** Отправить пачку; при ошибке делить пополам, одну плохую запись пометить и не останавливать остальные. */
-async function pushIsolating(client: SyncClient, items: { t: SyncTable; row: Row; remote: RemoteRow }[]): Promise<{ rejected: Set<string>; failed: SyncFail[] }> {
+async function pushIsolating(client: SyncClient, items: { t: SyncTable; row: Row; remote: RemoteRow }[]): Promise<{ rejected: Set<string>; failed: SyncFail[]; results: Map<string, PushResult> }> {
   const rejected = new Set<string>();
   const failed: SyncFail[] = [];
+  const results = new Map<string, PushResult>();
   const run = async (chunk: typeof items): Promise<void> => {
     if (!chunk.length) return;
     try {
-      for (const k of await client.push(chunk.map(c => c.remote))) rejected.add(k);
+      const rej = await client.push(chunk.map(c => c.remote));
+      for (const k of rej) rejected.add(k);
+      // results идут в том же порядке, что строки запроса.
+      if (Array.isArray(rej.results) && rej.results.length === chunk.length) rej.results.forEach((x, i) => results.set(keyOf(chunk[i].t, chunk[i].row.id), x));
     } catch (e) {
       if (chunk.length === 1 || !isolatable(e)) throw e;
       const mid = Math.ceil(chunk.length / 2);
@@ -62,7 +66,14 @@ async function pushIsolating(client: SyncClient, items: { t: SyncTable; row: Row
     }
   };
   await run(items);
-  return { rejected, failed };
+  return { rejected, failed, results };
+}
+
+/** Текущая запись сервера отличается от отправленной: другие данные или другое устройство. Время не сравниваем: сервер мог его сдвинуть. */
+function differs(sent: RemoteRow, stored: RemoteRow): boolean {
+  const data = (x: unknown) => { if (typeof x === 'string') { try { return JSON.parse(x); } catch { return x; } } return x; };
+  const strip = (x: unknown) => { const o = data(x); if (!o || typeof o !== 'object') return JSON.stringify(o ?? null); const c = { ...(o as Record<string, unknown>) }; delete c.updatedAt; return JSON.stringify(c); };
+  return (sent.device_id ?? '') !== (stored.device_id ?? '') || strip(sent.data) !== strip(stored.data);
 }
 
 /** Применить одну строку с сервера внутри уже открытой транзакции синхронизации. Конфликт: локальная версия уходит в журнал правок. */
@@ -73,7 +84,9 @@ async function applyRow(d: IcuDbType, r: RemoteRow): Promise<{ pulled: number; c
   const dec = decideMerge(local, remoteVersion(r), sent);
   let pulled = 0, conflict = 0;
   if (dec === 'insert' || dec === 'apply' || dec === 'conflict') {
-    await table.put(fromRemote(r));
+    // Серверное время взятой записи — её собственное updated_at; прежние отметки сервера больше не действуют.
+    const taken = fromRemote(r);
+    await table.put({ ...taken, serverUpdatedAt: isoOf(r.updated_at), serverSeenAt: stampOf(taken), serverWins: false });
     if (dec === 'conflict') {
       conflict = 1;
       const at = nowIso();
@@ -110,9 +123,11 @@ export async function syncOnce(client: SyncClient, cursor: string | null, d: Icu
   let anyRejected = false;
   for (const ready of batches) {
     let rejected = new Set<string>();
+    let results = new Map<string, PushResult>();
     try {
       const r = await pushIsolating(client, ready);
       rejected = r.rejected;
+      results = r.results;
       if (rejected.size) anyRejected = true;
       failed.push(...r.failed);
     } catch (e) {
@@ -123,6 +138,34 @@ export async function syncOnce(client: SyncClient, cursor: string | null, d: Icu
     // Отметка хранит именно отправленное время правки: если запись изменилась во время отправки, она останется в очереди.
     if (ok.length) await d.syncSent.bulkPut(ok.map(c => ({ key: keyOf(c.t, c.row.id), ms: stampMs(c.row) })));
     pushed += ok.length;
+    if (results.size) {
+      const failedNow = new Set(failed.filter(f => f.step === 'push').map(f => f.key));
+      for (const c of ready) {
+        const key = keyOf(c.t, c.row.id);
+        const res = results.get(key);
+        if (!res || failedNow.has(key)) continue;
+        const table = tbl(d, c.t);
+        await d.transaction('rw', table, d.syncSent, async () => {
+          markRaw();
+          const cur = await table.get(c.row.id);
+          // Пока шла отправка, запись могла измениться — тогда ответ сервера к ней уже не относится.
+          if (!cur || stampOf(cur) !== stampOf(c.row)) return;
+          const seen = { serverSeenAt: stampOf(cur) };
+          // Повтор, при котором на сервере уже другая запись, или rejected — не успех: берём серверную при pull.
+          const other = res.status === 'duplicate' && !!res.stored && differs(c.remote, res.stored);
+          if (res.status === 'rejected' || rejected.has(key) || other) {
+            await table.update(c.row.id, { ...seen, serverWins: true });
+            await d.syncSent.delete(key); // остаётся в очереди, пока серверная версия не применена
+            anyRejected = true; // серверная версия могла остаться позади курсора — забираем всё заново
+            return;
+          }
+          if (res.status === 'stored' || res.status === 'duplicate') {
+            const eff = res.effective_updated_at;
+            await table.update(c.row.id, { ...seen, serverWins: false, ...(eff && Date.parse(eff) !== Date.parse(c.remote.updated_at) ? { serverUpdatedAt: eff } : {}) });
+          }
+        });
+      }
+    }
   }
   let newest = cursor;
   let newestId = cursorId;

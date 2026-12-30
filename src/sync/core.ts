@@ -14,12 +14,29 @@ export const SERVER_LABEL = 'Сервер клиники';
 export const serverKeyOf = (provider: string, url: string): string => `${provider}|${normalizeUrl(url).toLowerCase()}`;
 export const hostOf = (url: string): string => normalizeUrl(url).replace(/^https?:\/\//i, '');
 
-export interface Row { id: string; updatedAt?: string; createdAt?: string; at?: string; deviceId?: string; [k: string]: unknown }
+export interface Row {
+  id: string; updatedAt?: string; createdAt?: string; at?: string; deviceId?: string; [k: string]: unknown;
+  /** icu-sync 1.5.2: время этой правки на сервере (effective_updated_at), если часы устройства были впереди. Исходный updatedAt не меняется. */
+  serverUpdatedAt?: string;
+  /** Время правки локальной записи, к которому относятся serverUpdatedAt и serverWins: правка после этого делает их недействительными. */
+  serverSeenAt?: string;
+  /** Сервер сообщил, что его текущая запись другая (повтор с другим stored или rejected): при pull взять серверную, если локальную не правили. */
+  serverWins?: boolean;
+}
+export interface PushResult { tbl: string; id: string; status: 'stored' | 'duplicate' | 'rejected'; client_updated_at?: string; effective_updated_at?: string; stored?: RemoteRow }
 export interface RemoteRow { tbl: SyncTable; id: string; data: Record<string, unknown>; updated_at: string; device_id: string; server_updated_at?: string }
 
 const EPOCH = '1970-01-01T00:00:00.000Z';
 /** Время последней правки записи. У записей, созданных до синхронизации, поля updatedAt нет — берём время создания. */
 export function stampOf(r: Row): string { return r.updatedAt || r.createdAt || r.at || EPOCH; }
+const LOCAL_ONLY = ['serverUpdatedAt', 'serverSeenAt', 'serverWins'] as const;
+/** Локальную запись не правили с тех пор, как сервер сообщил своё время или свою версию. */
+export const serverSeenUnchanged = (l: Row) => l.serverSeenAt === stampOf(l);
+/** Время локальной записи для сравнения с сервером: серверное, если часы устройства были впереди и запись с тех пор не правили. */
+export function localCompareMs(l: Row): number {
+  if (l.serverUpdatedAt && serverSeenUnchanged(l)) { const t = Date.parse(l.serverUpdatedAt); if (Number.isFinite(t)) return t; }
+  return stampMs(l);
+}
 export function stampMs(r: Row): number { const t = Date.parse(stampOf(r)); return Number.isFinite(t) ? t : 0; }
 export const isoOf = (s: string): string => { const t = Date.parse(s); return new Date(Number.isFinite(t) ? t : 0).toISOString(); };
 export const keyOf = (t: SyncTable, id: string) => `${t}:${id}`;
@@ -34,7 +51,8 @@ export type MergeDecision = 'insert' | 'apply' | 'conflict' | 'keepLocal' | 'sam
 /** Что делать с пришедшей строкой. conflict — локальная неотправленная правка старее серверной: берём серверную, локальную сохраняем в журнале. */
 export function decideMerge(local: Row | undefined, remote: { ms: number; dev: string }, sentMs: number | undefined): MergeDecision {
   if (!local) return 'insert';
-  const cmp = compareVersions(remote, { ms: stampMs(local), dev: String(local.deviceId ?? '') });
+  if (local.serverWins && serverSeenUnchanged(local)) return sentMs !== stampMs(local) ? 'conflict' : 'apply';
+  const cmp = compareVersions(remote, { ms: localCompareMs(local), dev: String(local.deviceId ?? '') });
   if (cmp === 0) return 'same';
   if (cmp < 0) return 'keepLocal';
   return sentMs !== stampMs(local) ? 'conflict' : 'apply';
@@ -54,6 +72,7 @@ export function toRemote(tbl: SyncTable, rec: Row): RemoteRow {
   if (!rec || typeof rec !== 'object') throw new Error(`запись ${tbl} пуста`);
   if (!rec.id) throw new Error(`запись ${tbl} без id`);
   const data = jsonSafe({ ...rec, updatedAt: stampOf(rec) }) as Record<string, unknown>;
+  for (const k of LOCAL_ONLY) delete data[k];
   return { tbl, id: String(rec.id), data, updated_at: isoOf(stampOf(rec)), device_id: String(rec.deviceId ?? '') };
 }
 
@@ -74,7 +93,9 @@ export function normalizeRemote(raw: unknown): RemoteRow | null {
 
 export function fromRemote(r: RemoteRow): Row {
   const data = (r.data && typeof r.data === 'object' && !Array.isArray(r.data)) ? r.data : {};
-  return { ...(data as Row), id: r.id, updatedAt: isoOf(r.updated_at) };
+  const local = { ...(data as Row) };
+  for (const k of LOCAL_ONLY) delete local[k];
+  return { ...local, id: r.id, updatedAt: isoOf(r.updated_at) };
 }
 export const remoteVersion = (r: RemoteRow) => ({ ms: Date.parse(r.updated_at) || 0, dev: r.device_id ?? '' });
 

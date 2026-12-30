@@ -1,11 +1,12 @@
-import { normalizeUrl, REMOTE_TABLE, SyncHttpError, SyncStepError, type RemoteRow, type SyncStep } from './core';
+import { normalizeUrl, REMOTE_TABLE, SyncHttpError, SyncStepError, type PushResult, type RemoteRow, type SyncStep } from './core';
 import { syncClockFromHeader } from '../core/clock';
 
 export interface Session { accessToken: string; refreshToken: string; expiresAt: number }
 export interface PullOpts { since: string | null; limit: number; afterId?: string | null }
 export interface SyncClient {
   /** Возвращает «tbl:id» строк, которые сервер не принял, потому что у него версия новее. */
-  push(rows: RemoteRow[]): Promise<string[]>;
+  /** Отклонённые «tbl:id». Сервер 1.5.2 добавляет results — кладём их свойством массива, старые серверы и тестовые клиенты отдают просто массив. */
+  push(rows: RemoteRow[]): Promise<string[] & { results?: PushResult[] }>;
   pull(opts: PullOpts): Promise<RemoteRow[]>;
 }
 
@@ -57,7 +58,9 @@ export function icuClient(url: string, accessToken: string): SyncClient {
       if (!rows.length) return [];
       const res = await send(`${base}/sync/push`, { method: 'POST', headers: { ...h, 'Content-Type': 'application/json' }, body: JSON.stringify({ rows }) }, 'push');
       if (!Array.isArray(res?.rejected)) throw new SyncHttpError(502, 'Сервер не подтвердил получение записей', '', clip(JSON.stringify(res) ?? ''), 'push');
-      return res.rejected.map(String);
+      const rejected: string[] & { results?: PushResult[] } = res.rejected.map(String);
+      if (Array.isArray(res?.results)) rejected.results = res.results;
+      return rejected;
     },
     async pull({ since, limit, afterId }) {
       const q = new URLSearchParams({ limit: String(limit) });
