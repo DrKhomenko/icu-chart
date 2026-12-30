@@ -797,3 +797,16 @@ input,select,textarea{font-size:16px}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
 .chips .chip{min-height:44px}
 .chip.on{background:var(--blue);color:#fff;border-color:var(--blue)}
+
+/* Предупреждение о неотправленном: красный остаётся только у лампы синхронизации. */
+.icon.sync-btn.sync-warn{width:auto;min-width:44px;min-height:44px;height:auto;padding:6px 12px;gap:8px;border-radius:22px;font-size:16px;font-weight:600;color:var(--txt);line-height:1.2;text-align:left}
+.sync-details{font-size:16px;color:var(--txt);font-weight:400}
+.sync-details summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-size:16px;color:var(--blue)}
+.sync-details summary::before{content:'▸';margin-right:6px}
+.sync-details[open] summary::before{content:'▾'}
+.sync-details .sync-tech{font-size:16px;color:var(--sub);overflow-wrap:anywhere}
+.storage-notice{padding:0 20px 10px;background:var(--card);border-bottom:1px solid var(--line)}
+.storage-notice .sync-reason{margin-top:0;padding-top:10px}
+.storage-startup{position:fixed;inset:0;z-index:100;background:var(--bg);overflow:auto;padding-top:env(safe-area-inset-top)}
+.storage-screen{max-width:720px;padding-top:32px}
+@media(max-width:700px){.top:has(.sync-warn){flex-wrap:wrap;gap:8px}.top .sync-warn{order:1}.storage-notice{padding:0 14px 10px}}

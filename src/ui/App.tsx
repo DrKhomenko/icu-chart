@@ -12,7 +12,7 @@ import { AuditSheet } from './AuditSheet';
 import { LabOcrLogSheet } from './LabOcrLogSheet';
 import { BackupSection } from './BackupSection';
 import { BackupBanner } from './BackupBanner';
-import { SyncIndicator, SyncSection } from './SyncSection';
+import { StorageNotice, SyncIndicator, SyncSection } from './SyncSection';
 import { startAutoSync } from '../sync/run';
 import { BrandAbout } from './brand';
 import { AnesReturnSheet } from './AnesthesiaSheets';
@@ -77,6 +77,7 @@ export function App() {
   const topRight = <><SyncIndicator /><FullscreenToggle />{meChip}{gear}</>;
   return (
     <>
+      <StorageNotice initial />
       <BackupBanner />
       {dayId
         ? <DayScreen target={target && target.dayId === dayId ? target : null} dayId={dayId} onBack={() => { setDayId(null); setTarget(null); }} onOpen={setDayId} topRight={topRight} />

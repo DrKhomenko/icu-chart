@@ -123,6 +123,40 @@ export function isNetworkError(e: unknown, online = true): boolean {
   return looksNet;
 }
 
+export const STORAGE_ERROR = 'На диске компьютера нет места. Данные на этом устройстве целы, но не сохраняются и не отправляются. Освободите место на диске C и перезапустите браузер. Не очищайте данные сайта — пропадут неотправленные записи.';
+
+/** Переполнен диск или квота браузера; Dexie хранит исходную ошибку в inner, обёртки — в cause. */
+export function isStorageError(e: unknown, seen = new Set<unknown>()): boolean {
+  if (e == null || seen.has(e)) return false;
+  if (typeof e === 'string') return /quota|full[ -]*disk|disk[ -]*(?:is[ -]*)?full|ENOSPC/i.test(e);
+  if (typeof e !== 'object') return false;
+  seen.add(e);
+  const o = e as { name?: unknown; message?: unknown; inner?: unknown; cause?: unknown; failures?: unknown };
+  if (isStorageError(o.name, seen) || isStorageError(o.message, seen) || isStorageError(o.inner, seen) || isStorageError(o.cause, seen)) return true;
+  return Array.isArray(o.failures) && o.failures.some(f => isStorageError(f, seen));
+}
+
+/** Технический текст ошибки диска, включая вложенную причину. */
+export function storageErrorDetail(e: unknown): string {
+  const parts: string[] = [];
+  const seen = new Set<unknown>();
+  const walk = (v: unknown) => {
+    if (v == null || seen.has(v)) return;
+    seen.add(v);
+    if (typeof v === 'string') { if (v && !parts.some(p => p.includes(v))) parts.push(v); return; }
+    if (typeof v !== 'object') return;
+    const o = v as { name?: unknown; message?: unknown; inner?: unknown; cause?: unknown; failures?: unknown };
+    const m = typeof o.message === 'string' ? o.message : '';
+    const n = typeof o.name === 'string' ? o.name : '';
+    const t = m ? (n && !m.startsWith(n) ? n + ': ' + m : m) : n;
+    if (t && !parts.some(p => p.includes(m || t))) parts.push(t);
+    walk(o.inner); walk(o.cause);
+    if (Array.isArray(o.failures)) o.failures.forEach(walk);
+  };
+  walk(e);
+  return parts.join(' · ').replace(/\s+/g, ' ').slice(0, 400);
+}
+
 function techLine(e: unknown, step: SyncStep): string {
   const parts = [`шаг: ${STEP_RU[step]}`];
   if (e instanceof SyncHttpError) {
@@ -146,6 +180,10 @@ export function explainSyncError(e: unknown, opts?: { online?: boolean; step?: S
   const online = opts?.online ?? (typeof navigator !== 'undefined' ? navigator.onLine : true);
   const tech = techLine(e, step);
   if (e instanceof UserInputError) return { message: e.message, tech: '', network: false, step };
+  if (isStorageError(e)) {
+    const detail = storageErrorDetail(e);
+    return { message: STORAGE_ERROR, tech: detail === STORAGE_ERROR ? '' : detail, network: false, step };
+  }
   const at = `на шаге «${STEP_RU[step]}»`;
   const intact = 'Данные сохранены на устройстве и уйдут при следующей синхронизации.';
 

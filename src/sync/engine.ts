@@ -1,6 +1,6 @@
 import type { Table } from 'dexie';
 import { db as defaultDb, markRaw, nowIso, uuid, deviceId, type IcuDbType } from '../db/db';
-import { SYNC_TABLES, cursorBack, decideMerge, fromRemote, keyOf, normalizeRemote, remoteVersion, stampMs, toRemote, isNetworkError, needsRelogin, SyncHttpError, SyncStepError, type Row, type SyncTable, type RemoteRow } from './core';
+import { SYNC_TABLES, cursorBack, decideMerge, fromRemote, keyOf, normalizeRemote, remoteVersion, stampMs, toRemote, isNetworkError, isStorageError, storageErrorDetail, needsRelogin, SyncHttpError, SyncStepError, type Row, type SyncTable, type RemoteRow } from './core';
 import type { SyncClient } from './client';
 
 export interface SyncFail { key: string; error: string; step: 'push' | 'apply' }
@@ -23,7 +23,7 @@ export async function pendingRows(d: IcuDbType = defaultDb): Promise<{ t: SyncTa
 export async function countPending(d: IcuDbType = defaultDb): Promise<number> { return (await pendingRows(d)).length; }
 
 function failOf(key: string, e: unknown, step: 'push' | 'apply'): SyncFail {
-  return { key, error: e instanceof Error ? e.message : String(e), step };
+  return { key, error: isStorageError(e) ? storageErrorDetail(e) : e instanceof Error ? e.message : String(e), step };
 }
 
 function isolatable(e: unknown): boolean {

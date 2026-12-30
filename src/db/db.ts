@@ -12,7 +12,8 @@ import { buildInfusions } from '../core/infusion';
 import { admitStart, dayKeyFor, hhmm, slotStart } from '../core/day';
 import { clockIso, clockNow, clockNowMs } from '../core/clock';
 import { diffNorms, emptyNorms, flagsFor, groupOf, type Flag, type NormSet, type NormsData } from '../core/norms';
-import { SYNC_TABLES, stampMs } from '../sync/core';
+import { SYNC_TABLES, stampMs, isStorageError, storageErrorDetail } from '../sync/core';
+import { setStorageDetail } from '../sync/bus';
 import { notifyLocalChange } from '../sync/bus';
 import { isWard, type WardId } from '../core/ward';
 import { isPlannedPatient, type PatientAdmissionStatus } from '../core/patientMeta';
@@ -189,6 +190,45 @@ export class IcuDb extends Dexie {
   }
 }
 export const db = new IcuDb();
+
+export function reportStorageError(e: unknown): void {
+  if (isStorageError(e)) setStorageDetail(storageErrorDetail(e) || 'QuotaExceededError');
+}
+// Любое чтение или запись, упёршиеся в диск, видны пользователю; сама ошибка передаётся дальше.
+db.use({
+  stack: 'dbcore',
+  level: -1,
+  create(down) {
+    const watch = <T,>(p: Promise<T>): Promise<T> => p.then(undefined, (e: unknown) => { reportStorageError(e); throw e; });
+    return {
+      transaction(stores, mode, options) {
+        try {
+          const tx = down.transaction(stores, mode, options);
+          if (mode === 'readwrite') {
+            const native = tx as unknown as IDBTransaction;
+            native.addEventListener?.('abort', () => reportStorageError(native.error));
+          }
+          return tx;
+        } catch (e) { reportStorageError(e); throw e; }
+      },
+      table(name) {
+        const t = down.table(name);
+        return {
+          ...t,
+          get: req => watch(t.get(req)),
+          getMany: req => watch(t.getMany(req)),
+          query: req => watch(t.query(req)),
+          openCursor: req => watch(t.openCursor(req)),
+          count: req => watch(t.count(req)),
+          mutate: req => watch(t.mutate(req)).then(res => {
+            if (res.numFailures) Object.values(res.failures).forEach(reportStorageError);
+            return res;
+          }),
+        };
+      },
+    };
+  },
+});
 export type IcuDbType = IcuDb;
 
 /** Метка времени правки: у каждой записи таблиц синхронизации при создании и при любой правке обновляется updatedAt (не меньше прежней +1 мс).

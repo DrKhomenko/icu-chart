@@ -4,7 +4,9 @@ import type { Session, SyncClient } from './client';
 import { transport } from './transport';
 import { syncOnce, type SyncResult } from './engine';
 import { explainSyncError, needsRelogin, normalizeUrl, validServerUrl, ruRecords, serverKeyOf, DEFAULT_ICU_URL, SyncStepError, UserInputError, SyncHttpError } from './core';
-import { notifyLocalChange, onLocalChange } from './bus';
+import { notifyLocalChange, onLocalChange, setUnsavedSyncError } from './bus';
+import { isStorageError } from './core';
+import { reportStorageError } from '../db/db';
 import { ensureCoursesForActiveDays } from '../db/courseApply';
 import { clockIso, syncClockFromHeader } from '../core/clock';
 
@@ -48,21 +50,30 @@ export async function syncSignIn(email: string, password: string, choice?: Parti
   const url = normalizeUrl(choice?.url?.trim() || transport.defaults.url);
   if (!validServerUrl(url)) throw new UserInputError('Адрес сервера должен начинаться с https://');
   const s = await transport.signIn(url, email.trim(), password);
-  session = s;
-  const key = serverKeyOf('icu', url);
-  const cur = await getSyncSettings();
-  if (cur.serverKey !== key) {
-    await db.syncSent.clear();
-    await updateSyncSettings({ cursor: null, cursorId: null, lastPushed: 0, lastPulled: 0, lastReceived: 0, lastConflicts: 0, lastFailedCount: 0, lastFailedDetail: null, lastOkAt: null });
+  try {
+    session = s;
+    const key = serverKeyOf('icu', url);
+    const cur = await getSyncSettings();
+    if (cur.serverKey !== key) {
+      await db.syncSent.clear();
+      await updateSyncSettings({ cursor: null, cursorId: null, lastPushed: 0, lastPulled: 0, lastReceived: 0, lastConflicts: 0, lastFailedCount: 0, lastFailedDetail: null, lastOkAt: null });
+    }
+    await updateSyncSettings({ provider: 'icu', url, anonKey: '', serverKey: key, email: email.trim(), refreshToken: s.refreshToken, enabled: true, needsLogin: false, migratedFrom: null, lastError: null, lastErrorTech: null });
+    setUnsavedSyncError(null);
+    notifyLocalChange();
+    emit();
+  } catch (e) {
+    if (typeof e === 'object' && e !== null) localSignInErrors.add(e);
+    rememberSyncError(e);
+    emit();
+    throw e;
   }
-  await updateSyncSettings({ provider: 'icu', url, anonKey: '', serverKey: key, email: email.trim(), refreshToken: s.refreshToken, enabled: true, needsLogin: false, migratedFrom: null, lastError: null, lastErrorTech: null });
-  notifyLocalChange();
-  emit();
 }
 /** Выход: убирает только вход. Данные на устройстве, адрес сервера и почта остаются. */
 export async function syncSignOut(): Promise<void> {
   session = null;
   await updateSyncSettings({ refreshToken: '', enabled: false, lastError: null, lastErrorTech: null, needsLogin: false });
+  setUnsavedSyncError(null);
   emit();
 }
 
@@ -115,6 +126,15 @@ function ensureSession(url: string, rejectedAccess?: string): Promise<Session> {
   return p;
 }
 
+function rememberSyncError(e: unknown): void {
+  reportStorageError(e);
+  const x = explainSyncError(e, { provider: 'icu' });
+  setUnsavedSyncError({ message: x.message, tech: x.tech });
+}
+
+const localSignInErrors = new WeakSet<object>();
+export const isLocalSignInError = (e: unknown): boolean => typeof e === 'object' && e !== null && localSignInErrors.has(e);
+
 /** Один проход синхронизации. Ошибки не ломают работу листа — попадают в статус с причиной. */
 export function runSync(opts: { manual?: boolean; full?: boolean } = {}): Promise<SyncResult | null> {
   if (running) return opts.full ? running.then(() => runSync(opts)) : running;
@@ -147,6 +167,8 @@ export function runSync(opts: { manual?: boolean; full?: boolean } = {}): Promis
       // Курсор сохраняется после каждой страницы: оборванная загрузка продолжится с места, а не с начала.
       const r = await syncOnce(client, st.cursor ?? null, db, st.cursorId ?? null,
         (cursor, cursorId) => updateSyncSettings({ cursor, cursorId }).then(() => undefined));
+      const diskFail = r.failed.find(f => isStorageError(f.error));
+      if (diskFail) reportStorageError(diskFail.error);
       const part = partialNote(r);
       await updateSyncSettings({
         cursor: r.cursor, cursorId: r.cursorId,
@@ -158,6 +180,7 @@ export function runSync(opts: { manual?: boolean; full?: boolean } = {}): Promis
         localSaveFailed: false,
       });
       // Экран обновляется по syncTick. notifyLocalChange здесь не зовём: он означает «локальная правка» и запускал бы новую синхронизацию — бесконечный цикл pull.
+      setUnsavedSyncError(null);
       if (r.pulled > 0) {
         try { await ensureCoursesForActiveDays(); }
         finally { await db.kv.put({ key: 'syncTick', value: Date.now() }); }
@@ -167,10 +190,19 @@ export function runSync(opts: { manual?: boolean; full?: boolean } = {}): Promis
       // Сетевые ошибки и сбои сервера не сбрасывают действующую сессию.
       if ((e instanceof SyncHttpError && e.status === 401) || needsRelogin(e)) session = null;
       const x = explainSyncError(e, { online: navigator.onLine, provider: 'icu' });
-      await updateSyncSettings({ lastError: x.message, lastErrorTech: x.tech, needsLogin: needsRelogin(e) ? true : undefined, localSaveFailed: false });
+      try {
+        await updateSyncSettings({ lastError: x.message, lastErrorTech: x.tech, needsLogin: needsRelogin(e) ? true : undefined, localSaveFailed: false });
+        setUnsavedSyncError(null);
+      } catch (storeErr) {
+        // Ошибку не удалось записать на диск — оставляем её в памяти и показываем пользователю.
+        rememberSyncError(isStorageError(e) ? e : isStorageError(storeErr) ? storeErr : e);
+      }
       return null;
     }
-  })().finally(() => { running = null; emit(); });
+  })().catch((e): null => {
+    rememberSyncError(e);
+    throw e;
+  }).finally(() => { running = null; emit(); });
   running = p;
   emit();
   return p;
