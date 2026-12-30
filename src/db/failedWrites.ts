@@ -7,7 +7,11 @@ export type FailedOp =
   | { table: string; type: 'delete'; keys: any[] }
   | { table: string; type: 'deleteRange'; range: any };
 
+export interface FailedTarget { patientId: string; patient: string; dayId: string; date: string }
+
 export interface FailedWrite {
+  targets?: FailedTarget[];
+  baseline?: Record<string, Row | null>;
   id: string;
   t: number;
   title: string;
@@ -41,7 +45,7 @@ export const subscribeFailedWrites = (f: () => void) => { listeners.add(f); retu
 function emit() { snapshot = [...drafts.values()].sort((a, b) => a.t - b.t); listeners.forEach(f => f()); }
 
 function stores(): ['session' | 'local', () => Storage][] {
-  return [['session', () => sessionStorage], ['local', () => localStorage]];
+  return [['local', () => localStorage], ['session', () => sessionStorage]];
 }
 
 function load() {
@@ -63,6 +67,14 @@ function load() {
       }
     } catch { /* хранилище недоступно */ }
   }
+  // Черновики, временно попавшие в sessionStorage, переносим в долговременное хранилище.
+  for (const d of drafts.values()) if (d.persisted === 'session') {
+    try {
+      localStorage.setItem(FAILED_PREFIX + d.id, JSON.stringify({ ...d, persisted: 'local' }));
+      d.persisted = 'local';
+      try { sessionStorage.removeItem(FAILED_PREFIX + d.id); } catch { /* ignore */ }
+    } catch { /* остаётся в sessionStorage */ }
+  }
   snapshot = [...drafts.values()].sort((a, b) => a.t - b.t);
 }
 
@@ -79,17 +91,62 @@ function persist(d: FailedWrite) {
     try {
       get().setItem(FAILED_PREFIX + d.id, JSON.stringify({ ...d, persisted: kind }));
       d.persisted = kind;
-      for (const [other, getOther] of stores()) {
-        if (other !== kind) { try { getOther().removeItem(FAILED_PREFIX + d.id); } catch { /* ignore */ } }
-      }
+      // Копию в localStorage удаляем только после записи в базу или явного удаления врачом.
+      if (kind === 'local') { try { sessionStorage.removeItem(FAILED_PREFIX + d.id); } catch { /* ignore */ } }
       break;
     } catch { /* следующее хранилище */ }
   }
+  markMemoryDrafts();
 }
+
+const MEMORY_KEY = 'icu.memoryDraftLost';
+const NAME_MARK = '#icu-memory-draft-lost';
+let memoryMarked = false;
+function setMemoryMark(on: boolean) {
+  for (const [, get] of stores()) {
+    try { if (on) get().setItem(MEMORY_KEY, '1'); else get().removeItem(MEMORY_KEY); } catch { /* ignore */ }
+  }
+  if (typeof window === 'undefined') return;
+  try {
+    const state = window.history?.state;
+    if (on || (state && state[MEMORY_KEY])) {
+      const next = { ...(state && typeof state === 'object' ? state : {}) };
+      if (on) next[MEMORY_KEY] = true; else delete next[MEMORY_KEY];
+      window.history.replaceState(next, '');
+    }
+  } catch { /* ignore */ }
+  try {
+    if (on && !window.name.includes(NAME_MARK)) window.name += NAME_MARK;
+    if (!on && window.name.includes(NAME_MARK)) window.name = window.name.replace(NAME_MARK, '');
+  } catch { /* ignore */ }
+}
+function markMemoryDrafts() {
+  const on = [...drafts.values()].some(d => d.persisted === 'memory');
+  if (on || memoryMarked) { setMemoryMark(on); memoryMarked = on; }
+}
+
+let lostMemoryNotice: boolean | null = null;
+export function takeLostMemoryNotice(): boolean {
+  if (lostMemoryNotice === null) {
+    let found = false;
+    for (const [, get] of stores()) { try { if (get().getItem(MEMORY_KEY)) found = true; } catch { /* ignore */ } }
+    if (typeof window !== 'undefined') {
+      try { if (window.history?.state?.[MEMORY_KEY]) found = true; } catch { /* ignore */ }
+      try { if (window.name.includes(NAME_MARK)) found = true; } catch { /* ignore */ }
+    }
+    lostMemoryNotice = found;
+    if (found) setMemoryMark(false);
+    return found;
+  }
+  return lostMemoryNotice;
+}
+
+export function dismissLostNotice() { lostMemoryNotice = false; }
 
 function clear(id: string) {
   drafts.delete(id); roots.delete(id); buttons.delete(id);
   for (const [, get] of stores()) { try { get().removeItem(FAILED_PREFIX + id); } catch { /* ignore */ } }
+  markMemoryDrafts();
   emit();
 }
 
@@ -120,6 +177,28 @@ if (typeof document !== 'undefined') {
   document.addEventListener('change', e => {
     if (e.target instanceof HTMLSelectElement || (e.target instanceof HTMLInputElement && ['checkbox', 'radio', 'file'].includes(e.target.type))) noteInteraction(e.target);
   }, true);
+}
+
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('storage', e => {
+    if (!e.key?.startsWith(FAILED_PREFIX)) return;
+    load();
+    const id = e.key.slice(FAILED_PREFIX.length);
+    const mine = drafts.get(id);
+    try {
+      if (e.newValue == null) {
+        if (mine && (mine.persisted === 'local')) { drafts.delete(id); roots.delete(id); buttons.delete(id); emit(); }
+      } else {
+        const d = JSON.parse(e.newValue) as FailedWrite;
+        if (d && d.id === id && Array.isArray(d.ops) && (!mine || mine.t <= d.t)) {
+          drafts.set(id, { ...d, persisted: 'local' }); emit();
+        }
+      }
+    } catch { /* ignore */ }
+  });
+  window.addEventListener('beforeunload', e => {
+    if ([...drafts.values()].some(d => d.persisted === 'memory')) { e.preventDefault(); e.returnValue = ''; }
+  });
 }
 
 export const currentWriteContext = () => context;
@@ -161,6 +240,63 @@ function sameEntry(d: FailedWrite, c: WriteContext | null, ops: FailedOp[]): boo
     && !a.some(k => /^events:.*:(mon|weight):/.test(k));
 }
 
+const knownPatients = new Map<string, string>();
+const knownDays = new Map<string, { patientId: string; date: string }>();
+
+export function patientLabel(p: { name?: string; code?: string }): string {
+  return [p.name, p.code].filter(Boolean).join(' · ') || 'Без клички';
+}
+
+export function rememberChartRow(table: string, row: unknown) {
+  if (!row || typeof row !== 'object') return;
+  const r = row as Row;
+  if (r.id == null) return;
+  if (table === 'patients') knownPatients.set(r.id, patientLabel(r));
+  else if (table === 'days') knownDays.set(r.id, { patientId: r.patientId, date: r.date });
+}
+
+export function draftDate(date: string): string {
+  const [y, m, d] = date.split('-');
+  return y && m && d ? d + '.' + m + '.' + y.slice(2) : date;
+}
+
+export function failedTargetLabel(d: FailedWrite): string {
+  if (!d.targets?.length) return 'Пациент не указан';
+  return d.targets.map(t => [t.patient || 'Пациент не указан', t.date ? draftDate(t.date) : 'без привязки к суткам'].join(' · ')).join('; ');
+}
+
+function cachedTargets(ops: FailedOp[]): FailedTarget[] {
+  const days = new Map(knownDays), patients = new Map(knownPatients);
+  for (const { table, v } of values(ops)) {
+    if (table === 'patients') patients.set(v.id, patientLabel(v));
+    if (table === 'days') days.set(v.id, { patientId: v.patientId, date: v.date });
+  }
+  const out: FailedTarget[] = [];
+  const add = (t: FailedTarget) => { if (!out.some(x => x.dayId === t.dayId && x.patientId === t.patientId)) out.push(t); };
+  for (const { table, v } of values(ops)) {
+    const dayId = table === 'days' ? v.id : v.patientDayId;
+    if (dayId) {
+      const day = knownDays.get(dayId) ?? days.get(dayId);
+      add({ patientId: day?.patientId || v.patientId || '', patient: patients.get(day?.patientId || v.patientId || '') || '', dayId, date: day?.date || '' });
+    } else if (table === 'patients' || v.patientId) {
+      const patientId = table === 'patients' ? v.id : v.patientId;
+      if (!out.some(x => x.patientId === patientId)) add({ patientId, patient: patients.get(patientId) || '', dayId: '', date: '' });
+    }
+  }
+  return out.filter(t => t.dayId || !out.some(x => x.dayId && x.patientId === t.patientId));
+}
+
+export function setFailedTargets(id: string, targets: FailedTarget[], baseline?: Record<string, Row | null>) {
+  const old = drafts.get(id);
+  if (!old) return;
+  if ((!targets.length || JSON.stringify(old.targets) === JSON.stringify(targets)) && baseline === undefined) return;
+  const d = { ...old, targets: targets.length ? targets : old.targets, ...(baseline !== undefined ? { baseline } : {}) };
+  drafts.set(id, d);
+  // Обновление подписи не должно вытеснять уже сохранённый черновик.
+  persist(d);
+  emit();
+}
+
 let serial = 0;
 const newId = () => Date.now().toString(36) + '-' + (++serial).toString(36) + '-' + Math.random().toString(36).slice(2, 8);
 
@@ -169,6 +305,54 @@ function fallbackTitle(ops: FailedOp[]): string {
   if (!main) return 'Изменение карты';
   const v = main.v;
   return String(v.drug || v.name || v.solution || v.note || 'Изменение карты');
+}
+
+const ignored = new Set(['id', 'createdAt', 'updatedAt', 'at', 'lateEntry', 'deviceId']);
+function contentOf(ops: FailedOp[]): string[] {
+  return ops.filter(o => o.table !== 'edits').flatMap(o => {
+    if (o.type === 'add' || o.type === 'put') return o.values.map(v => JSON.stringify([o.table, Object.keys(v).sort().filter(k => !ignored.has(k)).map(k => [k, v[k]])]));
+    return [JSON.stringify(o)];
+  });
+}
+function identicalContent(a: FailedOp[], b: FailedOp[]): boolean {
+  return JSON.stringify(contentOf(a)) === JSON.stringify(contentOf(b));
+}
+
+function overlaps(d: FailedWrite, c: WriteContext | null, ops: FailedOp[]): boolean {
+  const a = logicalKeys(d.ops), b = new Set(logicalKeys(ops));
+  if (a.some(k => b.has(k))) return true;
+  return sameEntry(d, c, ops);
+}
+
+export class DraftCancelledError extends Error {
+  constructor() {
+    super('Ввод отменён: новый вариант не записан, прежний черновик сохранён.');
+    this.name = 'DraftCancelledError';
+  }
+}
+
+export type ManualDecision = { approved: Set<string>; retained: Set<string> };
+export const newManualDecision = (): ManualDecision => ({ approved: new Set(), retained: new Set() });
+
+/** Спросить до ручной записи, можно ли после её сохранения удалить несохранённый черновик. */
+export function decideManualWrite(op: FailedOp, c: WriteContext | null, decision: ManualDecision) {
+  load();
+  if (!c || !drafts.size) return;
+  for (const d of drafts.values()) {
+    if (decision.approved.has(d.id) || decision.retained.has(d.id) || !overlaps(d, c, [op])) continue;
+    // Повторное сохранение точно того же значения ничего не теряет.
+    if (identicalContent(d.ops, [op])) { decision.approved.add(d.id); continue; }
+    if (typeof window === 'undefined' || typeof window.confirm !== 'function') {
+      decision.retained.add(d.id);
+      continue;
+    }
+    const text = (d.targets?.length ? failedTargetLabel(d) + '. ' : '') + d.title;
+    const ok = window.confirm('Для этой записи уже есть несохранённый черновик.\n' + text +
+      (failedWriteSummary(d) ? ' — ' + failedWriteSummary(d) : '') +
+      '\n\nУдалить этот черновик после сохранения нового значения?\nОК — удалить черновик после сохранения. Отмена — отменить ввод и оставить черновик.');
+    if (!ok) throw new DraftCancelledError();
+    decision.approved.add(d.id);
+  }
 }
 
 export function recordFailedWrite(ops: FailedOp[], c: WriteContext | null, replayId: string | null): string | null {
@@ -180,24 +364,45 @@ export function recordFailedWrite(ops: FailedOp[], c: WriteContext | null, repla
   let copy: FailedOp[];
   try { copy = JSON.parse(JSON.stringify(ops)) as FailedOp[]; }
   catch { copy = ops; }
-  const previous = [...drafts.values()].filter(d => sameEntry(d, c, copy));
-  const id = previous[0]?.id ?? newId();
+  // Повторная ошибка заменяет только тот же несохранённый ввод; другой черновик остаётся в списке.
+  const incoming = contentOf(copy);
+  const previous = [...drafts.values()].filter(d => {
+    if (!sameEntry(d, c, copy) && !(c && logicalKeys(d.ops).some(k => logicalKeys(copy).includes(k)))) return false;
+    const old = contentOf(d.ops);
+    return incoming.length > 0 && incoming.every((x, i) => x === old[i]);
+  });
+  // Для новой записи в этом же окне исходный интерфейс может дать новый id, но те же данные.
+  const id = newId();
+  const prev = previous[0];
+  const targets = cachedTargets(copy);
   const d: FailedWrite = {
-    id, t: Date.now(), title: c?.title || fallbackTitle(copy), scope: c?.scope || 'app',
+    id: prev?.id ?? id, t: Date.now(), title: c?.title || fallbackTitle(copy), scope: c?.scope || 'app',
     action: c?.action || '', ops: copy, persisted: 'memory',
+    targets: targets.length ? targets : prev?.targets,
+    ...(prev?.baseline ? { baseline: prev.baseline } : {}),
   };
-  for (const p of previous.slice(1)) clear(p.id);
-  drafts.set(id, d);
-  roots.set(id, c?.root ?? null);
-  buttons.set(id, c?.button ?? null);
+  // Если предыдущий черновик содержит остальные действия транзакции, не теряем их до повторного сбора.
+  if (prev && contentOf(prev.ops).length > incoming.length) d.ops = prev.ops;
+  drafts.set(d.id, d);
+  roots.set(d.id, c?.root ?? null);
+  buttons.set(d.id, c?.button ?? null);
   persist(d);
   emit();
-  return id;
+  return d.id;
 }
 
-export function recordSuccessfulWrite(ops: FailedOp[], c: WriteContext | null, replayId: string | null) {
+export function recordSuccessfulWrite(ops: FailedOp[], c: WriteContext | null, replayId: string | null, decision?: ManualDecision) {
   if (replayId || !ops.length || drafts.size === 0) return;
-  for (const d of [...drafts.values()]) if (sameEntry(d, c, ops)) clear(d.id);
+  for (const d of [...drafts.values()]) {
+    if (decision) {
+      if (decision.approved.has(d.id)) { clear(d.id); continue; }
+      if (decision.retained.has(d.id) && overlaps(d, c, ops) && (sameEntry(d, c, ops)) && identicalContent(d.ops, ops)) {
+        clear(d.id); continue;
+      }
+      continue;
+    }
+    if (sameEntry(d, c, ops)) clear(d.id);
+  }
 }
 
 export function failedWriteSummary(d: FailedWrite): string {

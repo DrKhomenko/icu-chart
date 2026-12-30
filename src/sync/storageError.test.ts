@@ -21,7 +21,7 @@ describe('ошибки места на диске', () => {
       expect(explainSyncError(e, { online: false }).message).toBe(STORAGE_ERROR);
       expect(explainSyncError(e, { online: false }).network).toBe(false);
     }
-    expect(STORAGE_ERROR).toBe('На диске компьютера нет места. Данные на этом устройстве целы, но не сохраняются и не отправляются. Освободите место на диске C и перезапустите браузер. Не очищайте данные сайта — пропадут неотправленные записи.');
+    expect(STORAGE_ERROR).toBe('На компьютере/планшете нет места. Данные на этом устройстве целы, но не сохраняются и не отправляются. Освободите место и повторите сохранение. Не очищайте данные сайта — пропадут неотправленные записи.');
     const text = describeSyncError(closed);
     expect(text.split(STORAGE_ERROR)).toHaveLength(2);
   });

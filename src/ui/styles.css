@@ -35,7 +35,7 @@ input,textarea,select{font:inherit;font-size:16px;color:inherit;background:none;
 .btn.skip{background:var(--purple);color:#fff}.btn.danger{color:var(--txt);background:var(--field)}
 .btn:disabled{opacity:.4}.btn.full{width:100%}
 .muted{color:var(--mut)}.small{font-size:13px}
-.err{color:var(--amber);font-size:14px;margin-top:8px;font-weight:600}
+.err{color:color-mix(in srgb,var(--amber) 55%,var(--txt));font-size:14px;margin-top:8px;font-weight:600}
 .banner{margin-top:12px;padding:12px 14px;border-radius:12px;background:color-mix(in srgb,var(--amber) 13%,var(--card));color:var(--txt);font-size:15px;font-weight:500}
 /* список пациентов */
 .plist{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
@@ -52,7 +52,7 @@ input,textarea,select{font:inherit;font-size:16px;color:inherit;background:none;
 .kv{display:flex;flex-direction:column;gap:2px;min-width:0}
 .kv span{font-size:12px;color:var(--mut);font-weight:500}
 .kv b{font-size:19px;font-weight:600;letter-spacing:-.2px;overflow-wrap:anywhere}
-.kv.wide{grid-column:1/-1}.kv.att b{color:var(--amber);font-weight:800}
+.kv.wide{grid-column:1/-1}.kv.att b{color:color-mix(in srgb,var(--amber) 55%,var(--txt));font-weight:800}
 .bigw{font-size:30px!important;font-weight:700!important}
 /* сетка */
 .gridwrap{position:relative;overflow:auto;max-height:calc(100dvh - 150px);scroll-padding-top:42px;background:var(--card);border:1px solid var(--line);border-radius:18px;-webkit-overflow-scrolling:touch}
@@ -392,11 +392,11 @@ input,textarea,select{font:inherit;font-size:16px;color:inherit;background:none;
 .vstate{font-size:16px;line-height:1.4;margin:4px 0 8px}
 .vscale.doubt{border:1.5px solid var(--amber);border-radius:10px;padding:8px 10px;background:color-mix(in srgb,var(--amber) 10%,var(--field));scroll-margin:88px}
 .vtag{font-size:11px;font-weight:500;color:var(--mut);letter-spacing:.01em;padding:0}
-.vwhy{color:var(--amber);font-weight:600;font-size:14px;margin-bottom:6px}
+.vwhy{color:color-mix(in srgb,var(--amber) 55%,var(--txt));font-weight:600;font-size:14px;margin-bottom:6px}
 .vun{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:6px 0;font-size:16px}
 
 .vrow.doubt{scroll-margin-top:88px}
-.vcheck{color:var(--amber);font-size:16px;font-weight:600;min-height:44px;padding:0 12px;white-space:nowrap;flex:0 0 auto}
+.vcheck{color:color-mix(in srgb,var(--amber) 55%,var(--txt));font-size:16px;font-weight:600;min-height:44px;padding:0 12px;white-space:nowrap;flex:0 0 auto}
 
 /* Разовые назначения. Состояния различимы без цвета: пунктир → жирная рамка → «!» → обычная с инициалами → зачёркнуто. */
 .hourmenu{display:grid;grid-template-columns:1fr 1fr;gap:12px}
@@ -550,7 +550,7 @@ label[data-from-draft]:not(.field)::after,.chipbar[data-from-draft]::after,.seg[
 .plan-h{margin:16px 4px 6px;font-weight:600;color:var(--muted,#6b7280)}.plan-h.ovd-h{color:#fff;background:#1e3a8a;border-radius:8px;padding:4px 8px}
 .plan-row{display:flex;align-items:baseline;gap:6px;width:100%;text-align:left;margin-bottom:6px;padding:10px 14px}
 .plan-t{font-variant-numeric:tabular-nums;color:var(--muted,#6b7280);min-width:44px}
-.plan-row.wait{border:1.5px solid var(--amber)}.plan-wait{margin-left:auto;color:var(--amber);font-weight:600;font-size:13px}
+.plan-row.wait{border:1.5px solid var(--amber)}.plan-wait{margin-left:auto;color:color-mix(in srgb,var(--amber) 55%,var(--txt));font-weight:600;font-size:13px}
 .plan-row.late{border-left:4px solid #1e3a8a}.plan-row.late .plan-t{background:#1e3a8a;color:#fff;font-weight:600}
 
 /* Живое наблюдение за наркозной картой из ОРИТ (только чтение, без красного) */
@@ -609,8 +609,8 @@ label[data-from-draft]:not(.field)::after,.chipbar[data-from-draft]::after,.seg[
 .photo-fill-panel{display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:14px;background:var(--field);border:1px solid var(--line)}
 .photo-review-box{padding:10px 12px;border-radius:12px;background:color-mix(in srgb,var(--amber) 11%,var(--card));border:1.5px solid color-mix(in srgb,var(--amber) 55%,transparent);font-size:13px}
 .field.photo-check{border:1.5px solid var(--amber);background:color-mix(in srgb,var(--amber) 9%,var(--field))}
-.field.photo-check label::after{content:' · с фото';color:var(--amber);font-weight:600}
-.field.photo-check.low label::after{content:' · с фото, уточните';color:var(--amber);font-weight:600}
+.field.photo-check label::after{content:' · с фото';color:color-mix(in srgb,var(--amber) 55%,var(--txt));font-weight:600}
+.field.photo-check.low label::after{content:' · с фото, уточните';color:color-mix(in srgb,var(--amber) 55%,var(--txt));font-weight:600}
 .seg.photo-check{border:1.5px solid var(--amber);border-radius:12px;padding:2px;background:color-mix(in srgb,var(--amber) 9%,var(--field))}
 
 .dup-warn{margin:0 0 12px;padding:10px 12px;border-radius:12px;background:color-mix(in srgb,var(--amber) 12%,var(--card));border:1.5px solid color-mix(in srgb,var(--amber) 55%,transparent);font-size:14px}
@@ -696,7 +696,7 @@ label[data-from-draft]:not(.field)::after,.chipbar[data-from-draft]::after,.seg[
 .shift-patient b{text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--line2)}
 .shift-patient span{font-size:13px}
 .shift-done{width:44px;height:44px;min-width:44px;min-height:44px;border:1.5px solid var(--line2);border-radius:12px;background:var(--field);font-size:21px;font-weight:700}
-.shift-plan .err{color:var(--amber)}
+.shift-plan .err{color:color-mix(in srgb,var(--amber) 55%,var(--txt))}
 @media(max-width:600px){
  .day-view{width:100%}
  .day-view button{flex:1}
@@ -836,7 +836,13 @@ input,select,textarea{font-size:16px}
 
 .failed-write-inline{position:sticky;bottom:0;z-index:5;margin-top:12px;padding:12px;border:1.5px solid var(--amber);border-radius:12px;background:var(--card);color:var(--txt);display:flex;flex-direction:column;gap:8px;font-size:16px}
 .failed-write-list{padding:14px;background:var(--card);color:var(--txt);border:1.5px solid var(--amber);border-radius:14px;font-size:16px}
-.failed-write-floating{position:fixed;z-index:60;left:50%;transform:translateX(-50%);bottom:calc(12px + env(safe-area-inset-bottom));width:min(560px,calc(100vw - 24px));max-height:50vh;overflow:auto;box-shadow:0 -4px 24px rgba(0,0,0,.25)}
+.failed-write-floating{position:fixed;z-index:48;left:50%;transform:translateX(-50%);bottom:calc(12px + env(safe-area-inset-bottom));width:min(560px,calc(100vw - 24px));max-height:50vh;overflow:auto;box-shadow:0 -4px 24px rgba(0,0,0,.25)}
 .failed-write-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .failed-write-list ul{list-style:none;margin:8px 0;padding:0}
 .failed-write-list li{padding:8px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.failed-write-list h3{font-size:16px;margin:10px 0 4px;overflow-wrap:anywhere}
+.failed-write-other{padding-top:10px;margin-top:10px;border-top:1.5px solid var(--line2)}
+.failed-write-conflict{z-index:90}
+.failed-write-conflict-item{padding:10px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.failed-write-conflict .actions{flex-wrap:wrap;margin-top:12px}
+.failed-write-lost{position:fixed;z-index:91;left:50%;transform:translateX(-50%);top:12px;width:min(560px,calc(100vw - 24px))}

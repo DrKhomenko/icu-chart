@@ -1,3 +1,4 @@
+import { DraftCancelledError } from '../db/failedWrites';
 import { formatProcMarkValue, formatProcMl, isProcedure, PROCEDURE_PRESETS, procTotalMl } from '../core/procedures';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -676,7 +677,12 @@ export function MonCellSheet({ day, rowId, slot, events, feedEvents, species, we
     if (isEmptyValue(val)) { if (existing) await remove(); return; }
     if (slotBan && !askOverride) { setAskOverride(true); return; }
     const n = slotBan ? [FEED_OVERRIDE_NOTE, note.trim()].filter(Boolean).join(' · ') : note;
-    await saveSingleMon({ day, rowId, slot, value: val!, authorInitials: me, species, note: n });
+    try {
+      await saveSingleMon({ day, rowId, slot, value: val!, authorInitials: me, species, note: n });
+    } catch (e) {
+      if (e instanceof DraftCancelledError) return;
+      throw e;
+    }
     onClose();
   };
   const banFrom = slotStart(day.date, slot);

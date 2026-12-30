@@ -9,12 +9,13 @@ import type { OutcomeKind } from '../core/outcome';
 import type { InfKind } from '../core/infusion';
 import { currentOutcome, inCurrentEpisode, isLethalOutcome, outcomeLabel, validateOutcome } from '../core/outcome';
 import { buildInfusions } from '../core/infusion';
-import { admitStart, dayKeyFor, hhmm, slotStart } from '../core/day';
+import { admitStart, dayKeyFor, hhmm, hourLabel, slotStart } from '../core/day';
+import { MON_ROW_BY_ID } from '../core/rows';
 import { clockIso, clockNow, clockNowMs } from '../core/clock';
 import { diffNorms, emptyNorms, flagsFor, groupOf, type Flag, type NormSet, type NormsData } from '../core/norms';
-import { SYNC_TABLES, stampMs, isStorageError, storageErrorDetail } from '../sync/core';
-import { setStorageDetail } from '../sync/bus';
-import { currentReplay, currentWriteContext, getFailedWrites, recordFailedWrite, recordSuccessfulWrite, replaceFailedOps, replayFailedWrite, type FailedOp, type WriteContext } from './failedWrites';
+import { SYNC_TABLES, stampMs, isStorageError, storageErrorDetail, type Row } from '../sync/core';
+import { getStorageDetail, setStorageDetail } from '../sync/bus';
+import { currentReplay, currentWriteContext, decideManualWrite, getFailedWrites, newManualDecision, patientLabel, recordFailedWrite, recordSuccessfulWrite, rememberChartRow, replaceFailedOps, replayFailedWrite, setFailedTargets, type FailedOp, type FailedTarget, type FailedWrite, type ManualDecision, type WriteContext } from './failedWrites';
 import { notifyLocalChange } from '../sync/bus';
 import { isWard, type WardId } from '../core/ward';
 import { isPlannedPatient, type PatientAdmissionStatus } from '../core/patientMeta';
@@ -196,7 +197,7 @@ export function reportStorageError(e: unknown): void {
   if (isStorageError(e)) setStorageDetail(storageErrorDetail(e) || 'QuotaExceededError');
 }
 type Capture = { id: string | null };
-type TrackedTx = { ops: FailedOp[]; context: WriteContext | null; replay: string | null; failed: boolean; remote: boolean; capture?: Capture };
+type TrackedTx = { ops: FailedOp[]; context: WriteContext | null; replay: string | null; failed: boolean; remote: boolean; capture?: Capture; wrote?: boolean; decision: ManualDecision; chart?: { table: string; v: unknown }[] };
 type DexieCapture = { icuCapture?: Capture; icuDry?: FailedOp[]; icuRemote?: boolean; parent?: DexieCapture | null } | null;
 function dexieTx(): DexieCapture { return Dexie.currentTransaction as unknown as DexieCapture; }
 function txFlag<K extends 'icuCapture' | 'icuDry' | 'icuRemote'>(k: K): NonNullable<DexieCapture>[K] | undefined {
@@ -220,6 +221,7 @@ db.use({
       tr.failed = true;
       const id = recordFailedWrite(tr.ops, tr.context, tr.replay);
       if (tr.capture) tr.capture.id = id;
+      if (id) setTimeout(() => { void enrichFailedWrite(id, true); }, 0);
     };
     return {
       transaction(stores, mode, options) {
@@ -228,11 +230,13 @@ db.use({
           if (mode === 'readwrite') {
             const native = tx as unknown as IDBTransaction;
             const replay = currentReplay();
-            const tr: TrackedTx = { ops: [], context: currentWriteContext(), replay, failed: false, remote: false };
+            const tr: TrackedTx = { ops: [], context: currentWriteContext(), replay, failed: false, remote: false, decision: newManualDecision() };
             trackedTx.set(tx, tr);
             native.addEventListener?.('abort', () => { if (!dryTx.has(tx)) fail(tr, native.error); });
             native.addEventListener?.('complete', () => {
-              if (!tr.failed && !tr.remote && tr.ops.length) recordSuccessfulWrite(tr.ops, tr.context, tr.replay);
+              if (!tr.failed && !tr.remote && tr.ops.length) recordSuccessfulWrite(tr.ops, tr.context, tr.replay, tr.decision);
+              if (!tr.failed) tr.chart?.forEach(x => rememberChartRow(x.table, x.v));
+              if (!tr.failed && tr.wrote && !dryTx.has(tx) && getStorageDetail() != null) setStorageDetail(null);
               tr.ops = [];
             });
           }
@@ -241,11 +245,21 @@ db.use({
       },
       table(name) {
         const t = down.table(name);
+        const chart = name === 'patients' || name === 'days';
         return {
           ...t,
-          get: req => watch(t.get(req)),
-          getMany: req => watch(t.getMany(req)),
-          query: req => watch(t.query(req)),
+          get: req => {
+            const p = watch(t.get(req));
+            return chart ? p.then(v => { rememberChartRow(name, v); return v; }) : p;
+          },
+          getMany: req => {
+            const p = watch(t.getMany(req));
+            return chart ? p.then(v => { v.forEach(x => rememberChartRow(name, x)); return v; }) : p;
+          },
+          query: req => {
+            const p = watch(t.query(req));
+            return chart && req.values !== false ? p.then(v => { v.result.forEach(x => rememberChartRow(name, x)); return v; }) : p;
+          },
           openCursor: req => watch(t.openCursor(req)),
           count: req => watch(t.count(req)),
           mutate: req => {
@@ -259,6 +273,15 @@ db.use({
               return Dexie.Promise.resolve({ numFailures: 0, failures: {}, lastResult: results[results.length - 1], results });
             }
             const tr = clinicalTables.has(name) && req.trans ? trackedTx.get(req.trans) : undefined;
+            const remote = !!txFlag('icuRemote') || !!tr?.remote;
+            if (tr && !remote && !tr.replay) {
+              let op: FailedOp | null = null;
+              if (req.type === 'add' || req.type === 'put') op = { table: name, type: req.type, values: [...req.values] };
+              else if (req.type === 'delete') op = { table: name, type: 'delete', keys: [...req.keys] };
+              if (op && op.table !== 'edits') decideManualWrite(op, tr.context, tr.decision);
+            }
+            if (tr && !remote) tr.wrote = true;
+            if (tr && chart && (req.type === 'add' || req.type === 'put')) (tr.chart ??= []).push(...req.values.map(v => ({ table: name, v })));
             if (tr && (tr.context || tr.replay || typeof document === 'undefined')) {
               tr.capture = txFlag('icuCapture');
               if (txFlag('icuRemote')) tr.remote = true;
@@ -313,6 +336,7 @@ const originalTransaction = db.transaction.bind(db) as (...args: any[]) => any;
         const id = capture.id;
         if (dry.length && dry.every(o => clinicalTables.has(o.table))) replaceFailedOps(id, dry, true);
         else replaceFailedOps(id, getFailedWrites().find(d => d.id === id)?.ops ?? [], false);
+        await enrichFailedWrite(id, true);
       }
     }
     throw e;
@@ -327,56 +351,246 @@ type RawTrans = { icuRaw?: boolean } | null | undefined;
 export const markRaw = () => { const t = Dexie.currentTransaction as unknown as RawTrans; if (t) t.icuRaw = true; };
 export const markRemoteSync = () => { const t = Dexie.currentTransaction as unknown as { icuRemote?: boolean } | null; if (t) t.icuRemote = true; };
 
-/** Повторная запись сохранённого черновика после освобождения места. Конфликт не перезаписывает карту. */
-export async function retryFailedWrite(id: string): Promise<void> {
+async function resolveTargets(d: FailedWrite, ops: FailedOp[] = d.ops): Promise<FailedTarget[]> {
+  const rows: { table: string; v: Record<string, any> }[] = [];
+  for (const o of ops) {
+    if (o.type === 'add' || o.type === 'put') for (const v of o.values) rows.push({ table: o.table, v });
+    else if (o.type === 'delete') for (const k of o.keys) {
+      const v = await db.table(o.table).get(k);
+      if (v) rows.push({ table: o.table, v });
+    }
+  }
+  const dayIds: string[] = [];
+  const patientIds: string[] = [];
+  for (const { table, v } of rows) {
+    const dayId = table === 'days' ? v.id : v.patientDayId;
+    if (dayId && !dayIds.includes(dayId)) dayIds.push(dayId);
+    else if (!dayId) {
+      const pid = table === 'patients' ? v.id : v.patientId;
+      if (pid && !patientIds.includes(pid)) patientIds.push(pid);
+    }
+  }
+  // Удаление или старый черновик: открытые при вводе сутки известны из контекста.
+  if (!dayIds.length && !patientIds.length && d.scope !== 'app' && rows.length === 0) dayIds.push(d.scope);
+  const fromOps = (table: string, id: string) => rows.find(r => r.table === table && r.v.id === id)?.v;
+  const out: FailedTarget[] = [];
+  for (const dayId of dayIds) {
+    const day = (await db.days.get(dayId)) ?? fromOps('days', dayId);
+    const source = rows.find(r => r.v.patientDayId === dayId)?.v;
+    const patientId = day?.patientId || source?.patientId || '';
+    const patient = patientId ? (await db.patients.get(patientId)) ?? fromOps('patients', patientId) : undefined;
+    const previous = d.targets?.find(t => t.dayId === dayId);
+    out.push({
+      dayId, patientId: previous?.patientId || patientId,
+      patient: patient ? patientLabel(patient) : previous?.patient || '',
+      date: previous?.date || day?.date || '',
+    });
+  }
+  for (const patientId of patientIds) {
+    if (out.some(t => t.patientId === patientId)) continue;
+    const patient = (await db.patients.get(patientId)) ?? fromOps('patients', patientId);
+    out.push({ dayId: '', patientId, patient: patient ? patientLabel(patient) : '', date: '' });
+  }
+  return out;
+}
+
+const enriching = new Map<string, Promise<void>>();
+export function enrichFailedWrite(id: string, capture = false): Promise<void> {
+  const run = async () => {
+    try {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const d = getFailedWrites().find(x => x.id === id);
+        if (!d) return;
+        const targets = await resolveTargets(d);
+        let baseline: Record<string, Record<string, any> | null> | undefined;
+        if (capture) {
+          baseline = { ...(d.baseline ?? {}) };
+          const remember = async (table: string, key: any) => {
+            const k = table + ':' + key;
+            if (!(k in baseline!)) baseline![k] = (await db.table(table).get(key)) ?? null;
+          };
+          for (const o of d.ops) {
+            if (o.table === 'edits') continue;
+            if (o.type === 'add' || o.type === 'put') {
+              for (const v of o.values) if (o.table !== 'events') await remember(o.table, v.id);
+            } else if (o.type === 'delete') {
+              for (const k of o.keys) await remember(o.table, k);
+            }
+          }
+        }
+        if (getFailedWrites().find(x => x.id === id) !== d) continue;
+        setFailedTargets(id, targets, baseline);
+        return;
+      }
+    } catch { /* черновик остаётся; подпись можно восстановить при следующем открытии */ }
+  };
+  const next = (enriching.get(id) ?? Promise.resolve()).then(run);
+  enriching.set(id, next);
+  void next.finally(() => { if (enriching.get(id) === next) enriching.delete(id); });
+  return next;
+}
+
+export interface DraftConflictItem { label: string; current: string; draft: string }
+export class DraftConflictError extends Error {
+  constructor(public conflicts: DraftConflictItem[], public signature: string) {
+    super('Клетка или запись уже заполнена. Выберите, какое значение оставить. Черновик сохранён.');
+    this.name = 'DraftConflictError';
+  }
+}
+export interface DraftDecision { choice: 'current' | 'draft'; signature: string }
+
+function displayRow(table: string, v: Record<string, any> | undefined): string {
+  if (!v) return 'пусто';
+  if (table === 'events') {
+    if (v.status === 'void') return 'запись удалена';
+    const val = v.value;
+    let text = val == null ? '' : typeof val === 'object'
+      ? (val.sys != null || val.dia != null ? String(val.sys ?? '') + '/' + String(val.dia ?? '') : Object.values(val).filter(x => typeof x === 'string' || typeof x === 'number').join(' / '))
+      : String(val);
+    if (!text && v.kind === 'rx') text = v.status === 'skipped' ? 'пропущено' : 'выполнено';
+    if (v.note && v.note !== text) text += (text ? ' · ' : '') + v.note;
+    return text || String(v.status || 'запись');
+  }
+  const name = v.drug || v.name || v.solution || v.caption;
+  if (name) return String(name);
+  return JSON.stringify(v);
+}
+
+function changedFields(a: Record<string, any>, b: Record<string, any>): [string, string] {
+  const keys = [...new Set([...Object.keys(a), ...Object.keys(b)])].filter(k =>
+    !['id', 'createdAt', 'updatedAt', 'deviceId'].includes(k) && JSON.stringify(a[k]) !== JSON.stringify(b[k]));
+  const show = (v: unknown) => v == null || v === '' ? 'пусто' : typeof v === 'object' ? JSON.stringify(v) : String(v);
+  return [
+    keys.map(k => k + ': ' + show(a[k])).join('; ') || displayRow('', a),
+    keys.map(k => k + ': ' + show(b[k])).join('; ') || displayRow('', b),
+  ];
+}
+
+function recordChanged(d: FailedWrite, table: string, key: any, existing: Record<string, any>, adding: boolean): boolean {
+  const k = table + ':' + key;
+  if (d.baseline && k in d.baseline) return JSON.stringify(d.baseline[k]) !== JSON.stringify(existing);
+  return adding || stampMs(existing as Row) > d.t;
+}
+
+/** Повторная запись сохранённого черновика после освобождения места. Конфликт решает врач. */
+export async function retryFailedWrite(id: string, decision?: DraftDecision): Promise<void> {
   await replayFailedWrite(id, async d => {
     if (d.incomplete) throw new Error('Черновик сохранён не полностью. Откройте исходное окно и восстановите введённые значения.');
     const names = [...new Set(d.ops.map(o => o.table))];
     if (names.some(n => !clinicalTables.has(n))) throw new Error('Неизвестная таблица в черновике');
     const tables = [...new Set([...names, 'days', 'prescriptions'])].map(n => db.table(n));
-    const conflict = () => new Error('В карте уже есть другая или более новая запись. Черновик оставлен, данные карты не изменены.');
+    const targets = d.targets?.length ? d.targets : await resolveTargets(d);
     await db.transaction('rw', tables, async () => {
       markRaw();
+      // Всегда проверяем исходные сутки черновика; на текущие сутки ничего не переносим.
+      for (const target of targets) {
+        if (!target.dayId) continue;
+        const day = await db.days.get(target.dayId);
+        const createsDay = d.ops.some(o => o.table === 'days' && (o.type === 'add' || o.type === 'put') && o.values.some(v => v.id === target.dayId));
+        if (!day && !createsDay) throw new Error('Исходные сутки черновика не найдены. Черновик оставлен, данные карты не изменены.');
+        if (day && ((target.date && day.date !== target.date) || (target.patientId && day.patientId !== target.patientId))) {
+          // Сам черновик мог переносить сутки на другую дату; тогда сверяем с записанной операцией.
+          const moves = d.ops.some(o => o.table === 'days' && (o.type === 'add' || o.type === 'put') && o.values.some(v => v.id === day.id && v.date === day.date && v.patientId === day.patientId));
+          if (!moves) throw new Error('Дата или пациент исходных суток изменились. Черновик оставлен, данные карты не изменены.');
+        }
+      }
+
+      const conflicts: DraftConflictItem[] = [];
+      const evidence: unknown[] = [];
+      const seen = new Set<string>();
+      const addConflict = (key: string, current: unknown, item: DraftConflictItem) => {
+        if (seen.has(key)) return;
+        seen.add(key); conflicts.push(item); evidence.push([key, current]);
+      };
       for (const o of d.ops) {
+        if (o.table === 'edits') continue;
         const t = db.table(o.table);
         if (o.type === 'add' || o.type === 'put') {
           for (const v of o.values) {
+            const existing = await t.get(v.id);
+            if (existing && JSON.stringify(existing) === JSON.stringify(v)) continue;
+            const cellKind = o.table === 'events' && ['mon', 'weight', 'rx', 'lab', 'scale'].includes(v.kind);
+            if (cellKind) {
+              const prev = await db.events.where('[patientDayId+kind]').equals([v.patientDayId, v.kind]).toArray();
+              let latest: MarkEvent | undefined;
+              for (const e of prev) {
+                const same = v.kind === 'weight' || (e.rowId === v.rowId && e.slot === v.slot);
+                if (same && (!latest || e.createdAt > latest.createdAt)) latest = e;
+              }
+              if (latest) {
+                const clearedLater = latest.status === 'void' && (latest.createdAt >= v.createdAt || stampMs(latest as unknown as Row) >= d.t);
+                if (latest.status !== 'void' || clearedLater) {
+                  const label = v.kind === 'mon' ? (MON_ROW_BY_ID[v.rowId]?.label || v.rowId) + ' · ' + hourLabel(v.slot) + ':00' : d.title;
+                  addConflict(o.table + ':' + v.patientDayId + ':' + v.kind + ':' + (v.kind === 'weight' ? '' : v.rowId + ':' + v.slot), latest,
+                    { label, current: displayRow(o.table, latest as unknown as Record<string, any>), draft: displayRow(o.table, v) });
+                }
+              }
+            }
+            if (existing && !cellKind && recordChanged(d, o.table, v.id, existing, o.type === 'add')) {
+              const [current, draft] = changedFields(existing, v);
+              addConflict(o.table + ':' + v.id, existing, { label: d.title, current, draft });
+            }
+          }
+        } else if (o.type === 'delete') {
+          for (const k of o.keys) {
+            const existing = await t.get(k);
+            if (existing && recordChanged(d, o.table, k, existing, false)) addConflict(o.table + ':' + k, existing, { label: d.title, current: displayRow(o.table, existing), draft: 'удаление записи' });
+          }
+        }
+      }
+      if (conflicts.length) {
+        const signature = JSON.stringify(evidence);
+        if (!decision || decision.signature !== signature) throw new DraftConflictError(conflicts, signature);
+        if (decision.choice === 'current') return;
+      }
+
+      for (const o of d.ops) {
+        const t = db.table(o.table);
+        if (o.type === 'add' || o.type === 'put') {
+          for (const original of o.values) {
+            let v = original;
             const existing = await t.get(v.id);
             if (existing && JSON.stringify(existing) === JSON.stringify(v)) continue;
             if (o.table === 'events' || o.table === 'prescriptions') {
               const day = v.patientDayId ? await db.days.get(v.patientDayId) : undefined;
               if (day?.closedAt) throw new Error(CLOSED_ERR);
             }
-            if (o.type === 'add' && existing) throw conflict();
-            if (existing && stampMs(existing) > stampMs(v as never)) throw conflict();
-            if (o.table === 'events' && o.type === 'add') {
-              if (v.kind === 'rx' && v.status !== 'void') {
-                const rx = await db.prescriptions.get(v.rowId);
-                if (rx?.awaitingDoctorConfirm) throw new Error(AWAITING_DOCTOR_ERR);
-              }
-              if (v.kind === 'mon') {
-                const prev = await db.events.where('[patientDayId+kind]').equals([v.patientDayId, 'mon']).toArray();
-                if (prev.some(e => e.rowId === v.rowId && e.slot === v.slot && e.createdAt >= v.createdAt)) throw conflict();
-              }
-              if (v.kind === 'weight') {
-                const prev = await db.events.where('[patientDayId+kind]').equals([v.patientDayId, 'weight']).toArray();
-                if (prev.some(e => e.createdAt >= v.createdAt && e.id !== v.id)) throw conflict();
-              }
+            if (o.table === 'events' && v.kind === 'rx' && v.status !== 'void') {
+              const rx = await db.prescriptions.get(v.rowId);
+              if (rx?.awaitingDoctorConfirm) throw new Error(AWAITING_DOCTOR_ERR);
             }
-            if (o.type === 'add') await t.add(v); else await t.put(v);
+            if (decision?.choice === 'draft' && conflicts.length) {
+              let newest = existing ? stampMs(existing) : 0;
+              if (o.table === 'events') {
+                v = { ...v };
+                const prev = await db.events.where('[patientDayId+kind]').equals([v.patientDayId, v.kind]).toArray();
+                let latestCreated = '';
+                for (const e of prev) {
+                  if (e.id !== v.id && (v.kind === 'weight' || (e.rowId === v.rowId && e.slot === v.slot))) {
+                    newest = Math.max(newest, stampMs(e as unknown as Row));
+                    if (e.createdAt > latestCreated) latestCreated = e.createdAt;
+                  }
+                }
+                // Внутри одного черновика сохраняем порядок его операций.
+                if (latestCreated && v.createdAt <= latestCreated) v.createdAt = new Date(Date.parse(latestCreated) + 1).toISOString();
+              }
+              if (newest >= stampMs(v as never)) v = { ...v, updatedAt: new Date(Math.max(clockNowMs(), newest + 1)).toISOString() };
+            }
+            if (o.type === 'add' && existing) await t.put(v);
+            else if (o.type === 'add') await t.add(v);
+            else await t.put(v);
           }
         } else if (o.type === 'delete') {
-          for (const k of o.keys) {
-            const existing = await t.get(k);
-            if (existing && stampMs(existing) > d.t) throw conflict();
-            await t.delete(k);
-          }
+          for (const k of o.keys) await t.delete(k);
         } else {
           throw new Error('Этот черновик нельзя сохранить автоматически. Данные остались в списке несохранённых.');
         }
       }
     });
-    notifyLocalChange();
+    if (decision?.choice !== 'current') {
+      if (getStorageDetail() != null) setStorageDetail(null);
+      notifyLocalChange();
+    }
   });
 }
 
@@ -620,7 +834,15 @@ export async function addEvent(e: Omit<MarkEvent, 'id' | 'createdAt' | 'deviceId
   }
   const late = await lateEntryFor(ev);
   if (late) ev.lateEntry = late;
-  await db.events.add(ev);
+  try { await db.events.add(ev); }
+  catch (e) {
+    if (isStorageError(e) && !Dexie.currentTransaction) {
+      for (const d of getFailedWrites()) {
+        if (d.ops.some(o => o.table === 'events' && (o.type === 'add' || o.type === 'put') && o.values.some(v => v.id === ev.id))) await enrichFailedWrite(d.id, true);
+      }
+    }
+    throw e;
+  }
   return ev;
 }
 

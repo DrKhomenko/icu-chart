@@ -79,7 +79,7 @@ export function App() {
   return (
     <>
       <StorageNotice initial />
-      <FailedWritesPanel />
+      <FailedWritesPanel currentDayId={dayId} />
       <BackupBanner />
       {dayId
         ? <DayScreen target={target && target.dayId === dayId ? target : null} dayId={dayId} onBack={() => { setDayId(null); setTarget(null); }} onOpen={setDayId} topRight={topRight} />
