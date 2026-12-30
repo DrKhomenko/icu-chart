@@ -69,12 +69,16 @@ export interface PatientDay extends Stamp {
   plannedInfusions?: PlannedInfusion[];
 }
 export interface PlannedInfusion { id: string; solution: string; additives: string; rate: string; rateUnit: string; needsReview?: string }
+export type CancelReason = 'entered_in_error' | 'discontinued';
+export const CANCEL_REASON_LABEL: Record<CancelReason, string> = { entered_in_error: 'Назначено ошибочно', discontinued: 'Отменено врачом' };
 export interface Prescription extends Stamp {
   id: string; patientDayId: string; drug: string; concentration: string; concUnit: string; doseMgKg: string;
   /** Единица дозы, выбранная врачом (Ед/кг, мкг/кг, …). Нет у старых назначений — берётся из справочника или концентрации. */
   doseUnit?: string;
   route: string; frequency: string; freqKind?: FreqKind; slots: number[]; windowMin: number | null; prescribedBy: string;
   createdAt: string; deviceId: string; cancelledAt: string | null; cancelledBy: string | null;
+  /** Только для отображения: читается из журнала edits (field 'cancelReason'), который старые клиенты не перезаписывают. */
+  cancelReason?: CancelReason;
   /** Таблетки (концентрация в «мг/таб»): мг на приём и число таблеток как ввели («½», «1½»). */
   doseMg?: string; tabQty?: string;
   /** Курс: число суток (нет поля или 1 — как раньше, только эти сутки). */

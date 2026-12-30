@@ -6,7 +6,7 @@ import { applyReference, latestNorms, setLastRoute } from '../db/db';
 import { CRT_OPTIONS, rxLine, doseWithUnit, formatMucosa, infusionMlPerHour, INFUSION_UNITS, initialRoute, isPmNo, isPmYes, parseMucosa, PM_NO, PM_YES, showPm, visibleRoutes } from '../core/lists';
 import { FREQ_KIND_LABEL, freqByLabel, freqMaxSlots, freqSlots, tapHour, type Freq } from '../core/freq';
 import { flagsFor, groupLabel, groupOf, NORM_GROUPS, defaultGroup, type NormGroup } from '../core/norms';
-import { addEvent, addStatusNote, voidStatusNote, db, nowIso, saveSingleMon, updateWithLog, uuid, deviceId, voidSingleMon, voidMonSlot, type MarkEvent, type Patient, type PatientDay, type Prescription } from '../db/db';
+import { addEvent, addStatusNote, voidStatusNote, db, nowIso, saveSingleMon, updateWithLog, uuid, deviceId, voidSingleMon, voidMonSlot, type CancelReason, type MarkEvent, type Patient, type PatientDay, type Prescription } from '../db/db';
 import { calcDiuresisMlKgH, formatUrineValue, parseUrine, prevUrineSlot } from '../core/urine';
 import { applyCourseEdit, rxsOnDay, cancelCourseFrom, confirmRxByDoctor, ensureCoursesForPatient, setRxBilled } from '../db/courseApply';
 import { COURSE_MAX, COURSE_PRESETS, courseCounterText, isMultiDayCourse, parseCourseInput, slotsToClockHours } from '../core/course';
@@ -309,6 +309,13 @@ export function FreqSheet({ day, rowId, onClose }: { day: PatientDay; rowId: str
   );
 }
 
+function CancelReasonButtons({ disabled, onCancel }: { disabled?: boolean; onCancel: (reason: CancelReason) => void }) {
+  return <>
+    <button className="btn danger" style={{ minWidth: 44, minHeight: 44 }} disabled={disabled} onClick={() => onCancel('entered_in_error')}>Назначено ошибочно</button>
+    <button className="btn danger" style={{ minWidth: 44, minHeight: 44 }} disabled={disabled} onClick={() => onCancel('discontinued')}>Отменено врачом</button>
+  </>;
+}
+
 export function RxSheet({ day, rx, species, weightKg, onClose }: { day: PatientDay; rx?: Prescription; species?: string; weightKg?: number | null; onClose: () => void }) {
   const [saving, guard] = useSaveGuard();
   const [me] = useInitials();
@@ -409,7 +416,7 @@ export function RxSheet({ day, rx, species, weightKg, onClose }: { day: PatientD
     }
     onClose();
   };
-  const cancelRx = async () => { if (!rx) return; await cancelCourseFrom(rx, day, me); onClose(); };
+  const cancelRx = async (reason: CancelReason) => { if (!rx) return; await cancelCourseFrom(rx, day, me, undefined, reason); onClose(); };
   return (
     <Sheet title={rx ? rx.drug : 'Новое назначение'} onClose={onClose}>
       {rx?.cancelledAt && <div className="info" style={{ marginBottom: 12 }}>Отменено {new Date(rx.cancelledAt).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} · {rx.cancelledBy}</div>}
@@ -604,7 +611,7 @@ export function RxSheet({ day, rx, species, weightKg, onClose }: { day: PatientD
       <MeLine />
       <div className="actions sticky-actions">
         {rx && !rx.cancelledAt && (confirmCancel
-          ? <button className="btn danger" disabled={!me} onClick={cancelRx}>Точно отменить</button>
+          ? <CancelReasonButtons disabled={!me} onCancel={cancelRx} />
           : <button className="btn danger" onClick={() => setConfirmCancel(true)}>{rx && isMultiDayCourse(rx) ? "Отменить с этих суток" : "Отменить назначение"}</button>)}
         {duplicate && <div className="info" role="alert" style={{ flexBasis: '100%' }}>
           <div style={{ marginBottom: 8 }}>Уже назначено: {duplicate.rx.drug} · {rxLine(duplicate.rx)} — в {hhmm(duplicate.rx.createdAt)}, {duplicate.rx.prescribedBy}. Добавить ещё одно?</div>
@@ -864,7 +871,7 @@ export function ProcSheet({ day, rx, onClose }: { day: PatientDay; rx?: Prescrip
     }
     onClose();
   };
-  const cancelProc = async () => { if (!rx) return; await cancelCourseFrom(rx, day, me); onClose(); };
+  const cancelProc = async (reason: CancelReason) => { if (!rx) return; await cancelCourseFrom(rx, day, me, undefined, reason); onClose(); };
   return (
     <Sheet title={rx ? rx.drug : 'Новая манипуляция'} onClose={onClose}>
       {rx?.cancelledAt && <div className="info" style={{ marginBottom: 12 }}>Отменено {new Date(rx.cancelledAt).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} · {rx.cancelledBy}</div>}
@@ -907,7 +914,7 @@ export function ProcSheet({ day, rx, onClose }: { day: PatientDay; rx?: Prescrip
       <MeLine />
       <div className="actions sticky-actions">
         {rx && !rx.cancelledAt && (confirmCancel
-          ? <><button className="btn danger" onClick={cancelProc}>Да, отменить</button><button className="btn" onClick={() => setConfirmCancel(false)}>Не отменять</button></>
+          ? <><CancelReasonButtons onCancel={cancelProc} /><button className="btn" onClick={() => setConfirmCancel(false)}>Не отменять</button></>
           : <button className="btn danger" onClick={() => setConfirmCancel(true)}>Отменить</button>)}
         <button className="btn pri" disabled={!ok || saving} onClick={guard(save)}>{rx ? 'Сохранить' : 'Добавить'}</button>
       </div>

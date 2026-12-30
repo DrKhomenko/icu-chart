@@ -2,13 +2,13 @@ import { EnoteExportSheet } from './EnoteExportSheet';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { labCellText } from '../core/print';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { addInfEvent, db, getDefaultWindow, livePhotos, lateEntryText, updateWithLog, type MarkEvent, type Outcome, type Patient, type PatientDay, type Photo, type PlannedInfusion, type Prescription } from '../db/db';
+import { CANCEL_REASON_LABEL, addInfEvent, db, getDefaultWindow, livePhotos, lateEntryText, updateWithLog, type MarkEvent, type Outcome, type Patient, type PatientDay, type Photo, type PlannedInfusion, type Prescription } from '../db/db';
 import { isPlannedPatient, normalizePhoneHref } from '../core/patientMeta';
 import { ensureCoursesOnDay, rxsOnDay, setRxBilled } from '../db/courseApply';
 import { courseCounterText, isLastCourseDay, isMultiDayCourse, weightChanged } from '../core/course';
 import { DAY_START_HOUR, catheterDay, catheterPlaceLabel, dayStart, ymd, hhmm, hourLabel, isNightSlot, isThirdHour, minutesIntoDay, ruDate, ruDateShort, SLOTS, slotIndexOf, dayDisplayStart, visibleSlots, hourRowOffset } from '../core/day';
 import { crtShort, mucosaColor, parseMucosa, rxParts, showPm, type Mucosa, type RxLike } from '../core/lists';
-import { monSlots, rowFreqLabel, rxSlots, stateOf, type Task } from '../core/compute';
+import { monSlots, rowFreqLabel, rxSlots, stateOf, stoppedNote, withCancelReasons, type Task } from '../core/compute';
 import { urineCellDisplay } from '../core/urine';
 import { MON_ROWS } from '../core/rows';
 import { feedBanInSlot, FEED_MON_ROW, legacyFeedingOther, withLegacyFeeding } from '../core/feeding';
@@ -93,8 +93,12 @@ export function DayScreen({ dayId, onBack, onOpen, topRight, target }: { dayId: 
     ]);
     if (patient?.archivedAt) return null;
     const allDays = rawDays.filter(d => !d.archivedAt);
-    const rxs = rxsOnDay(day, allRxs, allDays).slice().sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-    return { day, patient, rxs, events: withLegacyFeeding(events), edits, photos: livePhotos(photos), outcomes, infEvents, allDays, allEvents, allRxs };
+    const ownDays = new Set(rawDays.map(d => d.id));
+    const cancelledIds = allRxs.filter(r => r.cancelledAt && ownDays.has(r.patientDayId)).map(r => r.id);
+    const cancelLogs = cancelledIds.length ? await db.edits.where('entityId').anyOf(cancelledIds).filter(e => e.field === 'cancelReason').toArray() : [];
+    const viewedRxs = withCancelReasons(allRxs, cancelLogs);
+    const rxs = rxsOnDay(day, viewedRxs, allDays).slice().sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    return { day, patient, rxs, events: withLegacyFeeding(events), edits, photos: livePhotos(photos), outcomes, infEvents, allDays, allEvents, allRxs: viewedRxs };
   }, [dayId]);
   const [open, setOpenRaw] = useState<Open>(null);
   const [showLog, setShowLog] = useState(false);
@@ -262,7 +266,9 @@ export function DayScreen({ dayId, onBack, onOpen, topRight, target }: { dayId: 
 
         <div className="h"><span>Журнал правок</span><button className="link" onClick={() => setShowLog(!showLog)}>{showLog ? 'Скрыть' : `Показать (${edits.length})`}</button></div>
         {showLog && <div className="card log">{edits.length === 0 ? <span className="muted">Правок нет</span> : edits.map(e =>
-          <div key={e.id}><b>{hhmm(e.at)} {e.authorInitials}</b> · {e.field === 'ward' ? wardMoveText(e).split(' · ')[0] : <>{e.entity}.{e.field}: <span className="muted">{e.oldValue || '∅'}</span> → {e.newValue || '∅'}</>}</div>)}</div>}
+          <div key={e.id}><b>{hhmm(e.at)} {e.authorInitials}</b> · {e.field === 'ward' ? wardMoveText(e).split(' · ')[0] : <>{e.field === 'cancelReason'
+                ? <>{e.entity}.причина отмены: <span className="muted">{CANCEL_REASON_LABEL[e.oldValue as keyof typeof CANCEL_REASON_LABEL] ?? (e.oldValue || '∅')}</span> → {CANCEL_REASON_LABEL[e.newValue as keyof typeof CANCEL_REASON_LABEL] ?? e.newValue}</>
+                : <>{e.entity}.{e.field}: <span className="muted">{e.oldValue || '∅'}</span> → {e.newValue || '∅'}</>}</>}</div>)}</div>}
         </>}
       </div>
       {viewLiveAnes && liveAnesCase && <AnesthesiaLiveSheet caseId={liveAnesCase.id} initialCase={liveAnesCase} onClose={() => setViewLiveAnes(false)} />}
@@ -418,6 +424,7 @@ function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen, infViews, 
               {isOffFormularyName(rx.drug, drugs, rx) ? <span className="pill neutral">{OFF_FORMULARY_LABEL}</span> : null}
               {cnt ? <span className="tag course-tag">{cnt}{last ? ' · последние сутки' : ''}</span> : null}
               <span className="s rxl"><RxLine rx={rx} volume={(() => { const v = rxVolume(rx, weightKg, drugs.find(d => d.name.toLowerCase() === rx.drug.trim().toLowerCase())); return v?.ok ? v.text : null; })()} /></span>
+              {stoppedNote(rx, day.closedAt) ? <span className="s">{stoppedNote(rx, day.closedAt)}</span> : null}
               {wchg ? <span className="pill amber course-wt">вес изменился — проверьте дозу</span> : null}
             </button>
             {(rx.freqKind === 'prn' || rx.freqKind === 'cri') && <div className="bandlab"><span className={rx.freqKind === 'cri' ? 'cri' : ''}>{rx.freqKind === 'cri' ? 'CRI — см. инфузию' : 'по требованию'}</span></div>}
@@ -428,7 +435,7 @@ function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen, infViews, 
               const st = stateOf(t, day, rxs, events, now, win);
               const m = st === 'done' || st === 'skipped' ? events.filter(e => e.kind === 'rx' && e.rowId === rx.id && e.slot === i).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] : null;
               return (
-                <button key={i} className={nc(i, kindx === 'cri' ? 'criband' : '')} disabled={kindx === 'cri' || (kindx !== 'prn' && !planned && st === 'none')} onClick={() => setOpen({ t: 'mark', task: t })} aria-label={`${rx.drug} ${hourLabel(i)}`}>
+                <button key={i} className={nc(i, kindx === 'cri' ? 'criband' : '')} disabled={kindx === 'cri' || (kindx !== 'prn' && !planned && st === 'none')} onClick={() => setOpen({ t: 'mark', task: t })} title={st === 'overdue' ? stoppedNote(rx, day.closedAt) || undefined : undefined} aria-label={`${rx.drug} ${hourLabel(i)}`}>
                   <Dot st={st} />
                   {m && <span className="sub">{m.authorInitials}</span>}
                   {m && st === 'done' && <span className="sub">{hhmm(m.time)}</span>}
@@ -449,6 +456,7 @@ function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen, infViews, 
               <span className="n">{rx.drug}</span>
               {cnt ? <span className="tag course-tag">{cnt}{last ? ' · последние сутки' : ''}</span> : null}
               {sub ? <span className="s rxl">{sub}</span> : null}
+              {stoppedNote(rx, day.closedAt) ? <span className="s">{stoppedNote(rx, day.closedAt)}</span> : null}
             </button>
             {rx.freqKind === 'prn' && <div className="bandlab"><span>по требованию</span></div>}
             {slots.map(i => {
@@ -459,7 +467,7 @@ function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen, infViews, 
               const m = st === 'done' || st === 'skipped' ? events.filter(e => e.kind === 'rx' && e.rowId === rx.id && e.slot === i).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] : null;
               const ml = m && st === 'done' ? parseProcVolumeMl(m.value) : null;
               return (
-                <button key={i} className={nc(i, ml != null ? 'txt' : '')} disabled={kindx !== 'prn' && !planned && st === 'none'} onClick={() => setOpen({ t: 'mark', task: t })} aria-label={`${rx.drug} ${hourLabel(i)}`}>
+                <button key={i} className={nc(i, ml != null ? 'txt' : '')} disabled={kindx !== 'prn' && !planned && st === 'none'} onClick={() => setOpen({ t: 'mark', task: t })} title={st === 'overdue' ? stoppedNote(rx, day.closedAt) || undefined : undefined} aria-label={`${rx.drug} ${hourLabel(i)}`}>
                   {ml != null ? <span>{formatProcMl(ml)}</span> : <Dot st={st} />}
                   {m && <span className="sub">{m.authorInitials}</span>}
                   {m && st === 'done' && <span className="sub">{hhmm(m.time)}</span>}

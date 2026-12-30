@@ -4,7 +4,7 @@ import { statusNotes } from './statusNotes';
 import { lateEntryText } from '../db/db';
 import type { EditLog, InfEvent, MarkEvent, Outcome, Patient, PatientDay, Prescription } from '../db/db';
 import { ageText } from './age';
-import { overdueCount, monSlots, rowFreqLabel, rxSlots, stateOf } from './compute';
+import { overdueCount, monSlots, rowFreqLabel, rxSlots, stateOf, stoppedNote } from './compute';
 import { urineCellDisplay } from './urine';
 import { courseCounterText, isLastCourseDay, isMultiDayCourse, startDateOf, weightChanged } from './course';
 import { catheterPlaceLabel, hhmm, hourLabel, HOURS, isNightSlot, isThirdHour, nextDayKey, ruDateShort, SLOTS } from './day';
@@ -454,7 +454,7 @@ export function buildPrintSheet(input: {
     const last = isMultiDayCourse(rx) && isLastCourseDay(rx, day.date, startDateOf(rx, day.date));
     const drug = drugs.find(d => d.name.toLowerCase() === rx.drug.trim().toLowerCase());
     const vol = rxVolume(rx, weightKg, drug);
-    const parts = [rxLine(rx), vol?.ok ? vol.text : '', rx.ownerSupply ? 'Свой' : '', !rx.ownerSupply && rx.billed ? 'Списан' : '', rx.awaitingDoctorConfirm && !rx.cancelledAt ? 'Ждёт врача' : '', cnt ? (last ? `${cnt} · последние сутки` : cnt) : '', rx.cancelledAt ? 'отменено' : '', weightChanged(rx, weightKg) ? 'вес изменился — проверьте дозу' : ''].filter(Boolean);
+    const parts = [rxLine(rx), vol?.ok ? vol.text : '', rx.ownerSupply ? 'Свой' : '', !rx.ownerSupply && rx.billed ? 'Списан' : '', rx.awaitingDoctorConfirm && !rx.cancelledAt ? 'Ждёт врача' : '', cnt ? (last ? `${cnt} · последние сутки` : cnt) : '', rx.cancelledAt ? (stoppedNote(rx, day.closedAt) || 'отменено') : '', weightChanged(rx, weightKg) ? 'вес изменился — проверьте дозу' : ''].filter(Boolean);
     gridRows.push({
       id: `rx-${rx.id}`,
       kind: 'rx',
@@ -484,7 +484,7 @@ export function buildPrintSheet(input: {
       const cnt = courseCounterText(rx, day.date, startDateOf(rx, day.date));
       const last = isMultiDayCourse(rx) && isLastCourseDay(rx, day.date, startDateOf(rx, day.date));
       const tot = rx.trackVolume ? procTotalMl(rx.id, events) : 0;
-      const parts = [rx.route, rx.frequency, tot > 0 ? `всего ${formatProcMl(tot)}` : '', cnt ? (last ? `${cnt} · последние сутки` : cnt) : '', rx.cancelledAt ? 'отменено' : ''].filter(Boolean);
+      const parts = [rx.route, rx.frequency, tot > 0 ? `всего ${formatProcMl(tot)}` : '', cnt ? (last ? `${cnt} · последние сутки` : cnt) : '', rx.cancelledAt ? (stoppedNote(rx, day.closedAt) || 'отменено') : ''].filter(Boolean);
       gridRows.push({
         id: `proc-${rx.id}`,
         kind: 'proc',

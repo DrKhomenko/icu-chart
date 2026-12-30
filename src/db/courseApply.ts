@@ -6,7 +6,7 @@ import {
 } from '../core/course';
 import { DEFAULT_FREQS, freqMaxSlots, type Freq } from '../core/freq';
 import { currentOutcome } from '../core/outcome';
-import { db, deviceId, nowIso, uuid, type EditLog, type PatientDay, type Prescription } from './db';
+import { db, deviceId, nowIso, uuid, type CancelReason, type EditLog, type PatientDay, type Prescription } from './db';
 
 function log(entityId: string, dayId: string, field: string, oldValue: string, newValue: string, author: string): EditLog {
   return { id: uuid(), entity: 'назначение', entityId, patientDayId: dayId, field, oldValue, newValue, authorInitials: author, at: nowIso(), deviceId: deviceId() };
@@ -142,7 +142,7 @@ export type RxClinicalPatch = Partial<Pick<Prescription,
   'courseFirstHour' | 'courseCustomHours' |
   'ownerSupply' | 'courseRequireDoctorConfirm' |
   'cancelledAt' | 'cancelledBy'
->>;
+>> & { cancelReason?: CancelReason };
 
 function str(v: unknown): string { return v == null ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v); }
 
@@ -152,13 +152,19 @@ function str(v: unknown): string { return v == null ? '' : typeof v === 'object'
  * Если курс укоротили — будущие снимки, которые больше не покрыты, отменяются (записи не удаляем).
  */
 export async function applyCourseEdit(rx: Prescription, day: PatientDay, patch: RxClinicalPatch, author: string, freqs: readonly Freq[] = DEFAULT_FREQS): Promise<void> {
+  if (patch.cancelReason !== undefined) {
+    if ((patch.cancelReason !== 'entered_in_error' && patch.cancelReason !== 'discontinued') || !patch.cancelledAt) throw new Error('Неизвестная причина отмены');
+  }
   const origin = originIdOf(rx);
   await db.transaction('rw', db.days, db.prescriptions, db.edits, async () => {
     const cur = await db.prescriptions.get(rx.id);
     if (!cur) return;
     const logs: EditLog[] = [];
     const apply = async (rec: Prescription, p: RxClinicalPatch, dayId: string) => {
-      const next: RxClinicalPatch = { ...p };
+      const { cancelReason, ...fields } = p;
+      const next: RxClinicalPatch = { ...fields };
+      // Причина — отдельная запись журнала: старый клиент синхронизирует назначение целиком и мог бы стереть неизвестное ему поле.
+      if (cancelReason && !rec.cancelledAt) logs.push(log(rec.id, dayId, 'cancelReason', '', cancelReason, author));
       const merged = { ...rec, ...next } as Prescription;
       // На будущих сутках слоты считаем заново, если менялась кратность/час/курс, и врач не задал slots явно для ЭТОЙ записи.
       if (rec.id !== rx.id && (p.frequency != null || p.freqKind != null || p.courseFirstHour != null || p.courseCustomHours !== undefined || p.slots != null || p.courseLen != null || p.courseUntilCancel !== undefined)) {
@@ -201,7 +207,7 @@ export async function applyCourseEdit(rx: Prescription, day: PatientDay, patch: 
       const futDate = dateOf(fut, dayById, day.date);
       const still = courseCovers(mergedHead, futDate, start);
       if (patch.cancelledAt) {
-        if (!fut.cancelledAt) await apply(fut, { cancelledAt: patch.cancelledAt, cancelledBy: patch.cancelledBy ?? author }, fut.patientDayId);
+        if (!fut.cancelledAt) await apply(fut, { cancelledAt: patch.cancelledAt, cancelledBy: patch.cancelledBy ?? author, ...(patch.cancelReason ? { cancelReason: patch.cancelReason } : {}) }, fut.patientDayId);
         continue;
       }
       if (!still) {
@@ -211,7 +217,7 @@ export async function applyCourseEdit(rx: Prescription, day: PatientDay, patch: 
       if (fut.cancelledAt && !patch.cancelledAt && still && courseCovers(cur, futDate, startDateOf(cur, day.date)) === false) {
         // был вне курса, стал внутри — не снимаем чужую отмену автоматически
       }
-      const { cancelledAt: _c, cancelledBy: _b, slots: _s, courseDate: _d, ...rest } = patch;
+      const { cancelledAt: _c, cancelledBy: _b, cancelReason: _r, slots: _s, courseDate: _d, ...rest } = patch;
       await apply(fut, rest, fut.patientDayId);
     }
     if (logs.length) await db.edits.bulkAdd(logs);
@@ -219,8 +225,8 @@ export async function applyCourseEdit(rx: Prescription, day: PatientDay, patch: 
 }
 
 /** Отмена с этих суток: эта запись и все будущие снимки. Прошлые сутки и их отметки не трогаем. */
-export async function cancelCourseFrom(rx: Prescription, day: PatientDay, author: string, at = nowIso()): Promise<void> {
-  await applyCourseEdit(rx, day, { cancelledAt: at, cancelledBy: author }, author);
+export async function cancelCourseFrom(rx: Prescription, day: PatientDay, author: string, at = nowIso(), reason?: CancelReason): Promise<void> {
+  await applyCourseEdit(rx, day, { cancelledAt: at, cancelledBy: author, ...(reason !== undefined ? { cancelReason: reason } : {}) }, author);
 }
 
 /** Отметить или снять списание препарата клиники только за эти сутки (на следующие сутки не переносится). */
