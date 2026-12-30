@@ -15,11 +15,11 @@ import { clockIso, clockNow, clockNowMs } from '../core/clock';
 import { diffNorms, emptyNorms, flagsFor, groupOf, type Flag, type NormSet, type NormsData } from '../core/norms';
 import { SYNC_TABLES, stampMs, isStorageError, storageErrorDetail, type Row } from '../sync/core';
 import { getStorageDetail, setStorageDetail } from '../sync/bus';
-import { currentReplay, currentWriteContext, decideManualWrite, getFailedWrites, newManualDecision, patientLabel, recordFailedWrite, recordSuccessfulWrite, rememberChartRow, replaceFailedOps, replayFailedWrite, setFailedTargets, type FailedOp, type FailedTarget, type FailedWrite, type ManualDecision, type WriteContext } from './failedWrites';
+import { currentReplay, currentWriteContext, decideManualWrite, getFailedWrites, newManualDecision, patientLabel, recordFailedWrite, recordSuccessfulWrite, rememberChartRow, draftDate, replaceFailedOps, replayFailedWrite, setFailedTargets, type FailedOp, type FailedTarget, type FailedWrite, type ManualDecision, type WriteContext } from './failedWrites';
 import { notifyLocalChange } from '../sync/bus';
 import { isWard, type WardId } from '../core/ward';
 import { isPlannedPatient, type PatientAdmissionStatus } from '../core/patientMeta';
-import { deterministicDayId } from '../core/duplicates';
+import { deterministicDayId, findDuplicatePatients } from '../core/duplicates';
 import { ensureCoursesOnDay, rxsOnDay } from './courseApply';
 
 /** Время последней правки записи (ставится автоматически, нужно синхронизации). У старых записей нет — берётся время создания. */
@@ -472,16 +472,263 @@ function recordChanged(d: FailedWrite, table: string, key: any, existing: Record
   return adding || stampMs(existing as Row) > d.t;
 }
 
+export interface ActiveDraftCard {
+  key: string;
+  patientId: string;
+  label: string;
+  dayMap: Record<string, string>;
+}
+export class HiddenDraftError extends Error {
+  constructor(public candidates: ActiveDraftCard[]) {
+    super('Карта скрыта как дубль. Выберите активную карту или отмените сохранение. Черновик оставлен.');
+    this.name = 'HiddenDraftError';
+  }
+}
+
+async function hiddenSources(d: FailedWrite, targets: FailedTarget[]): Promise<FailedTarget[]> {
+  const all: FailedTarget[] = [...targets];
+  const include = (dayId: string, day: PatientDay | undefined, patientId: string) => {
+    if (!all.some(t => t.dayId === dayId)) all.push({ dayId, patientId: day?.patientId || patientId, patient: '', date: day?.date || '' });
+  };
+  for (const o of d.ops) {
+    const rows: Record<string, any>[] = [];
+    if (o.type === 'add' || o.type === 'put') rows.push(...o.values);
+    else if (o.type === 'delete') for (const k of o.keys) { const v = await db.table(o.table).get(k); if (v) rows.push(v); }
+    for (const v of rows) {
+      const dayId = o.table === 'days' ? v.id : v.patientDayId;
+      if (dayId) include(dayId, await db.days.get(dayId), v.patientId || '');
+      else {
+        const pid = o.table === 'patients' ? v.id : v.patientId;
+        if (pid && !all.some(t => t.patientId === pid)) all.push({ dayId: '', patientId: pid, patient: '', date: '' });
+      }
+    }
+  }
+  const hidden: FailedTarget[] = [];
+  for (const t of all) {
+    const day = t.dayId ? await db.days.get(t.dayId) : undefined;
+    const pid = day?.patientId || t.patientId;
+    const patient = pid ? await db.patients.get(pid) : undefined;
+    if (day?.archivedAt || patient?.archivedAt) hidden.push({ ...t, patientId: pid, date: t.date || day?.date || '' });
+  }
+  return hidden;
+}
+
+async function activeCardsFor(hidden: FailedTarget[]): Promise<ActiveDraftCard[]> {
+  const [patients, days, outcomes] = await Promise.all([db.patients.toArray(), db.days.toArray(), db.outcomes.toArray()]);
+  const source = await db.patients.get(hidden[0].patientId);
+  const likely = new Set(source ? findDuplicatePatients(patients, [], source).map(p => p.id) : []);
+  const out: ActiveDraftCard[] = [];
+  const sorted = [...patients].sort((a, b) => {
+    const rank = (p: Patient) => p.id === hidden[0].patientId ? 0 : likely.has(p.id) ? 1 : 2;
+    return rank(a) - rank(b) || patientLabel(a).localeCompare(patientLabel(b), 'ru');
+  });
+  for (const p of sorted) {
+    if (p.archivedAt) continue;
+    const own = days.filter(d => d.patientId === p.id);
+    const active = own.filter(d => !d.archivedAt);
+    if (currentOutcome(outcomes.filter(o => o.patientId === p.id), own)) continue;
+    // Для каждого набора активных суток предлагаем отдельный выбор, если листов за одну дату несколько.
+    let variants: Record<string, string>[] = [{}];
+    for (const t of hidden) {
+      if (!t.dayId) continue;
+      const matches = active.filter(d => d.date === t.date && !d.closedAt);
+      variants = variants.flatMap(v => matches.map(d => ({ ...v, [t.dayId]: d.id })));
+      if (!variants.length) break;
+    }
+    for (const dayMap of variants) {
+      const dates = [...new Set(hidden.map(t => t.date).filter(Boolean))].map(draftDate).join(', ');
+      out.push({
+        key: p.id + ':' + Object.values(dayMap).join(','),
+        patientId: p.id,
+        label: patientLabel(p) + (dates ? ' · сутки ' + dates : ''),
+        dayMap,
+      });
+    }
+  }
+  return out;
+}
+
+async function redirectDraft(d: FailedWrite, hidden: FailedTarget[], card: ActiveDraftCard): Promise<FailedWrite> {
+  const destPatient = (await db.patients.get(card.patientId))!;
+  const sourcePatients = new Set(hidden.map(t => t.patientId));
+  const idMap = new Map<string, string>();
+  const unsupported = () => new Error('Этот черновик нельзя автоматически перенести в активную карту. Черновик оставлен: внесите данные в активную карту вручную.');
+  if (d.ops.some(o => o.table === 'outcomes')) throw unsupported();
+
+  const destinationDay = async (dayId: string) => card.dayMap[dayId] ? await db.days.get(card.dayMap[dayId]) : undefined;
+  const mapPrescription = async (rxId: string, fallbackDay?: string): Promise<string> => {
+    const rx = await db.prescriptions.get(rxId);
+    if (!rx) return rxId;
+    const home = await db.days.get(rx.patientDayId);
+    if (!home) return rxId;
+    let dest = await destinationDay(home.id);
+    if (!dest && sourcePatients.has(home.patientId) && fallbackDay) dest = await destinationDay(fallbackDay);
+    if (!dest) return rxId;
+    const allRxs = await db.prescriptions.toArray();
+    const allDays = await db.days.toArray();
+    const matches = rxsOnDay(dest, allRxs, allDays).filter(r =>
+      !r.cancelledAt && r.drug === rx.drug && r.concentration === rx.concentration && r.doseMgKg === rx.doseMgKg && r.doseMg === rx.doseMg);
+    if (matches.length !== 1) throw unsupported();
+    return matches[0].id;
+  };
+
+  // Связи между новыми записями черновика сохраняем.
+  const created = new Set<string>();
+  for (const o of d.ops) if (o.type === 'add' || o.type === 'put') for (const v of o.values) {
+    if (!(await db.table(o.table).get(v.id))) created.add(o.table + ':' + v.id);
+  }
+
+  const baseline: Record<string, Record<string, any> | null> = {};
+  const ops: FailedOp[] = [];
+  const affected = (table: string, v: Record<string, any>) =>
+    (table === 'days' && !!card.dayMap[v.id]) ||
+    (table === 'patients' && sourcePatients.has(v.id)) ||
+    (!!v.patientDayId && !!card.dayMap[v.patientDayId]) ||
+    (!!v.patientId && sourcePatients.has(v.patientId));
+
+  const remapNested = (v: any): any => {
+    if (Array.isArray(v)) return v.map(remapNested);
+    if (!v || typeof v !== 'object') return v;
+    const out: Record<string, any> = {};
+    for (const [k, x] of Object.entries(v)) {
+      if ((k === 'patientDayId' || k === 'dayId') && typeof x === 'string' && card.dayMap[x]) out[k] = card.dayMap[x];
+      else if (k === 'patientId' && typeof x === 'string' && sourcePatients.has(x)) out[k] = destPatient.id;
+      else out[k] = remapNested(x);
+    }
+    return out;
+  };
+
+  const existingDestination = async (table: string, source: Record<string, any>): Promise<Record<string, any> | undefined> => {
+    const dest = source.patientDayId ? await destinationDay(source.patientDayId) : undefined;
+    if (table === 'days') return await destinationDay(source.id);
+    if (table === 'patients') return destPatient as unknown as Record<string, any>;
+    if (table === 'prescriptions') {
+      const mapped = await mapPrescription(source.id, source.patientDayId);
+      return await db.prescriptions.get(mapped) as unknown as Record<string, any>;
+    }
+    if (table === 'events' && ['mon', 'weight'].includes(source.kind)) return undefined; // отдельная запись; конфликт проверит поле клетки
+    if (table === 'infEvents') throw unsupported();
+    if (dest) throw unsupported();
+    throw unsupported();
+  };
+
+  const protectedFields = new Set(['id', 'patientId', 'patientDayId', 'createdAt', 'updatedAt', 'deviceId', 'archivedAt', 'archivedBy', 'archivedReason', 'closedAt']);
+  for (const o of d.ops) {
+    if (o.type === 'deleteRange') throw unsupported();
+    if (o.type === 'delete') {
+      const keys: any[] = [];
+      for (const k of o.keys) {
+        const v = await db.table(o.table).get(k);
+        if (!v || !affected(o.table, v)) { keys.push(k); baseline[o.table + ':' + k] = d.baseline?.[o.table + ':' + k] ?? null; continue; }
+        if (o.table === 'days' || o.table === 'patients') throw unsupported();
+        const dest = await existingDestination(o.table, v);
+        if (!dest) throw unsupported();
+        keys.push(dest.id);
+        baseline[o.table + ':' + dest.id] = dest;
+        idMap.set(o.table + ':' + k, dest.id);
+      }
+      ops.push({ ...o, keys });
+      continue;
+    }
+    const values: Record<string, any>[] = [];
+    for (const v of o.values) {
+      const key = o.table + ':' + v.id;
+      if (!affected(o.table, v)) {
+        values.push(v);
+        if (d.baseline && key in d.baseline) baseline[key] = d.baseline[key];
+        continue;
+      }
+      const source = await db.table(o.table).get(v.id);
+      let next = remapNested(v);
+      let baselineDest: Record<string, any> | null | undefined = null;
+      const isNew = !source && (created.has(key) || o.type === 'add') && !d.baseline?.[key];
+      if (isNew || o.table === 'edits') {
+        if (o.table === 'days' || o.table === 'patients') {
+          // Не создаём вторые сутки и не заменяем активную карту новой карточкой.
+          throw unsupported();
+        }
+        if (source && !isNew) {
+          // Запись уже существует; не изменяем её в скрытой карте.
+          throw unsupported();
+        }
+      } else {
+        const dest = await existingDestination(o.table, source ?? v);
+        const base = d.baseline?.[key];
+        if (dest) {
+          if (!base) throw unsupported();
+          next = { ...dest };
+          baselineDest = { ...dest };
+          for (const k of new Set([...Object.keys(base), ...Object.keys(v)])) {
+            if (protectedFields.has(k) || JSON.stringify(base[k]) === JSON.stringify(v[k])) continue;
+            if (k in v) next[k] = remapNested(v[k]); else delete next[k];
+            if (JSON.stringify(dest[k]) !== JSON.stringify(base[k]) && JSON.stringify(dest[k]) !== JSON.stringify(v[k])) {
+              baselineDest[k] = base[k];
+            }
+          }
+          next.updatedAt = v.updatedAt ?? next.updatedAt;
+          idMap.set(key, dest.id);
+        } else {
+          next.id = uuid();
+          idMap.set(key, next.id);
+        }
+      }
+
+      if (o.table === 'events' && next.kind === 'rx' && !created.has('prescriptions:' + v.rowId)) {
+        next.rowId = await mapPrescription(v.rowId, v.patientDayId);
+      }
+      if (o.table === 'infEvents' && !created.has('infEvents:' + v.infusionId)) {
+        if (v.infusionId && (await db.infEvents.get(v.infusionId))) throw unsupported();
+      }
+      values.push(next);
+      baseline[o.table + ':' + next.id] = baselineDest ?? null;
+    }
+    ops.push({ ...o, values });
+  }
+
+  // Журнал правок должен указывать на записи активной карты.
+  for (const o of ops) if (o.type === 'add' || o.type === 'put') if (o.table === 'edits') {
+    for (const v of o.values) {
+      const entries = [...idMap.entries()].filter(([k]) => k.slice(k.indexOf(':') + 1) === v.entityId);
+      if (entries.length) v.entityId = entries[0][1];
+      else if (card.dayMap[v.entityId]) v.entityId = card.dayMap[v.entityId];
+      else if (sourcePatients.has(v.entityId)) v.entityId = destPatient.id;
+      const entry = await db.edits.get(v.id);
+      if (entry) throw unsupported();
+    }
+  }
+
+  const targets: FailedTarget[] = [];
+  for (const t of d.targets?.length ? d.targets : await resolveTargets(d)) {
+    if (t.dayId && card.dayMap[t.dayId]) targets.push({ ...t, dayId: card.dayMap[t.dayId], patientId: destPatient.id, patient: patientLabel(destPatient) });
+    else if (!t.dayId && sourcePatients.has(t.patientId)) targets.push({ ...t, patientId: destPatient.id, patient: patientLabel(destPatient) });
+    else targets.push(t);
+  }
+  return { ...d, ops, baseline, targets };
+}
+
+
 /** Повторная запись сохранённого черновика после освобождения места. Конфликт решает врач. */
-export async function retryFailedWrite(id: string, decision?: DraftDecision): Promise<void> {
-  await replayFailedWrite(id, async d => {
+export async function retryFailedWrite(id: string, decision?: DraftDecision, redirect?: string): Promise<void> {
+  await replayFailedWrite(id, async originalDraft => {
+    let d = originalDraft;
     if (d.incomplete) throw new Error('Черновик сохранён не полностью. Откройте исходное окно и восстановите введённые значения.');
     const names = [...new Set(d.ops.map(o => o.table))];
     if (names.some(n => !clinicalTables.has(n))) throw new Error('Неизвестная таблица в черновике');
-    const tables = [...new Set([...names, 'days', 'prescriptions'])].map(n => db.table(n));
-    const targets = d.targets?.length ? d.targets : await resolveTargets(d);
+    const tables = [...new Set([...(redirect ? SYNC_TABLES : names), 'days', 'patients', 'prescriptions', 'outcomes'])].map(n => db.table(n));
+    let targets = d.targets?.length ? d.targets : await resolveTargets(d);
     await db.transaction('rw', tables, async () => {
       markRaw();
+      const hidden = await hiddenSources(d, targets);
+      if (hidden.length) {
+        const candidates = await activeCardsFor(hidden);
+        const card = candidates.find(c => c.key === redirect) ?? (
+          candidates.filter(c => c.patientId === redirect).length === 1 ? candidates.find(c => c.patientId === redirect) : undefined);
+        if (!card) throw new HiddenDraftError(candidates);
+        d = await redirectDraft(d, hidden, card);
+        targets = d.targets ?? [];
+      } else if (redirect) {
+        throw new Error('Состояние исходной карты изменилось. Черновик оставлен, нажмите «Сохранить снова» ещё раз.');
+      }
       // Всегда проверяем исходные сутки черновика; на текущие сутки ничего не переносим.
       for (const target of targets) {
         if (!target.dayId) continue;
@@ -590,6 +837,8 @@ export async function retryFailedWrite(id: string, decision?: DraftDecision): Pr
     if (decision?.choice !== 'current') {
       if (getStorageDetail() != null) setStorageDetail(null);
       notifyLocalChange();
+    } else if (getFailedWrites().every(x => x.id === id)) {
+      setStorageDetail(null);
     }
   });
 }

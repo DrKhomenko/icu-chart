@@ -4,12 +4,12 @@ import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { addEvent, createPatientDay, db, DraftConflictError, getCurrentInitials, retryFailedWrite, setCurrentInitials, setInitialsList, updateWithLog } from './db';
-import { dismissLostNotice, FAILED_PREFIX, getFailedWrites, takeLostMemoryNotice, reloadFailedWritesForTest, setWriteContext } from './failedWrites';
+import { addEvent, archiveDuplicatePatient, archiveDuplicateDay, createPatientDay, db, DraftConflictError, getCurrentInitials, retryFailedWrite, setCurrentInitials, setInitialsList, updateWithLog } from './db';
+import { discardFailedWrite, dismissLostNotice, FAILED_PREFIX, getFailedWrites, takeLostMemoryNotice, reloadFailedWritesForTest, setWriteContext } from './failedWrites';
 import { countPending } from '../sync/engine';
 import { getStorageDetail, restoreStorageDetail, setStorageDetail } from '../sync/bus';
 import { checkStorageSpace } from '../ui/SyncSection';
-import { FailedWritesPanel, SheetWriteError } from '../ui/FailedWrites';
+import { draftDayState, FailedWritesPanel, SheetWriteError } from '../ui/FailedWrites';
 
 class MemStorage {
   data = new Map<string, string>();
@@ -308,7 +308,7 @@ it('после запуска один раз сообщает о потерян
 
 it.each([false, true])('янтарный текст имеет контраст не ниже 4.5:1 (тёмная тема: %s)', dark => {
   const mix = 'color:color-mix(in srgb,var(--amber) 55%,var(--txt))';
-  const selectors = ['.pill.amber', '.err', '.vwhy', '.vcheck', '.plan-wait', '.field.photo-check label::after', '.field.photo-check.low label::after', '.kv.att b', '.shift-plan .err'];
+  const selectors = ['.pill.amber', '.err', '.vwhy', '.vcheck', '.plan-wait', '.field.photo-check label::after', '.field.photo-check.low label::after', '.kv.att b', '.shift-plan .err', '.dayitem-dup.on'];
   for (const sel of selectors) {
     const start = css.indexOf('\n' + sel + '{');
     const inline = css.indexOf('}' + sel + '{');
@@ -331,4 +331,93 @@ it.each([false, true])('янтарный текст имеет контраст 
       expect((hi + .05) / (lo + .05)).toBeGreaterThanOrEqual(4.5);
     }
   }
+});
+
+it('не записывает черновик в скрытую карту и переносит его в выбранную активную карту', async () => {
+  full = true;
+  await expect(write('39.1')).rejects.toBeTruthy();
+  const id = getFailedWrites()[0].id;
+  full = false;
+  setWriteContext(null);
+  const original = (await db.days.get(dayId))!;
+  const active = await createPatientDay({ code: 'Т-1', name: 'ТестКошка', species: 'кошка' }, '2026-11-25', {});
+  const otherDay = { ...active, id: 'active-later', date: '2026-11-26' };
+  await db.days.add(otherDay);
+  await archiveDuplicatePatient(original.patientId, 'ТТ');
+
+  let hidden: any;
+  try { await retryFailedWrite(id); } catch (e) { hidden = e; }
+  expect(hidden).toBeInstanceOf(Error);
+  expect(hidden.message).toMatch(/скрыта как дубль/);
+  expect(hidden.candidates).toEqual([expect.objectContaining({ patientId: active.patientId })]);
+  expect(await db.events.count()).toBe(0);
+  expect(getFailedWrites()).toHaveLength(1);
+
+  // В активной карте появилась запись: перенос тоже должен спросить о конфликте.
+  await db.events.add({ id: 'active-temp', patientDayId: active.id, kind: 'mon', rowId: 'temp', slot: 3, time: '2026-11-25T12:00:00Z', value: '38.0', status: 'done', authorInitials: 'ТТ', createdAt: '2026-11-25T12:00:00Z', deviceId: 'test' } as any);
+  let conflict: any;
+  try { await retryFailedWrite(id, undefined, active.patientId); } catch (e) { conflict = e; }
+  expect(conflict).toBeInstanceOf(DraftConflictError);
+  expect(getFailedWrites()).toHaveLength(1);
+
+  await retryFailedWrite(id, { choice: 'draft', signature: conflict.signature }, active.patientId);
+  const events = await db.events.toArray();
+  expect(events.find(e => e.value === '39.1')).toMatchObject({ patientDayId: active.id, rowId: 'temp', slot: 3 });
+  expect(events.filter(e => e.patientDayId === dayId)).toHaveLength(0);
+  expect(getFailedWrites()).toHaveLength(0);
+});
+
+it('предлагает активные сутки, если скрыт только лист-дубль', async () => {
+  const original = (await db.days.get(dayId))!;
+  full = true;
+  await expect(updateWithLog(db.days, 'сутки', dayId, original, { doctor: 'ИП' }, 'ТТ')).rejects.toBeTruthy();
+  full = false;
+  setWriteContext(null);
+  await db.days.add({ ...original, id: 'active-day', doctor: 'СМ', problems: 'другая проблема' });
+  await archiveDuplicateDay(dayId, 'ТТ');
+  await expect(retryFailedWrite(getFailedWrites()[0].id)).rejects.toThrow(/скрыта как дубль/);
+
+  const id = getFailedWrites()[0].id;
+  let conflict: any;
+  try { await retryFailedWrite(id, undefined, original.patientId); } catch (e) { conflict = e; }
+  if (conflict instanceof DraftConflictError) {
+    await retryFailedWrite(id, { choice: 'draft', signature: conflict.signature }, original.patientId);
+  } else if (conflict) throw conflict;
+  expect(await db.days.get('active-day')).toMatchObject({ doctor: 'ИП', problems: 'другая проблема', patientId: original.patientId });
+  expect((await db.days.get(dayId))?.doctor).toBe('');
+  expect((await db.days.get(dayId))?.archivedAt).toBeTruthy();
+});
+
+it('убирает предупреждение о месте после удаления последнего черновика', async () => {
+  full = true;
+  await expect(write('39.1', 3)).rejects.toBeTruthy();
+  await expect(write('39.2', 4)).rejects.toBeTruthy();
+  const [a, b] = getFailedWrites();
+  discardFailedWrite(a.id);
+  expect(getStorageDetail()).toBeTruthy();
+  discardFailedWrite(b.id);
+  expect(getStorageDetail()).toBeNull();
+  restoreStorageDetail();
+  expect(getStorageDetail()).toBeNull();
+});
+
+it('убирает предупреждение, если врач оставил значение карты для последнего черновика', async () => {
+  setWriteContext(null);
+  await write('38.0');
+  setWriteContext({ root: null, button: null, title: 'Температура · 15:00', scope: dayId, action: 'Сохранить' });
+  full = true;
+  await expect(write('39.1')).rejects.toBeTruthy();
+  full = false;
+  const id = getFailedWrites()[0].id;
+  let conflict: any;
+  try { await retryFailedWrite(id); } catch (e) { conflict = e; }
+  await retryFailedWrite(id, { choice: 'current', signature: conflict.signature });
+  expect(getStorageDetail()).toBeNull();
+});
+
+it('подписывает закрытые и скрытые сутки по их состоянию', () => {
+  expect(draftDayState({ id: 'd' }, 'd')).toBe(' (открытый лист)');
+  expect(draftDayState({ id: 'd', closedAt: '2026-11-25T15:00:00Z' }, 'd')).toBe(' (закрытые сутки)');
+  expect(draftDayState({ id: 'd', archivedAt: '2026-11-25T15:00:00Z' }, 'd')).toBe(' (скрыта как дубль)');
+  expect(draftDayState(undefined, 'd')).toBe('');
 });

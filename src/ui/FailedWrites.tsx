@@ -1,7 +1,8 @@
 import { useEffect, useState, useSyncExternalStore, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { db, DraftConflictError, enrichFailedWrite, retryFailedWrite } from '../db/db';
-import { discardFailedWrite, draftDate, failedTargetLabel, failedWriteButton, failedWriteRoot, failedWriteSummary, getFailedWrites, refreshFailedWrites, subscribeFailedWrites, takeLostMemoryNotice, dismissLostNotice, type FailedWrite } from '../db/failedWrites';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { db, DraftConflictError, HiddenDraftError, enrichFailedWrite, retryFailedWrite } from '../db/db';
+import { discardFailedWrite, draftDate, failedTargetLabel, patientLabel, failedWriteButton, failedWriteRoot, failedWriteSummary, getFailedWrites, refreshFailedWrites, subscribeFailedWrites, takeLostMemoryNotice, dismissLostNotice, type FailedWrite } from '../db/failedWrites';
 import { isStorageError } from '../sync/core';
 import { errorText } from './errorText';
 import { draftScope, removeDraft } from './domDraft';
@@ -25,22 +26,75 @@ const conflictListeners = new Set<() => void>();
 const subscribeConflict = (f: () => void) => { conflictListeners.add(f); return () => { conflictListeners.delete(f); }; };
 const getConflict = () => pendingConflict;
 
+type HiddenChoice = string | null;
+let pendingHidden: { d: FailedWrite; error: HiddenDraftError; resolve: (c: HiddenChoice) => void } | null = null;
+
 async function saveWithChoice(d: FailedWrite): Promise<boolean> {
   let decision: { choice: 'current' | 'draft'; signature: string } | undefined;
+  let redirect: string | undefined;
+  let shown = d;
   for (;;) {
     try {
-      await retryFailedWrite(d.id, decision);
+      await retryFailedWrite(d.id, decision, redirect);
       return true;
     } catch (e) {
+      if (e instanceof HiddenDraftError) {
+        const chosen = await new Promise<HiddenChoice>(resolve => {
+          pendingHidden = { d, error: e, resolve };
+          conflictListeners.forEach(f => f());
+        });
+        if (!chosen) return false;
+        redirect = chosen;
+        decision = undefined;
+        const card = e.candidates.find(c => c.key === chosen)!;
+        const patient = await db.patients.get(card.patientId);
+        shown = { ...d, targets: d.targets?.map(t => card.dayMap[t.dayId] || !t.dayId
+          ? { ...t, patientId: card.patientId, patient: patient ? patientLabel(patient) : card.label, dayId: card.dayMap[t.dayId] || '' }
+          : t) };
+        if (!shown.targets?.length) shown = { ...d, targets: [{ patientId: card.patientId, patient: card.label, dayId: '', date: '' }] };
+        continue;
+      }
       if (!(e instanceof DraftConflictError)) throw e;
       const choice = await new Promise<Choice>(resolve => {
-        pendingConflict = { d, error: e, resolve };
+        pendingConflict = { d: shown, error: e, resolve };
         conflictListeners.forEach(f => f());
       });
       if (choice === 'cancel') return false;
       decision = { choice, signature: e.signature };
     }
   }
+}
+
+function HiddenDialog() {
+  const pending = useSyncExternalStore(subscribeConflict, () => pendingHidden, () => pendingHidden);
+  if (!pending) return null;
+  const choose = (c: HiddenChoice) => {
+    const p = pendingHidden;
+    pendingHidden = null;
+    conflictListeners.forEach(f => f());
+    p?.resolve(c);
+  };
+  return createPortal(<div className="ov failed-write-conflict no-print" data-failed-writes>
+    <div className="sheet" role="dialog" aria-modal="true" aria-label="Карта скрыта как дубль">
+      <h2>Карта скрыта как дубль</h2>
+      <p><b>{failedTargetLabel(pending.d)}</b></p>
+      <p>{pending.d.title}{failedWriteSummary(pending.d) ? ' — ' + failedWriteSummary(pending.d) : ''}</p>
+      <p>{pending.error.candidates.length
+        ? 'Выберите активную карту, в которую сохранить черновик за те же сутки, или отмените сохранение.'
+        : 'Нет активной карты с открытыми сутками за ту же дату. Черновик останется в списке.'}</p>
+      <div className="actions">
+        {pending.error.candidates.map(c => <button type="button" className="btn sec" key={c.key} onClick={() => choose(c.key)}>Сохранить в карту: {c.label}</button>)}
+        <button type="button" className="btn sec" onClick={() => choose(null)}>Отмена</button>
+      </div>
+    </div>
+  </div>, document.body);
+}
+
+export function draftDayState(day: { id: string; closedAt?: string; archivedAt?: string } | undefined, currentDayId: string | null): string {
+  if (!day) return '';
+  if (day.archivedAt) return ' (скрыта как дубль)';
+  if (day.closedAt) return ' (закрытые сутки)';
+  return day.id === currentDayId ? ' (открытый лист)' : '';
 }
 
 function ConflictDialog() {
@@ -125,6 +179,18 @@ export function FailedWritesPanel({ inline = false, currentDayId = null }: { inl
   const [current, setCurrent] = useState<{ dayId: string; patientId: string } | null>(null);
 
   const list = inline ? all : all.filter(d => !failedWriteRoot(d.id)?.isConnected);
+  const dayIds = [...new Set(all.flatMap(d => (d.targets ?? []).map(t => t.dayId).filter(Boolean)))].join('\n');
+  const dayStates = useLiveQuery(async () => {
+    const out: Record<string, { id: string; closedAt?: string; archivedAt?: string }> = {};
+    for (const id of dayIds ? dayIds.split('\n') : []) {
+      const day = await db.days.get(id);
+      if (day) {
+        const patient = await db.patients.get(day.patientId);
+        out[id] = { id, closedAt: day.closedAt, archivedAt: day.archivedAt || patient?.archivedAt };
+      }
+    }
+    return out;
+  }, [dayIds]);
   useEffect(() => { if (list.length === 0) { setCollapsed(false); setError(null); } }, [list.length]);
   useEffect(() => {
     if (inline) return;
@@ -173,7 +239,7 @@ export function FailedWritesPanel({ inline = false, currentDayId = null }: { inl
     <div>После перезагрузки пропали значения, которые не удалось сохранить ни в карту, ни в черновик. Проверьте карту и введите эти значения заново.</div>
     <button type="button" className="link" onClick={() => { dismissLostNotice(); setLost(false); }}>Понятно</button>
   </div> : null;
-  const conflicts = !inline && typeof document !== 'undefined' ? <ConflictDialog /> : null;
+  const conflicts = !inline && typeof document !== 'undefined' ? <><ConflictDialog /><HiddenDialog /></> : null;
   if (!list.length) return <>{lostNotice}{conflicts}</>;
 
   return <>{lostNotice}{conflicts}<div className={inline ? 'failed-write-list' : 'failed-write-list failed-write-floating no-print'} role="alert" data-failed-writes>
@@ -188,7 +254,7 @@ export function FailedWritesPanel({ inline = false, currentDayId = null }: { inl
         <ul>
           {g.items.map(d => <li key={d.id}>
             <div>{d.targets?.filter(t => t.date).length
-              ? d.targets.map((t, i) => <span key={i}>{i ? '; ' : ''}{t.patientId !== d.targets?.[0]?.patientId ? t.patient + ' · ' : ''}Сутки {t.date ? draftDate(t.date) : 'не указаны'}{currentDayId && t.dayId === currentDayId ? ' (открытый лист)' : ''}</span>)
+              ? d.targets.map((t, i) => <span key={i}>{i ? '; ' : ''}{t.patientId !== d.targets?.[0]?.patientId ? t.patient + ' · ' : ''}Сутки {t.date ? draftDate(t.date) : 'не указаны'}{draftDayState(dayStates?.[t.dayId], currentDayId)}</span>)
               : 'Без привязки к суткам'}</div>
             <div><b>{d.title}</b>{failedWriteSummary(d) ? ' — ' + failedWriteSummary(d) : ''}</div>
             {d.persisted === 'memory' && <MemoryWarning />}

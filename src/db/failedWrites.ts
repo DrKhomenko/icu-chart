@@ -1,3 +1,4 @@
+import { setStorageDetail } from '../sync/bus';
 /** Несохранённые записи: память и черновик браузера. Черновик удаляется только после записи в IndexedDB. */
 export const FAILED_PREFIX = 'icu.unsaved.';
 
@@ -151,7 +152,10 @@ function clear(id: string) {
 }
 
 export function refreshFailedWrites() { if (drafts.size) emit(); }
-export function discardFailedWrite(id: string) { load(); clear(id); }
+export function discardFailedWrite(id: string) {
+  load(); clear(id);
+  if (drafts.size === 0) setStorageDetail(null);
+}
 
 export function setWriteContext(c: Omit<WriteContext, 'seq'> | null) {
   context = c ? { ...c, seq: ++seq } : null;
