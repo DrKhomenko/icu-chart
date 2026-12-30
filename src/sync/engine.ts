@@ -233,6 +233,18 @@ export async function syncOnce(client: SyncClient, cursor: string | null, d: Icu
           if (res && (res.status === 'rejected' || (res.status === 'duplicate' && res.stored && differs(c.remote, res.stored)))) bad.add(key);
         }
         const ok = batch.filter(c => !bad.has(keyOf(c.t, c.row.id)));
+        // Сохраняем серверное время, чтобы эхо журнала при сдвинутых часах не вернуло его в очередь.
+        await d.transaction('rw', tbl(d, 'edits'), async () => {
+          markRaw();
+          for (const c of ok) {
+            const res = r.results.get(keyOf(c.t, c.row.id));
+            const eff = res?.effective_updated_at;
+            if (!res || (res.status !== 'stored' && res.status !== 'duplicate') || !eff || Date.parse(eff) === Date.parse(c.remote.updated_at)) continue;
+            const cur = await tbl(d, 'edits').get(c.row.id);
+            if (!cur || stampOf(cur) !== stampOf(c.row)) continue;
+            await tbl(d, 'edits').update(c.row.id, { serverSeenAt: stampOf(cur), serverWins: false, serverUpdatedAt: eff });
+          }
+        });
         if (ok.length) await d.syncSent.bulkPut(ok.map(c => ({ key: keyOf(c.t, c.row.id), ms: stampMs(c.row) })));
         pushed += ok.length;
         for (const key of r.rejected) if (!failed.some(x => x.key === key)) failed.push({ key, error: 'Сервер отклонил запись журнала конфликтов', step: 'push' });

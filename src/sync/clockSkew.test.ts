@@ -1,4 +1,5 @@
 import 'fake-indexeddb/auto';
+import { resetClockOffsetForTest } from '../core/clock';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { IcuDb } from '../db/db';
 import { pendingRows, syncOnce } from './engine';
@@ -193,4 +194,48 @@ describe('icu-sync 1.5.2: rejected, правка во время pull и пер�
     expect((await reopened.edits.toArray() as any[]).filter(e => e.entityId === id)).toHaveLength(1);
     reopened.close();
   });
+});
+
+it('журнал конфликта при часах +2 ч не отправляется повторно после эха сервера', async () => {
+  now = NOW + 900000;
+  const d = new IcuDb('skew-icu-conflict-echo');
+  const id = 'skew-conflict-echo';
+  try {
+    resetClockOffsetForTest(2 * H);
+    store.push([{ tbl: 'prescriptions', id, data: { id, value: 'Победившая правка', deviceId: 'other' }, updated_at: at(900000), device_id: 'other' }]);
+    await putRx(d, id, at(900000 - 1000));
+    const client = icuClient(base, 'test');
+    const logs: string[] = [];
+    const tracked: SyncClient = {
+      push: async rows => {
+        const r = await client.push(rows);
+        resetClockOffsetForTest(2 * H); // часы устройства по-прежнему на 2 часа впереди
+        for (const x of r.results ?? []) if (x.tbl === 'edits') logs.push(x.status);
+        return r;
+      },
+      pull: async o => {
+        const r = await client.pull(o);
+        resetClockOffsetForTest(2 * H);
+        return r;
+      },
+    };
+    let cur = await syncOnce(tracked, null, d);
+    expect(cur.conflicts).toBe(1);
+    expect(logs).toEqual(['stored']);
+    const local = (await d.edits.toArray() as any[]).filter(e => e.entityId === id);
+    expect(local).toHaveLength(1);
+    expect(local[0].updatedAt).toBe(at(900000 + 2 * H));
+    expect(await pendingRows(d)).toEqual([]);
+    for (let i = 0; i < 2; i++) {
+      now += 1000;
+      cur = await syncOnce(tracked, cur.cursor, d, cur.cursorId);
+      expect(await pendingRows(d)).toEqual([]);
+    }
+    expect(logs).toEqual(['stored']);
+    expect((await d.edits.toArray() as any[]).filter(e => e.entityId === id)).toHaveLength(1);
+    expect(store.pull({ limit: 1000 }).filter((r: any) => r.tbl === 'edits' && r.id === local[0].id)).toHaveLength(1);
+  } finally {
+    resetClockOffsetForTest();
+    d.close();
+  }
 });
