@@ -122,7 +122,7 @@ input,textarea,select{font:inherit;font-size:16px;color:inherit;background:none;
 /* тяжесть пациента: светофор */
 :root{--sev-yellow:#e0a800;--sev-green:#2fa866}
 .pcard{border-left:7px solid var(--line2)}
-.pcard.sev-red{border-left:10px solid var(--sev-critical);background:color-mix(in srgb,var(--sev-critical) 14%,var(--card));--mut:#4b5563;--critical-text:#4b5563}
+.pcard.sev-red{border-left:10px solid var(--sev-critical);padding-left:15px;background:color-mix(in srgb,var(--sev-critical) 14%,var(--card));--mut:#4b5563;--critical-text:#4b5563}
 .pcard.sev-yellow{border-left-color:var(--amber);background:color-mix(in srgb,var(--amber) 10%,var(--card))}
 .pcard.sev-green{border-left-color:var(--sev-green);background:color-mix(in srgb,var(--sev-green) 6%,var(--card))}
 :root.dark .pcard.sev-red{background:color-mix(in srgb,var(--sev-critical) 22%,var(--card));--mut:#e5e7eb;--critical-text:#e5e7eb}

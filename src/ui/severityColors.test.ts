@@ -16,7 +16,7 @@ it('критическая тяжесть красная в обеих тема�
   for (const [, selector, body] of rules) {
     expect(body, selector).not.toMatch(/purple|#6e44c9|#bf8cff|#542a68/i);
   }
-  expect(css).toContain('.pcard.sev-red{border-left:10px solid var(--sev-critical);background:color-mix(in srgb,var(--sev-critical) 14%,var(--card));--mut:#4b5563;--critical-text:#4b5563}');
+  expect(css).toContain('.pcard.sev-red{border-left:10px solid var(--sev-critical);padding-left:15px;background:color-mix(in srgb,var(--sev-critical) 14%,var(--card));--mut:#4b5563;--critical-text:#4b5563}');
   expect(css).toContain('.sevbtn.sev-red:before,.sev-legend-dot{background:var(--sev-critical)}');
   expect(css).toContain('.sevbtn.sev-red,.sev-critical-label{color:var(--sev-critical)}');
 });
