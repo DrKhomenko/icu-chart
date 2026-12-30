@@ -175,15 +175,16 @@ it('повтор такого же назначения в течение 60 с�
   const p = b.ui.button('Сохранить').props.onClick();
   await tick(); b.ui.render();
   expect(await db.prescriptions.count()).toBe(1);
-  expect(text(b.ui.tree())).toContain('Уже назначено. Добавить ещё одно?');
-  b.ui.click('Отмена');
+  expect(text(b.ui.tree())).toContain('Добавить ещё одно?');
+  expect(text(b.ui.tree())).toMatch(/Уже назначено: .+ — в \d\d:\d\d/);
+  b.ui.click('Не добавлять');
   await p;
   expect(await db.prescriptions.count()).toBe(1);
   expect(b.close).not.toHaveBeenCalled();
 
   const p2 = b.ui.button('Сохранить').props.onClick();
   await tick(); b.ui.render();
-  const add = b.ui.button('Добавить');
+  const add = b.ui.button('Добавить ещё одно');
   const p3 = add.props.onClick();
   const p4 = add.props.onClick();
   await Promise.all([p2, p3, p4]);
@@ -215,8 +216,8 @@ it('без подтверждения сохраняются другая доз
   // Последнее назначение старше 60 секунд, но предыдущий вызов old создал новое.
   const prompt = again.ui.button('Сохранить').props.onClick();
   await tick(); again.ui.render();
-  expect(text(again.ui.tree())).toContain('Уже назначено. Добавить ещё одно?');
-  again.ui.click('Отмена');
+  expect(text(again.ui.tree())).toContain('Добавить ещё одно?');
+  again.ui.click('Не добавлять');
   await prompt;
 
   await db.prescriptions.clear();

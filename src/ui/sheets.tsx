@@ -3,7 +3,7 @@ import { formatProcMarkValue, formatProcMl, isProcedure, PROCEDURE_PRESETS, proc
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { applyReference, latestNorms, setLastRoute } from '../db/db';
-import { CRT_OPTIONS, doseWithUnit, formatMucosa, infusionMlPerHour, INFUSION_UNITS, initialRoute, isPmNo, isPmYes, parseMucosa, PM_NO, PM_YES, showPm, visibleRoutes } from '../core/lists';
+import { CRT_OPTIONS, rxLine, doseWithUnit, formatMucosa, infusionMlPerHour, INFUSION_UNITS, initialRoute, isPmNo, isPmYes, parseMucosa, PM_NO, PM_YES, showPm, visibleRoutes } from '../core/lists';
 import { FREQ_KIND_LABEL, freqByLabel, freqMaxSlots, freqSlots, tapHour, type Freq } from '../core/freq';
 import { flagsFor, groupLabel, groupOf, NORM_GROUPS, defaultGroup, type NormGroup } from '../core/norms';
 import { addEvent, addStatusNote, voidStatusNote, db, nowIso, saveSingleMon, updateWithLog, uuid, deviceId, voidSingleMon, voidMonSlot, type MarkEvent, type Patient, type PatientDay, type Prescription } from '../db/db';
@@ -331,7 +331,7 @@ export function RxSheet({ day, rx, species, weightKg, onClose }: { day: PatientD
   const [requireDoctorConfirm, setRequireDoctorConfirm] = useState(!!rx?.courseRequireDoctorConfirm);
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [moreRoutes, setMoreRoutes] = useState(false);
-  const [duplicate, setDuplicate] = useState<{ resolve: (yes: boolean) => void } | null>(null);
+  const [duplicate, setDuplicate] = useState<{ rx: Prescription; resolve: (yes: boolean) => void } | null>(null);
   const [addedToRef, setAddedToRef] = useState('');
   const [drugFocus, setDrugFocus] = useState(false);
   const s = (k: keyof typeof f) => (v: string) => setF({ ...f, [k]: v });
@@ -394,7 +394,7 @@ export function RxSheet({ day, rx, species, weightKg, onClose }: { day: PatientD
         const n = Number(x.replace(',', '.'));
         return x && Number.isFinite(n) ? String(n) : x;
       };
-      const same = rxsOnDay(day, allRxs, allDays).some(r =>
+      const same = rxsOnDay(day, allRxs, allDays).find(r =>
         !r.cancelledAt && !isProcedure(r) &&
         new Date(rec.createdAt).getTime() - new Date(r.createdAt).getTime() <= 60000 &&
         normalizeDrugName(r.drug) === normalizeDrugName(rec.drug) &&
@@ -402,7 +402,7 @@ export function RxSheet({ day, rx, species, weightKg, onClose }: { day: PatientD
         dose(r.doseMgKg) === dose(rec.doseMgKg) && dose(r.doseMg) === dose(rec.doseMg) && dose(r.tabQty) === dose(rec.tabQty) &&
         (!rec.doseMgKg.trim() || doseUnitOf(r, pickedDrugNow) === doseUnitOf(rec, pickedDrugNow)) &&
         isFixedMlUnit(r.concUnit) === isFixedMlUnit(rec.concUnit) && isTabletUnit(r.concUnit) === isTabletUnit(rec.concUnit));
-      if (same && !await new Promise<boolean>(resolve => setDuplicate({ resolve }))) return;
+      if (same && !await new Promise<boolean>(resolve => setDuplicate({ rx: same, resolve }))) return;
       await db.prescriptions.add(rec);
       await db.edits.add({ id: uuid(), entity: 'назначение', entityId: rec.id, patientDayId: day.id, field: 'создано', oldValue: '', newValue: rec.drug, authorInitials: me, at: nowIso(), deviceId: deviceId() });
       if (isMultiDayCourse(rec)) await ensureCoursesForPatient(day.patientId, freqs);
@@ -607,10 +607,10 @@ export function RxSheet({ day, rx, species, weightKg, onClose }: { day: PatientD
           ? <button className="btn danger" disabled={!me} onClick={cancelRx}>Точно отменить</button>
           : <button className="btn danger" onClick={() => setConfirmCancel(true)}>{rx && isMultiDayCourse(rx) ? "Отменить с этих суток" : "Отменить назначение"}</button>)}
         {duplicate && <div className="info" role="alert" style={{ flexBasis: '100%' }}>
-          <div style={{ marginBottom: 8 }}>Уже назначено. Добавить ещё одно?</div>
+          <div style={{ marginBottom: 8 }}>Уже назначено: {duplicate.rx.drug} · {rxLine(duplicate.rx)} — в {hhmm(duplicate.rx.createdAt)}, {duplicate.rx.prescribedBy}. Добавить ещё одно?</div>
           <div className="actions" style={{ marginTop: 0 }}>
-            <button type="button" className="btn pri" onClick={() => { setDuplicate(null); duplicate.resolve(true); }}>Добавить</button>
-            <button type="button" className="btn sec" onClick={() => { setDuplicate(null); duplicate.resolve(false); }}>Отмена</button>
+            <button type="button" className="btn pri" onClick={() => { setDuplicate(null); duplicate.resolve(false); }}>Не добавлять</button>
+            <button type="button" className="btn sec" onClick={() => { setDuplicate(null); duplicate.resolve(true); }}>Добавить ещё одно</button>
           </div>
         </div>}
         {!rx?.cancelledAt && <button className="btn pri" disabled={!ok || saving} onClick={guard(save)}>Сохранить</button>}
