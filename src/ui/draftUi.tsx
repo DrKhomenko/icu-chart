@@ -17,6 +17,7 @@ export function useSheetDraft(ref: RefObject<HTMLElement | null>, title: string,
   const [restoredNote, setRestoredNote] = useState<number | null>(null);
   const restoreRef = useRef<((d: DomDraft) => Promise<boolean>) | null>(null);
   const discardRef = useRef<(() => void) | null>(null);
+  const restoring = useRef(false);
 
   useEffect(() => {
     const root = ref.current;
@@ -97,13 +98,16 @@ export function useSheetDraft(ref: RefObject<HTMLElement | null>, title: string,
 
   const cont = async () => {
     const root = ref.current;
-    if (!offer || !root || !restoreRef.current) return;
-    if (await restoreRef.current(offer.d)) {
-      setOffer(null);
-      setRestoredNote(offer.t);
-    } else {
-      window.alert('Черновик восстановлен не полностью. Сохранённый черновик остался без изменений.');
-    }
+    if (!offer || !root || !restoreRef.current || restoring.current) return;
+    restoring.current = true;
+    try {
+      if (await restoreRef.current(offer.d)) {
+        setOffer(null);
+        setRestoredNote(offer.t);
+      } else {
+        window.alert('Черновик восстановлен не полностью. Сохранённый черновик остался без изменений.');
+      }
+    } finally { restoring.current = false; }
   };
   const del = () => { discardRef.current?.(); setOffer(null); setRestoredNote(null); if (ref.current) clearDraftMarks(ref.current); };
   return { offer, restoredNote, cont, del, dismissNote: () => setRestoredNote(null) };

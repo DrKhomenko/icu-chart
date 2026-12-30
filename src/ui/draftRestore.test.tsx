@@ -321,3 +321,27 @@ it('если черновик нельзя восстановить полнос
     expect(localStorage.getItem(key)).toBeNull();
   } finally { alert.mockRestore(); }
 });
+
+it('двойное нажатие на восстановление черновика не показывает ошибочное предупреждение', async () => {
+  const make = () => createElement(sheets.RxSheet, { day, weightKg: 10, onClose: noop });
+  await mount(make);
+  await fill(field('Препарат'), 'Тестовый двойной черновик');
+  await fill(field('Доза'), '2');
+  await act(async () => { window.dispatchEvent(new Event('pagehide')); });
+  await unmount();
+  await mount(make);
+  const restore = dialog().querySelector<HTMLButtonElement>('.draftbar-open')!;
+  const alert = vi.spyOn(window, 'alert').mockImplementation(noop);
+  try {
+    await act(async () => {
+      restore.click();
+      restore.click();
+      await new Promise(r => setTimeout(r, 150));
+    });
+    await tick(50);
+    expect(alert).not.toHaveBeenCalled();
+    expect(field('Препарат').value).toBe('Тестовый двойной черновик');
+    expect(field('Доза').value).toBe('2');
+    expect(dialog().querySelector('.draftbar-open')).toBeNull();
+  } finally { alert.mockRestore(); }
+});
