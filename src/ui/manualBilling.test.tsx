@@ -125,3 +125,30 @@ it('списание через форму назначения тоже пре�
     expect(closed).toHaveBeenCalled();
   } finally { confirm.mockRestore(); }
 });
+
+it('первое назначение на пустом листе', async () => {
+  await db.prescriptions.clear();
+  const errors: unknown[] = [];
+  const log = vi.spyOn(console, 'error').mockImplementation((...args) => { errors.push(args); });
+  try {
+    await mount(screen);
+    for (let i = 0; i < 50 && !document.body.textContent?.includes('Тест'); i++) await tick(20);
+    expect(document.querySelector('.bill-row')).toBeNull();
+
+    await act(async () => { await db.prescriptions.add(rx); });
+    for (let i = 0; i < 50 && !document.querySelector('.bill-row'); i++) await tick(20);
+    expect(document.querySelector('.bill-row')?.textContent).toContain('Тестовый препарат');
+
+    await act(async () => { await db.prescriptions.clear(); });
+    for (let i = 0; i < 50 && document.querySelector('.bill-row'); i++) await tick(20);
+    expect(document.querySelector('.bill-row')).toBeNull();
+
+    await act(async () => { await db.prescriptions.add({ ...rx, ownerSupply: true }); });
+    for (let i = 0; i < 50 && !document.body.textContent?.includes('Свой препарат'); i++) await tick(20);
+    expect(document.body.textContent).toContain('Тестовый препарат');
+    await act(async () => { await db.prescriptions.put(rx); });
+    for (let i = 0; i < 50 && !document.querySelector('.bill-row'); i++) await tick(20);
+    expect(document.querySelector('.bill-row')).toBeTruthy();
+    expect(errors).toEqual([]);
+  } finally { log.mockRestore(); }
+});

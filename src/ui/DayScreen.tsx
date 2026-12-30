@@ -734,12 +734,12 @@ function InfLane({ v, day, now, weightKg, win, rateOrders, nc, slots, setOpen }:
 function BillingCard({ day, rxs, events, now, locked, setOpen }: { day: PatientDay; rxs: Prescription[]; events: MarkEvent[]; now: Date; locked: boolean; setOpen: (o: Open) => void }) {
   const [me] = useInitials();
   const [collapsed, setCollapsed] = useState(false);
+  const [error, setError] = useState('');
+  const busy = useRef(false);
   const clinicRxs = rxs.filter(r => !r.cancelledAt && !r.ownerSupply && !isProcedure(r));
   const ownerRxs = rxs.filter(r => !r.cancelledAt && !!r.ownerSupply && !isProcedure(r));
   if (clinicRxs.length === 0 && ownerRxs.length === 0) return null;
   const billedCount = clinicRxs.filter(r => r.billed).length;
-  const [error, setError] = useState('');
-  const busy = useRef(false);
   const toggle = async (rx: Prescription) => {
     if (locked || busy.current) return;
     if (!me) { setOpen({ t: 'rx', rx }); return; }
