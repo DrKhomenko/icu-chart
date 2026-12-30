@@ -142,7 +142,11 @@ describe('подсчёт записей и архивация дублей с а
     expect(archivedPatient?.archivedAt).toBeTruthy();
     expect(archivedPatient?.archivedBy).toBe('АК');
     expect((await db.days.get(d1.id))?.archivedAt).toBeTruthy();
-    const patLog = (await db.edits.where('patientDayId').equals(d1.id).toArray()).find(e => e.entity === 'пациент' && e.field === 'archivedAt');
+    // Аудит пациента привязан к первым суткам в порядке ID, а первый лист имеет случайный UUID.
+    const patLogs = (await db.edits.where('entityId').equals(d1.patientId).toArray()).filter(e => e.entity === 'пациент' && e.field === 'archivedAt');
+    expect(patLogs).toHaveLength(1);
+    const patLog = patLogs[0];
+    expect([d1.id, d2.id]).toContain(patLog.patientDayId);
     expect(patLog).toMatchObject({ entityId: d1.patientId, authorInitials: 'АК', reason: 'пустой дубль' });
   });
 });
