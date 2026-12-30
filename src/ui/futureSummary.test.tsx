@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { confirmFutureTime, createPatientDay, db, type MarkEvent, type PatientDay, type Prescription } from '../db/db';
+import { cancelFutureTimeConfirmation, confirmFutureTime, createPatientDay, db, type MarkEvent, type PatientDay, type Prescription } from '../db/db';
 import { buildPrintSheet, paginatePrintSheet } from '../core/print';
 import { buildEnoteDaySummary } from '../core/enoteExport';
 import { buildEnoteShiftSummary } from '../core/enoteShift';
@@ -98,4 +98,40 @@ it('неподтверждённые будущие введения не счи
     expect(t).not.toContain('время в будущем, не подтверждено');
   }
   expect(procTotalMl('манипуляция', after.events)).toBe(5);
+});
+
+it('служебное подтверждение time_ack и его отмена не попадают в сводки, печать и экспорт', async () => {
+  const rxs = [rxFixture(day, 'будущий')];
+  const mark = evFixture(day, 'ack-mark', 'будущий', 10, '22:10');
+  const note: MarkEvent = { ...evFixture(day, 'clinical-note', 'note', 9, '21:00'), kind: 'note', value: null, note: 'Вымышленная заметка о состоянии' };
+  await db.prescriptions.bulkAdd(rxs);
+  await db.events.bulkAdd([mark, note]);
+  const patient = (await db.patients.get(day.patientId))!;
+  const check = async () => {
+    const events = await db.events.toArray();
+    const now = new Date();
+    const model = buildPrintSheet({ day, patient, rxs, events, infEvents: [], outcome: null, now, generatedAt: now, defaultWindow: null });
+    const noop = () => {};
+    const texts = [
+      buildEnoteDaySummary(model, day.date),
+      buildEnoteShiftSummary(model, null, day.date, 1),
+      buildEnoteShiftSummary(model, null, day.date, 1, { events, infEvents: [], outcome: null, now }),
+      buildEnoteShiftSummary(model, model, day.date, 0, { events, infEvents: [], outcome: null, now }),
+      renderToStaticMarkup(createElement(DayPrintView, { pages: paginatePrintSheet(model) })),
+      JSON.stringify(model.notes),
+      JSON.stringify(buildBoardPatient({ patient, day, rxs, events, now, today: day.date, defaultWindow: null })),
+      renderToStaticMarkup(<DaySummary day={day} rxs={rxs} events={events} infEvents={[]} drugs={[]} freqs={[]} feedBan="" weightKg={10} now={now} win={null} locked={false} setOpen={noop} />),
+    ];
+    for (const t of texts.slice(0, 3)) expect(t).toContain('Вымышленная заметка о состоянии');
+    for (const t of texts) {
+      expect(t).not.toContain(mark.time);
+      expect(t).not.toContain('Подтверждение будущего времени отменено');
+    }
+    return model;
+  };
+  await confirmFutureTime(mark, 'ТТ');
+  await check();
+  await cancelFutureTimeConfirmation(mark, 'ТТ');
+  await check();
+  expect(await db.events.count()).toBe(4);
 });
