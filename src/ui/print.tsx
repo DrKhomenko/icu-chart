@@ -1,3 +1,4 @@
+import { SEVERITIES } from '../core/severity';
 import type { InfEvent, MarkEvent, Outcome, Patient, PatientDay, Prescription } from '../db/db';
 import { buildPrintSheet, hourHeadLabels, paginatePrintSheet, type PrintBlock, type PrintCell, type PrintPage, type PrintSheetModel } from '../core/print';
 import './print.css';
@@ -157,13 +158,13 @@ function PageView({ page }: { page: PrintPage }) {
           {m.species ? <span>{m.species}</span> : null}
           <span>{m.weightText}</span>
           <span>{m.dayRange}</span>
-          <span>{m.severity}</span>
+          <span className={m.severity === 'Критический' ? 'print-severity-critical' : undefined}>{m.severity}</span>
         </span>
       </header>
       {page.showPassport && (
         <>
           {passportLine(m) ? <div className="print-pass">{passportLine(m)}</div> : null}
-          <div className="print-legend">! просрочено или пропущено · ○ запланировано · <s>отм.</s> отменено врачом или при закрытии карты · пунктир — разовое назначение ещё не выполнено (с «!» — просрочено) · <span className="lgfill" aria-hidden="true"></span>заливка — выполнено · <span className="lganes" aria-hidden="true"></span>тёмная полоса — анестезия (время начала и конца в крайних клетках) · <svg className="pensvg" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-4L16 5l3 3L8 19z" fill="none" stroke="#000" strokeWidth="2" strokeLinejoin="round"/><path d="M14 7l3 3" stroke="#000" strokeWidth="2"/></svg> — не выполнено, есть заметка · ← перенесено с прошлого часа · жирный и ↑↓ — вне нормы (только если нормы уже записаны при вводе) · * МАД вручную</div>
+          <div className="print-legend">! просрочено или пропущено · ○ запланировано · <s>отм.</s> отменено врачом или при закрытии карты · пунктир — разовое назначение ещё не выполнено (с «!» — просрочено) · <span className="lgfill" aria-hidden="true"></span>заливка — выполнено · <span className="lganes" aria-hidden="true"></span>тёмная полоса — анестезия (время начала и конца в крайних клетках) · <svg className="pensvg" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-4L16 5l3 3L8 19z" fill="none" stroke="#000" strokeWidth="2" strokeLinejoin="round"/><path d="M14 7l3 3" stroke="#000" strokeWidth="2"/></svg> — не выполнено, есть заметка · ← перенесено с прошлого часа · жирный и ↑↓ — вне нормы (только если нормы уже записаны при вводе) · * МАД вручную · тяжесть: {SEVERITIES.map((x, i) => <span key={x.id}>{i > 0 ? ' / ' : ''}{x.id === 'red' ? <span className="print-severity-critical">{x.label}</span> : x.label}</span>)}</div>
         </>
       )}
       {page.rows.length > 0 && (

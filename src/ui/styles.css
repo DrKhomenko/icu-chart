@@ -131,7 +131,7 @@ input,textarea,select{font:inherit;font-size:16px;color:inherit;background:none;
 .sev-legend-dot{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:6px}.sevbtn.sev-yellow:before{background:var(--amber)}.sevbtn.sev-green:before{background:var(--sev-green)}
 .sevpick{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
 .sevpick button{min-height:72px;border-radius:16px;font-size:18px;font-weight:700;border:3px solid transparent;color:var(--txt)}
-.sevpick .sev-red{background:var(--field)}.sevpick .sev-red:before{content:"";display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:8px;background:var(--sev-critical)}
+.sevpick .sev-red{background:var(--field)}.sevpick button.sev-red{color:var(--sev-critical)}.sevpick .sev-red:before{content:"";display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:8px;background:var(--sev-critical)}
 .sevpick .sev-yellow{background:color-mix(in srgb,var(--amber) 22%,var(--card))}.sevpick .sev-green{background:color-mix(in srgb,var(--sev-green) 22%,var(--card))}
 .sevpick button.on{border-color:var(--txt)}.sevpick button:disabled{opacity:.4}
 .gc.oor{font-weight:800}.gc.oor .sub{font-weight:700;color:var(--txt)}

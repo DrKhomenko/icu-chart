@@ -20,3 +20,9 @@ it('критическая тяжесть красная в обеих тема�
   expect(css).toContain('.sevbtn.sev-red:before,.sev-legend-dot{background:var(--sev-critical)}');
   expect(css).toContain('.sevbtn.sev-red,.sev-critical-label{color:var(--sev-critical)}');
 });
+
+it('в выборе тяжести «Критический» того же цвета, что на карточке', () => {
+  const css = read('./styles.css').replace(/\/\*[\s\S]*?\*\//g, '');
+  expect(css).toMatch(/\.sevpick button\.sev-red\{[^}]*color:var\(--sev-critical\)/);
+  expect(css.indexOf('.sevpick button.sev-red')).toBeGreaterThan(css.indexOf('.sevpick button{'));
+});
