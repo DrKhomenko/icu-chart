@@ -210,7 +210,7 @@ function dayTag(d: PatientDay): string {
   return st ? `${ruDate(st.date)} · с ${String(st.hour).padStart(2, '0')}:00` : ruDate(d.date);
 }
 
-function NewPatient({ patients, days, outcomes, allCounts, onOpenExisting, onReadmit, onClose, onCreated, now }: {
+export function NewPatient({ patients, days, outcomes, allCounts, onOpenExisting, onReadmit, onClose, onCreated, now }: {
   patients: Patient[]; days: PatientDay[]; outcomes: Outcome[]; allCounts: ReturnType<typeof countsByDay>;
   onOpenExisting: (dayId: string) => void; onReadmit: (patientId: string) => void; onClose: () => void; onCreated: (id: string) => void; now: Date;
 }) {
@@ -309,7 +309,7 @@ function NewPatient({ patients, days, outcomes, allCounts, onOpenExisting, onRea
   );
 }
 
-function SeveritySheet({ day, name, onClose }: { day: PatientDay; name: string; onClose: () => void }) {
+export function SeveritySheet({ day, name, onClose }: { day: PatientDay; name: string; onClose: () => void }) {
   const [me] = useInitials();
   const cur = severityOf(day);
   const set = async (v: Severity) => { if (!me) return; await updateWithLog(db.days, 'тяжесть', day.id, day, { severity: v }, me); onClose(); };
@@ -342,7 +342,7 @@ export function SearchBox({ value, onChange, placeholder, className }: { value: 
   );
 }
 
-function ReadmitSheet({ patient, onClose, onDone }: { patient: Patient; onClose: () => void; onDone: (dayId: string) => void }) {
+export function ReadmitSheet({ patient, onClose, onDone }: { patient: Patient; onClose: () => void; onDone: (dayId: string) => void }) {
   const [saveBusy, saveBusyGuard] = useSaveGuard();
   const [me] = useInitials();
   const src = useLiveQuery(() => readmitSource(patient.id), [patient.id]);

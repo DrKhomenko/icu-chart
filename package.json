@@ -24,6 +24,7 @@
     "@vitejs/plugin-react": "^6.3.0",
     "fake-indexeddb": "^6.2.8",
     "jpeg-js": "^0.4.4",
+    "jsdom": "^26.1.0",
     "onnxruntime-node": "^1.31.1",
     "pngjs": "^7.0.0",
     "typescript": "^7.0.2",

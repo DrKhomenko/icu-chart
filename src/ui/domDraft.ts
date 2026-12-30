@@ -1,3 +1,4 @@
+import { flushSync } from 'react-dom';
 import { clinicLocale } from '../core/day';
 /**
  * Черновики форм ввода (лист ОРИТ).
@@ -82,32 +83,67 @@ function setNativeValue(el: HTMLInputElement | HTMLTextAreaElement | HTMLSelectE
   el.dispatchEvent(new Event('change', { bubbles: true }));
 }
 
-/** Вернуть значения черновика в форму. Возвращает промис: чипы нажимаются по одному, чтобы React успел перерисоваться. */
+/** Для изменившейся разметки ищем то же поле по типу и подписи, если оно одно. */
+function savedKey<T>(saved: Record<string, T>, key: string, current: string[]): string | undefined {
+  if (key in saved) return key;
+  const suffix = (k: string) => k.slice(k.indexOf('|') + 1);
+  const label = suffix(key);
+  if (label.endsWith('|')) return undefined;
+  const matches = Object.keys(saved).filter(k => suffix(k) === label);
+  return matches.length === 1 && current.filter(k => suffix(k) === label).length === 1 ? matches[0] : undefined;
+}
+
+/** Вернуть значения черновика в форму. Каждое поле восстанавливается отдельно, чтобы React успел перерисоваться. */
 export async function applyDom(root: HTMLElement, d: DomDraft): Promise<void> {
-  const list = fieldsOf(root);
-  list.forEach((el, i) => {
-    const k = fieldKey(list, i);
-    if (el instanceof HTMLInputElement && (el.type === 'checkbox' || el.type === 'radio')) {
-      if (k in d.checks && el.checked !== d.checks[k]) el.click();
-    } else if (k in d.fields && el.value !== d.fields[k]) setNativeValue(el, d.fields[k]);
-  });
+  const restoreFields = async () => {
+    const tried = new Set<string>();
+    for (let i = 0; ; i++) {
+      if (!root.isConnected) return;
+      const list = fieldsOf(root);
+      if (i >= list.length) break;
+      const el = list[i];
+      const key = fieldKey(list, i);
+      const current = list.map((_, j) => fieldKey(list, j));
+      if (tried.has(key)) continue;
+      tried.add(key);
+      if (el instanceof HTMLInputElement && (el.type === 'checkbox' || el.type === 'radio')) {
+        const k = savedKey(d.checks, key, current);
+        if (k !== undefined && !el.disabled && el.checked !== d.checks[k]) { flushSync(() => el.click()); await tick(); }
+      } else {
+        const k = savedKey(d.fields, key, current);
+        if (k !== undefined && !el.disabled && el.value !== d.fields[k]) { flushSync(() => setNativeValue(el, d.fields[k])); await tick(); }
+      }
+    }
+  };
+  await restoreFields();
   const want = new Set(d.chips);
+  // Тексты кнопок и появляющиеся подсказки меняют индексы: ищем чип по тексту и номеру повторения.
+  const suffix = (k: string) => k.slice(k.indexOf('|') + 1);
+  const wanted = new Set([...want].map(suffix));
+  const clicked = new Map<string, number>();
   // сначала включаем нужные, потом выключаем лишние; несколько проходов — часть чипов появляется после выбора других
   for (let pass = 0; pass < 3; pass++) {
     let changed = false;
     for (const turnOn of [true, false]) {
-      const btns = buttonsOf(root);
-      for (let i = 0; i < btns.length; i++) {
+      for (let i = 0; ; i++) {
+        if (!root.isConnected) return;
+        const btns = buttonsOf(root);
+        if (i >= btns.length) break;
         const b = btns[i];
-        const w = want.has(chipSig(btns, i));
-        if (b.disabled) continue;
-        if (turnOn && w && !isChipOn(b)) { b.click(); changed = true; await tick(); }
-        if (!turnOn && !w && isChipOn(b)) { b.click(); changed = true; await tick(); }
+        const sig = suffix(chipSig(btns, i));
+        const w = wanted.has(sig);
+        if (b.disabled || (clicked.get(sig) ?? 0) >= 3) continue;
+        if ((turnOn && w && !isChipOn(b)) || (!turnOn && !w && isChipOn(b))) {
+          clicked.set(sig, (clicked.get(sig) ?? 0) + 1);
+          flushSync(() => b.click()); changed = true; await tick();
+        }
       }
     }
     if (!changed && pass > 0) break;
     await tick();
   }
+  // Выбор режима может показать или сбросить поля.
+  await restoreFields();
 }
 
 const tick = () => new Promise<void>(r => setTimeout(r, 0));

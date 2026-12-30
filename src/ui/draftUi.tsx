@@ -12,10 +12,11 @@ export function DraftBar({ t, onContinue, onDelete }: { t: number; onContinue: (
 /** Черновик листа: пишет снимок формы на каждое изменение, при открытии предлагает восстановить. */
 export function useSheetDraft(ref: RefObject<HTMLElement | null>, title: string, enabled: boolean) {
   const keyRef = useRef<string>('');
-  const baseRef = useRef<() => DomDraft | null>(() => null);
   const [offer, setOffer] = useState<{ t: number; d: DomDraft } | null>(null);
   const offerRef = useRef(offer); offerRef.current = offer;
   const [restoredNote, setRestoredNote] = useState<number | null>(null);
+  const restoreRef = useRef<((d: DomDraft) => Promise<boolean>) | null>(null);
+  const discardRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     const root = ref.current;
@@ -23,20 +24,21 @@ export function useSheetDraft(ref: RefObject<HTMLElement | null>, title: string,
     const key = `${draftScope()}|${title}`;
     keyRef.current = key;
     let base: DomDraft | null = null;
-    baseRef.current = () => base;
     let applying = false;
     let saved = false;
     let alive = true;
     const stored = readDraft(key);
+    // Пока сохранённый черновик не восстановлен или не сброшен, пустая форма его не перезаписывает.
+    let pending = !!stored;
     const baseTimer = window.setTimeout(() => {
       if (!alive) return;
       base = snapshotDom(root);
       if (stored && !sameDom(stored, base)) setOffer({ t: stored.t, d: stored });
-      else if (stored) removeDraft(key);
+      else pending = false;
     }, 60);
 
     const capture = () => {
-      if (!alive || applying || saved || !base || offerRef.current) return;
+      if (!alive || applying || saved || pending || !base || offerRef.current) return;
       const s = snapshotDom(root);
       if (sameDom(s, base)) removeDraft(key);
       else writeDraft(key, s);
@@ -45,13 +47,34 @@ export function useSheetDraft(ref: RefObject<HTMLElement | null>, title: string,
     const later = () => { window.clearTimeout(deb); deb = window.setTimeout(capture, 0); };
     const onClick = (e: Event) => {
       const b = (e.target as HTMLElement | null)?.closest('button');
-      if (b && root.contains(b) && !b.closest('.draftbar') && isSaveButton(b) && !b.disabled) {
+      if (!pending && b && root.contains(b) && !b.closest('.draftbar') && isSaveButton(b) && !b.disabled) {
         saved = true;
         // если лист не закрылся (проверка не прошла, переход к следующему часу) — продолжаем вести черновик
         window.setTimeout(() => { if (alive) { saved = false; capture(); } }, 1200);
       }
       later();
     };
+    restoreRef.current = async d => {
+      if (applying) return false;
+      applying = true;
+      window.clearTimeout(deb);
+      try {
+        await applyDom(root, d);
+        await new Promise(r => window.setTimeout(r, 0));
+        if (!alive) return false;
+        markRestoredDom(root, base, d);
+        // Исходный черновик оставляем, если восстановить все значения не удалось.
+        const ok = sameDom(snapshotDom(root), d);
+        if (ok) pending = false;
+        return ok;
+      } catch {
+        return false;
+      } finally {
+        applying = false;
+      }
+    };
+    discardRef.current = () => { pending = false; removeDraft(key); };
+
     root.addEventListener('input', later, true);
     root.addEventListener('change', later, true);
     root.addEventListener('click', onClick, true);
@@ -60,6 +83,8 @@ export function useSheetDraft(ref: RefObject<HTMLElement | null>, title: string,
     window.addEventListener('icu:flush-drafts', onHide);
     return () => {
       alive = false;
+      restoreRef.current = null;
+      discardRef.current = null;
       window.clearTimeout(baseTimer); window.clearTimeout(deb);
       root.removeEventListener('input', later, true);
       root.removeEventListener('change', later, true);
@@ -72,14 +97,15 @@ export function useSheetDraft(ref: RefObject<HTMLElement | null>, title: string,
 
   const cont = async () => {
     const root = ref.current;
-    if (!offer || !root) return;
-    setOffer(null);
-    await applyDom(root, offer.d);
-    markRestoredDom(root, baseRef.current(), offer.d);
-    writeDraft(keyRef.current, { ...snapshotDom(root), t: offer.t });
-    setRestoredNote(offer.t);
+    if (!offer || !root || !restoreRef.current) return;
+    if (await restoreRef.current(offer.d)) {
+      setOffer(null);
+      setRestoredNote(offer.t);
+    } else {
+      window.alert('Черновик восстановлен не полностью. Сохранённый черновик остался без изменений.');
+    }
   };
-  const del = () => { removeDraft(keyRef.current); setOffer(null); setRestoredNote(null); if (ref.current) clearDraftMarks(ref.current); };
+  const del = () => { discardRef.current?.(); setOffer(null); setRestoredNote(null); if (ref.current) clearDraftMarks(ref.current); };
   return { offer, restoredNote, cont, del, dismissNote: () => setRestoredNote(null) };
 }
 
