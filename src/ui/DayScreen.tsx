@@ -196,7 +196,7 @@ export function DayScreen({ dayId, onBack, onOpen, topRight, target }: { dayId: 
             <div className="kv"><span>Возраст</span><b>{ageText(patient, day.date) || '—'}</b>{patient?.birthDate && <span>р. {ruDate(patient.birthDate)}</span>}</div>
             <div className="kv"><span>День стационара</span><b>{day.hospitalDay || '—'}</b></div>
             <div className="kv"><span>Статус</span><b>{day.status || '—'}</b></div>
-            <div className="kv"><span>Тяжесть</span><b>{severityLabel(severityOf(day))}</b>
+            <div className="kv"><span>Тяжесть</span><b className={severityOf(day) === 'red' ? 'sev-critical-label' : undefined}>{severityLabel(severityOf(day))}</b>
               {!w && <button className="pill amber" onClick={() => setOpen({ t: 'weight' })}>Нет веса на эти сутки</button>}</div>
             <div className="kv"><span>Группа норм</span><b>{groupLabel(groupOf(day, patient?.species))}</b></div>
             <div className="kv"><span>Код</span><b>{patient?.code || '—'}</b></div>

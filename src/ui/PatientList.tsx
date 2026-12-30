@@ -182,6 +182,12 @@ export function PatientList({ onOpen, onBoard, onPlan, topRight }: { onOpen: (id
                 {!isLethalOutcome(outcome!.kind) && <button type="button" className="btn sec" style={{ minHeight: 44, padding: '0 14px', marginLeft: 'auto' }} onClick={() => setReadmitId(p.id)}>Вернуть в ОРИТ</button>}</div>
             </div>))}</div>}
         </>}
+        <div className="legend" aria-label="Легенда тяжести пациента">
+          <b className="lg-t">Тяжесть:</b>
+          <span><i className="sev-legend-dot" style={{ background: 'var(--sev-green)' }} aria-hidden="true" />стабильный</span>
+          <span><i className="sev-legend-dot" style={{ background: 'var(--amber)' }} aria-hidden="true" />нестабильный</span>
+          <span className="sev-critical-label"><i className="sev-legend-dot" aria-hidden="true" />критический</span>
+        </div>
       </div>
       {sevDay && data && <SeveritySheet day={data.days.find(d => d.id === sevDay)!} name={data.patients.find(p => p.id === data.days.find(d => d.id === sevDay)?.patientId)?.name ?? ''} onClose={() => setSevDay(null)} />}
       {viewAnes && <AnesthesiaLiveSheet caseId={viewAnes.id} initialCase={viewAnes} onClose={() => setViewAnes(null)} />}

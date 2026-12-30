@@ -6,7 +6,7 @@
 @media print {
   :root, :root.dark {
     --bg: #fff; --card: #fff; --txt: #000; --mut: #222; --line: #000; --line2: #444;
-    --field: #fff; --brand: #000; --brand-fg: #fff; --red: #000; color-scheme: light;
+    --field: #fff; --brand: #000; --brand-fg: #fff; --red: #000; --sev-critical: #000; color-scheme: light;
   }
   html, body, #root { background: #fff !important; color: #000 !important; }
   .no-print, .backupbar { display: none !important; }

@@ -65,7 +65,7 @@ function BoardCard({ r, anes, alerts = [], onOpen, onViewAnes }: { r: ReturnType
           <span className="muted">{r.species}</span>
           {r.planned ? <span className="pill notice" style={{ marginLeft: 'auto' }}>Запланирован</span>
             : r.overdue > 0 && <span className="ovd" style={{ marginLeft: 'auto' }}><b>⏱ {r.overdue} просрочено</b></span>}
-          {!r.planned && <span className="tag" style={{ marginLeft: r.overdue > 0 ? 8 : 'auto' }}>{r.severityText}</span>}
+          {!r.planned && <span className={r.severity === 'red' ? 'tag sev-critical-label' : 'tag'} style={{ marginLeft: r.overdue > 0 ? 8 : 'auto' }}>{r.severityText}</span>}
           {r.feedBan && <span className="tag feedban-tag">{r.feedBan}</span>}
           <span className={'wardtag' + (tag.strong ? ' inf' : '') + (tag.muted ? ' none' : '')}>{tag.icon ? <span aria-hidden="true">{tag.icon} </span> : null}{tag.text}</span>
         </div>
@@ -196,7 +196,7 @@ function HandoverCard({ row, onOpen }: { row: BoardPatient; me: string; onOpen: 
   return (
     <div className={`card pcard sev-${row.severity || 'none'}`}>
       <button style={{ textAlign: 'left' }} onClick={() => onOpen(row.dayId)}>
-        <div className="row1"><b>{row.name}</b><span className="muted">{row.species}</span><span className="tag" style={{ marginLeft: 'auto' }}>{row.severityText}</span></div>
+        <div className="row1"><b>{row.name}</b><span className="muted">{row.species}</span><span className={row.severity === 'red' ? 'tag sev-critical-label' : 'tag'} style={{ marginLeft: 'auto' }}>{row.severityText}</span></div>
         {row.problems && <div style={{ marginTop: 4 }}>{row.problems}</div>}
       </button>
       {active.length > 0 && (

@@ -4,10 +4,12 @@
   --brand-fg:#ffffff;
   --brand-accent:#048F9E;
   --brand-purple:#542A68;
+  --sev-critical:#c4161c;
   --green-text:color-mix(in srgb,#1f9d55 55%,var(--txt));
 }
 :root.dark{
   --brand:#2BB0BF;
   --brand-fg:#0b1416;
   --green-text:#30d158;
+  --sev-critical:#ff453a;
 }

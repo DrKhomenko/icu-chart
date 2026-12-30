@@ -119,18 +119,19 @@ input,textarea,select{font:inherit;font-size:16px;color:inherit;background:none;
 @media (max-width:600px){:root{--lw:110px;--cw:48px;--rh:52px}.main{padding:12px 12px 60px}.top{padding-left:14px;padding-right:14px}.top h1{font-size:19px}
 .gl .n{font-size:14px}.gl .n.full,.gl .s.full{display:none}.gl .n.short{display:block}.gl{padding:6px 8px}.qrow{grid-template-columns:104px 1fr}.head{grid-template-columns:1fr 1fr}.kv b{font-size:17px}}
 .blocks .card{display:flex;flex-direction:column;justify-content:flex-start}
-/* тяжесть пациента: полоса слева и бледный фон; красный счётчик просрочек остаётся отдельной плашкой */
-:root{--sev-red:#e5484d;--sev-yellow:#e0a800;--sev-green:#2fa866}
+/* тяжесть пациента: светофор */
+:root{--sev-yellow:#e0a800;--sev-green:#2fa866}
 .pcard{border-left:7px solid var(--line2)}
-.pcard.sev-red{border-left-color:var(--purple);background:color-mix(in srgb,var(--purple) 12%,var(--card))}
+.pcard.sev-red{border-left-color:var(--sev-critical);background:var(--card)}
 .pcard.sev-yellow{border-left-color:var(--amber);background:color-mix(in srgb,var(--amber) 12%,var(--card))}
 .pcard.sev-green{border-left-color:var(--sev-green);background:color-mix(in srgb,var(--sev-green) 9%,var(--card))}
 .sevbtn{min-height:36px;padding:0 12px;border-radius:18px;font-size:14px;font-weight:600;border:1.5px solid var(--line2);background:var(--card);display:inline-flex;align-items:center;gap:8px}
 .sevbtn:before{content:'';width:12px;height:12px;border-radius:50%;background:var(--line2)}
-.sevbtn.sev-red:before{background:var(--purple)}.sevbtn.sev-yellow:before{background:var(--amber)}.sevbtn.sev-green:before{background:var(--sev-green)}
+.sevbtn.sev-red,.sev-critical-label{color:var(--sev-critical)}.sevbtn.sev-red:before,.sev-legend-dot{background:var(--sev-critical)}
+.sev-legend-dot{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:6px}.sevbtn.sev-yellow:before{background:var(--amber)}.sevbtn.sev-green:before{background:var(--sev-green)}
 .sevpick{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
 .sevpick button{min-height:72px;border-radius:16px;font-size:18px;font-weight:700;border:3px solid transparent;color:var(--txt)}
-.sevpick .sev-red{background:color-mix(in srgb,var(--purple) 22%,var(--card))}
+.sevpick .sev-red{background:var(--field)}.sevpick .sev-red:before{content:"";display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:8px;background:var(--sev-critical)}
 .sevpick .sev-yellow{background:color-mix(in srgb,var(--amber) 22%,var(--card))}.sevpick .sev-green{background:color-mix(in srgb,var(--sev-green) 22%,var(--card))}
 .sevpick button.on{border-color:var(--txt)}.sevpick button:disabled{opacity:.4}
 .gc.oor{font-weight:800}.gc.oor .sub{font-weight:700;color:var(--txt)}
@@ -870,7 +871,6 @@ input[type=checkbox],input[type=radio]{accent-color:var(--brand)}
 
 /* Читаемость и фокус с клавиатуры */
 :root.dark :is(.btn.ok,.dot.done,.seg.status button.on.ok){color:#0b1416}
-:root:not(.dark) .pcard.sev-red .link{color:color-mix(in srgb,var(--brand) 80%,var(--txt))}
 @media screen{
   input.patient-search:focus-visible{outline:2px solid var(--brand);outline-offset:1px}
 }
