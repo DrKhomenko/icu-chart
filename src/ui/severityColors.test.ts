@@ -3,7 +3,7 @@ import { expect, it } from 'vitest';
 
 const read = (f: string) => readFileSync(new URL(f, import.meta.url), 'utf8');
 
-it('критическая тяжесть красная в обеих темах, без фиолетового и без заливки карточки', () => {
+it('критическая тяжесть красная в обеих темах, без фиолетового, карточка с бледно-красным фоном', () => {
   const css = read('./styles.css').replace(/\/\*[\s\S]*?\*\//g, '');
   const tokens = read('./tokens.css');
   const [light, dark] = tokens.split(':root.dark');
@@ -16,7 +16,7 @@ it('критическая тяжесть красная в обеих тема�
   for (const [, selector, body] of rules) {
     expect(body, selector).not.toMatch(/purple|#6e44c9|#bf8cff|#542a68/i);
   }
-  expect(css).toContain('.pcard.sev-red{border-left-color:var(--sev-critical);background:var(--card)}');
+  expect(css).toContain('.pcard.sev-red{border-left-color:var(--sev-critical);background:color-mix(in srgb,var(--sev-critical) 10%,var(--card))}');
   expect(css).toContain('.sevbtn.sev-red:before,.sev-legend-dot{background:var(--sev-critical)}');
   expect(css).toContain('.sevbtn.sev-red,.sev-critical-label{color:var(--sev-critical)}');
 });

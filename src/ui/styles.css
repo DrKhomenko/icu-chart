@@ -122,7 +122,7 @@ input,textarea,select{font:inherit;font-size:16px;color:inherit;background:none;
 /* тяжесть пациента: светофор */
 :root{--sev-yellow:#e0a800;--sev-green:#2fa866}
 .pcard{border-left:7px solid var(--line2)}
-.pcard.sev-red{border-left-color:var(--sev-critical);background:var(--card)}
+.pcard.sev-red{border-left-color:var(--sev-critical);background:color-mix(in srgb,var(--sev-critical) 10%,var(--card))}
 .pcard.sev-yellow{border-left-color:var(--amber);background:color-mix(in srgb,var(--amber) 12%,var(--card))}
 .pcard.sev-green{border-left-color:var(--sev-green);background:color-mix(in srgb,var(--sev-green) 9%,var(--card))}
 .sevbtn{min-height:36px;padding:0 12px;border-radius:18px;font-size:14px;font-weight:600;border:1.5px solid var(--line2);background:var(--card);display:inline-flex;align-items:center;gap:8px}
@@ -131,7 +131,7 @@ input,textarea,select{font:inherit;font-size:16px;color:inherit;background:none;
 .sev-legend-dot{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:6px}.sevbtn.sev-yellow:before{background:var(--amber)}.sevbtn.sev-green:before{background:var(--sev-green)}
 .sevpick{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
 .sevpick button{min-height:72px;border-radius:16px;font-size:18px;font-weight:700;border:3px solid transparent;color:var(--txt)}
-.sevpick .sev-red{background:var(--field)}.sevpick button.sev-red{color:var(--sev-critical)}.sevpick .sev-red:before{content:"";display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:8px;background:var(--sev-critical)}
+.sevpick .sev-red{background:color-mix(in srgb,var(--sev-critical) 16%,var(--card))}.sevpick button.sev-red{color:var(--sev-critical)}.sevpick .sev-red:before{content:"";display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:8px;background:var(--sev-critical)}
 .sevpick .sev-yellow{background:color-mix(in srgb,var(--amber) 22%,var(--card))}.sevpick .sev-green{background:color-mix(in srgb,var(--sev-green) 22%,var(--card))}
 .sevpick button.on{border-color:var(--txt)}.sevpick button:disabled{opacity:.4}
 .gc.oor{font-weight:800}.gc.oor .sub{font-weight:700;color:var(--txt)}
