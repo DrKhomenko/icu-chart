@@ -2,7 +2,7 @@ import { formatProcMl, sumProcDoneStringsMl } from './procedures';
 // История за смену врачей для «Анамнез» → «Дополнительная информация» в E-note.
 // Дневная смена 09:00–19:00: утро 09:00–12:00 с листа предыдущих суток, 12:00–19:00 с текущего листа.
 // Ночная смена 19:00–09:00 целиком на текущем листе суток (12:00–11:00).
-import { HOURS } from './day';
+import { clinicTime, clinicAt, clinicClock, clinicLocale, HOURS } from './day';
 import type { PrintGridRow, PrintSheetModel } from './print';
 import type { Half } from './halfDayBilling';
 import { halfRange } from './halfDayBilling';
@@ -15,7 +15,7 @@ import { outcomeLabel } from './outcome';
 /** Исходные записи: по их времени разделы относятся к смене, а не к листу целиком. */
 export type ShiftSrc = { events: MarkEvent[]; infEvents: InfEvent[]; outcome: Outcome | null; now: Date };
 const p2 = (n: number) => String(n).padStart(2, '0');
-const hm = (ms: number) => { const d = new Date(ms); return p2(d.getHours()) + ':' + p2(d.getMinutes()); };
+const hm = (ms: number) => { const d = new Date(ms); return p2(clinicClock(d).getHours()) + ':' + p2(clinicClock(d).getMinutes()); };
 const inWin = (ms: number, from: Date, to: Date) => ms >= from.getTime() && ms < to.getTime();
 /** «дд.мм чч:мм» из строки палаты; год — год листа, январь после декабрьского листа — следующий. */
 function wardMs(line: string, partDate: string): number | null {
@@ -23,13 +23,13 @@ function wardMs(line: string, partDate: string): number | null {
   if (!m) return null;
   let y = Number(partDate.slice(0, 4));
   if (partDate.slice(5, 7) === '12' && m[2] === '01') y++;
-  return new Date(y, Number(m[2]) - 1, Number(m[1]), Number(m[3]), Number(m[4])).getTime();
+  return clinicTime(y, Number(m[2]) - 1, Number(m[1]), Number(m[3]), Number(m[4])).getTime();
 }
 
 const hh = (i: number) => String(HOURS[i]).padStart(2, '0') + ':00';
 const ddmmyyyy = (iso: string) => iso.split('-').reverse().join('.');
 // Локальная дата: toISOString() в UTC+3 сдвигал её на день назад.
-const ymdLocal = (d: Date) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+const ymdLocal = (d: Date) => clinicClock(d).getFullYear() + '-' + String(clinicClock(d).getMonth() + 1).padStart(2, '0') + '-' + String(clinicClock(d).getDate()).padStart(2, '0');
 const num = (s: string) => (/^-?\d+(?:[.,]\d+)?[↑↓]?$/.test(s.trim()) ? Number(s.replace(',', '.').replace(/[↑↓]/g, '')) : null);
 
 /** Слоты листа: слот 0 = 12:00 … слот 23 = 11:00. */
@@ -41,9 +41,7 @@ const hourOf = (t?: string) => { const m = /^(\d{1,2}):/.exec(t ?? ''); return m
 function inShift(time: string | undefined, from: Date, to: Date, partDate: string, slotHour: number): boolean {
   const h = hourOf(time);
   if (h == null) return true; // без времени — заметка листа, попадает в обе смены этого листа
-  const d = new Date(partDate + 'T00:00:00');
-  if (slotHour < 12) d.setDate(d.getDate() + 1);
-  d.setHours(h, Number(time!.split(':')[1]) || 0, 0, 0);
+  const d = clinicAt(partDate, slotHour < 12 ? 1 : 0, h, Number(time!.split(':')[1]) || 0);
   return d.getTime() >= from.getTime() && d.getTime() < to.getTime();
 }
 
@@ -60,7 +58,7 @@ function monLine(label: string, xs: { i: number; text: string }[]): string | nul
 
 export function buildEnoteShiftSummary(cur: PrintSheetModel, prev: PrintSheetModel | null, date: string, half: Half, src?: ShiftSrc): string {
   const { from, to, label } = halfRange(date, half);
-  const prevDate = (() => { const d = new Date(date + 'T00:00:00'); d.setDate(d.getDate() - 1); return ymdLocal(d); })();
+  const prevDate = ymdLocal(clinicAt(date, -1));
   const parts: Part[] = [];
   if (half === 0 && prev) parts.push({ m: prev, slots: PREV_SLOTS[0], date: prevDate });
   parts.push({ m: cur, slots: CURRENT_SLOTS[half], date });
@@ -71,7 +69,7 @@ export function buildEnoteShiftSummary(cur: PrintSheetModel, prev: PrintSheetMod
     if (ls.length) out.push('', title + ':', ...ls.map(l => '— ' + l));
   };
   const shiftDate = half === 0 ? date : date;
-  out.push('ОРИТ — ' + label.toLowerCase() + ', ' + ddmmyyyy(shiftDate) + (half === 1 ? '–' + ddmmyyyy((() => { const d = new Date(date + 'T00:00:00'); d.setDate(d.getDate() + 1); return ymdLocal(d); })()) : ''));
+  out.push('ОРИТ — ' + label.toLowerCase() + ', ' + ddmmyyyy(shiftDate) + (half === 1 ? '–' + ddmmyyyy(ymdLocal(clinicAt(date, 1))) : ''));
   out.push([cur.patientName, cur.species, cur.age].filter(Boolean).join(', '));
   const meta = [cur.ownerName && 'владелец: ' + cur.ownerName, cur.code && '№ карты ' + cur.code, cur.weightText && 'вес ' + cur.weightText].filter(Boolean);
   if (meta.length) out.push(meta.join(' · '));
@@ -148,7 +146,7 @@ export function buildEnoteShiftSummary(cur: PrintSheetModel, prev: PrintSheetMod
     }));
     block('Палата', parts.flatMap(p => (p.m.wardMoves ?? []).filter(l => { const ms = wardMs(l, p.date); return ms == null || inWin(ms, from, to); })));
     const o = src.outcome;
-    block('Исход', [o && !o.voidedAt && inWin(new Date(o.time).getTime(), from, to) ? [outcomeLabel(o.kind), hm(new Date(o.time).getTime()), new Date(o.time).toLocaleDateString('ru-RU'), o.doctor].filter(Boolean).join(' · ') : null]);
+    block('Исход', [o && !o.voidedAt && inWin(new Date(o.time).getTime(), from, to) ? [outcomeLabel(o.kind), hm(new Date(o.time).getTime()), clinicLocale(new Date(o.time), undefined, 'date'), o.doctor].filter(Boolean).join(' · ') : null]);
   }
   const scales: string[] = [];
   for (const p of parts) for (const s of p.m.scales) {
@@ -162,6 +160,6 @@ export function buildEnoteShiftSummary(cur: PrintSheetModel, prev: PrintSheetMod
 
 /** 12:00–20:59 — дневная смена (идёт или только сдаётся), иначе ночная. */
 export function defaultShift(now: Date): Half {
-  const h = now.getHours();
+  const h = clinicClock(now).getHours();
   return h >= 12 && h < 21 ? 0 : 1;
 }

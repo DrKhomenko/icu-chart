@@ -30,7 +30,7 @@ describe('отметка препарата в один тап и дроби', (
 
   it('все быстрые дроби разбираются и учитываются в списании', async () => {
     const values = [1 / 8, 1 / 6, 1 / 4, 1 / 3, 1 / 2, 3 / 4, 1];
-    const time = new Date('2026-12-24T13:00:00').toISOString();
+    const time = new Date('2026-12-24T13:00:00+03:00').toISOString();
     for (let i = 0; i < MARK_FRACTIONS.length; i++) {
       const f = MARK_FRACTIONS[i];
       expect(parseTabQty(f)).toBeCloseTo(values[i], 10);
@@ -58,7 +58,7 @@ describe('отметка препарата в один тап и дроби', (
     const day = { ...emptyDay('p1', '2026-12-24'), id: 'd1' };
     const render = (r: Prescription) => renderToStaticMarkup(createElement(MarkSheet, {
       day, task: { kind: 'rx', rowId: r.id, slot: 0 }, rxs: [r], events: [], weightKg: null,
-      now: new Date('2026-12-24T12:05:00'), win: null, onClose: () => {}, onNext: () => {},
+      now: new Date('2026-12-24T12:05:00+03:00'), win: null, onClose: () => {}, onNext: () => {},
     }));
     const html = render(rx());
     expect(html).toContain('✓ Выполнено · 1/6 таб');

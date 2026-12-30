@@ -31,13 +31,13 @@ describe('single-parameter entry and void', () => {
     await db.days.add(day);
 
     // Prior hour measurement for temp & pulse (must NOT be carried forward into slot 2)
-    await saveSingleMon({ day, rowId: 'temp', slot: 0, value: '38,4', authorInitials: 'АК', time: new Date('2026-12-22T12:05:00') });
-    await saveSingleMon({ day, rowId: 'pulse', slot: 0, value: '110', authorInitials: 'АК', time: new Date('2026-12-22T12:05:00') });
+    await saveSingleMon({ day, rowId: 'temp', slot: 0, value: '38,4', authorInitials: 'АК', time: new Date('2026-12-22T12:05:00+03:00') });
+    await saveSingleMon({ day, rowId: 'pulse', slot: 0, value: '110', authorInitials: 'АК', time: new Date('2026-12-22T12:05:00+03:00') });
     // Existing sibling measurement at slot 2
-    await saveSingleMon({ day, rowId: 'rr', slot: 2, value: '24', authorInitials: 'АК', time: new Date('2026-12-22T14:05:00') });
+    await saveSingleMon({ day, rowId: 'rr', slot: 2, value: '24', authorInitials: 'АК', time: new Date('2026-12-22T14:05:00+03:00') });
 
     // Single-parameter entry for temp at slot 2
-    const saved = await saveSingleMon({ day, rowId: 'temp', slot: 2, value: '38,9', authorInitials: 'ВР', time: new Date('2026-12-22T14:10:00') });
+    const saved = await saveSingleMon({ day, rowId: 'temp', slot: 2, value: '38,9', authorInitials: 'ВР', time: new Date('2026-12-22T14:10:00+03:00') });
     expect(saved.carried).toBe(false);
     expect(saved.rowId).toBe('temp');
     expect(saved.slot).toBe(2);
@@ -68,7 +68,7 @@ describe('single-parameter entry and void', () => {
     const all = await db.events.where('patientDayId').equals(day.id).toArray();
     const sheet = buildPrintSheet({
       day, patient: undefined, rxs: [], events: all, infEvents: [], outcome: null,
-      now: new Date('2026-12-22T15:00:00'), generatedAt: new Date('2026-12-22T15:00:00'), defaultWindow: null,
+      now: new Date('2026-12-22T15:00:00+03:00'), generatedAt: new Date('2026-12-22T15:00:00+03:00'), defaultWindow: null,
     });
     // Voided temp row has no remaining entries so filterEmptyPrintRows omits it completely
     expect(sheet.gridRows.find(r => r.id === 'mon-temp')).toBeUndefined();
@@ -144,7 +144,7 @@ describe('urination and diuresis', () => {
 
     const sheet = buildPrintSheet({
       day: emptyDay('p1', '2026-12-22'), patient: undefined, rxs: [], events, infEvents: [], outcome: null,
-      now: new Date('2026-12-22T19:00:00'), generatedAt: new Date('2026-12-22T19:00:00'), defaultWindow: null,
+      now: new Date('2026-12-22T19:00:00+03:00'), generatedAt: new Date('2026-12-22T19:00:00+03:00'), defaultWindow: null,
     });
     const row = sheet.gridRows.find(r => r.id === 'mon-urine')!;
     expect(row.cells[2].text).toBe('+');

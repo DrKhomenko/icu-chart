@@ -2,11 +2,11 @@ import { clockIso } from '../core/clock';
 import { useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { addPhoto, db, livePhotos, voidPhoto, type Patient, type PatientDay, type Photo } from '../db/db';
-import { hhmm, hourLabel, SLOTS } from '../core/day';
+import { clinicLocale, hhmm, hourLabel, SLOTS } from '../core/day';
 import { Field, InitialsPicker, Sheet, useInitials, useSaveGuard } from './common';
 import { compressImage } from './photo';
 
-const when = (p: Photo) => `${new Date(p.time).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' })} ${hhmm(p.time)} · ${p.authorInitials}`;
+const when = (p: Photo) => `${clinicLocale(new Date(p.time), { day: '2-digit', month: '2-digit' }, 'date')} ${hhmm(p.time)} · ${p.authorInitials}`;
 
 function Viewer({ photo, onClose, onDeleted }: { photo: Photo; onClose: () => void; onDeleted: () => void }) {
   const [me] = useInitials(); const [ask, setAsk] = useState(false);

@@ -3,7 +3,7 @@ import { clockNow } from '../core/clock';
 import { addEvent, addInfEvent, db, deviceId, nowIso, uuid, type EditLog, type MarkEvent, type PatientDay } from './db';
 import { INF_RATE_ORDER_TYPE, liveOrders, orderTypeOf, timeNear, validateOrderOp, type OrderOp, type OrderView } from '../core/orders';
 import { parseRate, type InfusionView } from '../core/infusion';
-import { hhmm, SLOTS, slotStart } from '../core/day';
+import { clinicClock, hhmm, SLOTS, slotStart } from '../core/day';
 
 const ENTITY = 'разовое назначение';
 
@@ -24,7 +24,7 @@ async function push(day: PatientDay, orderId: string, slot: number, op: OrderOp,
 function log(day: PatientDay, orderId: string, field: string, oldValue: string, newValue: string, by: string, reason?: string): EditLog {
   return { id: uuid(), entity: ENTITY, entityId: orderId, patientDayId: day.id, field, oldValue, newValue, authorInitials: by, at: nowIso(), deviceId: deviceId(), ...(reason ? { reason } : {}) };
 }
-const hhmmOf = (d: Date) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+const hhmmOf = (d: Date) => `${String(clinicClock(d).getHours()).padStart(2, '0')}:${String(clinicClock(d).getMinutes()).padStart(2, '0')}`;
 
 /** Назначить: время внутри часа клетки (по умолчанию начало часа). */
 export async function placeOrder(day: PatientDay, i: { slot: number; type: string; time?: string; note?: string; by: string; infusionId?: string; rate?: string; rateUnit?: string }): Promise<MarkEvent> {

@@ -1,3 +1,4 @@
+import { clinicClock } from './day';
 // Бланк анализов в стиле IDEXX In-House Laboratory: одна модель для экрана и PDF.
 // Нормы берутся только из двух источников: референс, распознанный с бланка прибора и подтверждённый врачом
 // (LabItem.ref), или утверждённая клиникой таблица (reference/lab-norms.json). Своих норм здесь нет.
@@ -135,7 +136,7 @@ const p2 = (n: number) => String(n).padStart(2, '0');
 export function labTimeText(s: string | undefined): string {
   const m = String(s ?? '').match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);
   if (!m) return '';
-  if (/Z$|[+-]\d{2}:?\d{2}$/.test(String(s))) { const d = new Date(String(s)); if (!isNaN(+d)) return p2(d.getDate()) + '.' + p2(d.getMonth() + 1) + '.' + d.getFullYear() + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes()); }
+  if (/Z$|[+-]\d{2}:?\d{2}$/.test(String(s))) { const d = new Date(String(s)); if (!isNaN(+d)) return p2(clinicClock(d).getDate()) + '.' + p2(clinicClock(d).getMonth() + 1) + '.' + clinicClock(d).getFullYear() + ' ' + p2(clinicClock(d).getHours()) + ':' + p2(clinicClock(d).getMinutes()); }
   return m[3] + '.' + m[2] + '.' + m[1] + ' ' + m[4] + ':' + m[5];
 }
 

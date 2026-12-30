@@ -103,7 +103,7 @@ describe('назначения: «Свой», «Списан» и «Перене
     ).rejects.toThrow(AWAITING_DOCTOR_ERR);
 
     // Нет ложной просрочки и автопереход по часу пропускает строку до подтверждения.
-    const lateNow = new Date(D1 + 'T18:00:00');
+    const lateNow = new Date(D1 + 'T18:00:00' + '+03:00');
     expect(stateOf({ kind: 'rx', rowId: copy.id, slot: 2 }, d1, [copy], [], lateNow, null)).toBe('planned');
     const other = makeCourseRx(d1, { drug: 'Спазган', slots: [2] });
     expect(nextRxInHour({ kind: 'rx', rowId: other.id, slot: 2 }, d1, [other, copy], [], lateNow, null)).toBeNull();
@@ -129,7 +129,7 @@ describe('назначения: «Свой», «Списан» и «Перене
     const rWait = makeCourseRx(d0, { drug: 'Дексаметазон', awaitingDoctorConfirm: true });
     const m = buildPrintSheet({
       day: d0, patient: p, rxs: [rOwn, rBill, rWait], events: [], infEvents: [], outcome: null,
-      now: new Date(D0 + 'T16:00:00'), generatedAt: new Date(D0 + 'T16:00:00'), defaultWindow: null,
+      now: new Date(D0 + 'T16:00:00' + '+03:00'), generatedAt: new Date(D0 + 'T16:00:00' + '+03:00'), defaultWindow: null,
     });
     const rows = m.gridRows.filter(r => r.kind === 'rx');
     expect(rows.find(r => r.id === 'rx-' + rOwn.id)?.sub).toContain('Свой');

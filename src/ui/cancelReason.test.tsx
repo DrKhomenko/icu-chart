@@ -108,7 +108,7 @@ import { syncOnce } from '../sync/engine';
 import { compareVersions, type RemoteRow } from '../sync/core';
 import type { SyncClient } from '../sync/client';
 
-const at = (hm: string, date = '2026-12-30') => new Date(date + 'T' + hm + ':00').toISOString();
+const at = (hm: string, date = '2026-12-30') => new Date(date + 'T' + hm + ':00' + '+03:00').toISOString();
 const now = new Date(at('22:30'));
 type Reason = 'entered_in_error' | 'discontinued';
 const label: Record<Reason, string> = { entered_in_error: 'Назначено ошибочно', discontinued: 'Отменено врачом' };

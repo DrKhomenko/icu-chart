@@ -10,7 +10,7 @@ import type { OutcomeKind } from '../core/outcome';
 import type { InfKind } from '../core/infusion';
 import { currentOutcome, inCurrentEpisode, isLethalOutcome, outcomeLabel, validateOutcome } from '../core/outcome';
 import { buildInfusions } from '../core/infusion';
-import { admitStart, dayKeyFor, hhmm, hourLabel, slotStart } from '../core/day';
+import { clinicLocale, admitStart, dayKeyFor, hhmm, hourLabel, slotStart } from '../core/day';
 import { MON_ROW_BY_ID } from '../core/rows';
 import { clockIso, clockNow, clockNowMs } from '../core/clock';
 import { diffNorms, emptyNorms, flagsFor, groupOf, type Flag, type NormSet, type NormsData } from '../core/norms';
@@ -1065,7 +1065,7 @@ async function lateEntryFor(ev: MarkEvent): Promise<MarkEvent['lateEntry']> {
 }
 export function lateEntryText(e: { lateEntry?: { savedAt: string; by: string } | null } | null | undefined): string {
   if (!e?.lateEntry) return '';
-  const hm = new Date(e.lateEntry.savedAt).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+  const hm = clinicLocale(new Date(e.lateEntry.savedAt), { hour: '2-digit', minute: '2-digit' }, 'time');
   return 'внесено позже · ' + hm + (e.lateEntry.by ? ' · ' + e.lateEntry.by : '');
 }
 

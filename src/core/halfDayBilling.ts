@@ -6,7 +6,7 @@ import { buildInfusions, infusionTotal } from './infusion';
 import { enoteDrugOf } from './enoteDrugMap';
 import { parseTabQty, isTabletUnit } from './tablets';
 import { givenVolume, rxVolume } from './volume';
-import { slotStart } from './day';
+import { clinicAt, slotStart } from './day';
 import { hhmm } from './day';
 import { rxParts } from './lists';
 
@@ -14,8 +14,7 @@ export type Half = 0 | 1;
 /** Смены врачей: дневная 09:00–19:00 календарного дня листа, ночная 19:00–09:00 следующего утра.
  *  Утро 09:00–12:00 дневной смены лежит на предыдущем листе ОРИТ (сутки листа с 12:00). */
 export function halfRange(dayKey: string, half: Half): { from: Date; to: Date; label: string } {
-  const noon = slotStart(dayKey, 0);
-  const at = (dayOffset: number, hour: number) => { const d = new Date(noon); d.setDate(d.getDate() + dayOffset); d.setHours(hour, 0, 0, 0); return d; };
+  const at = (dayOffset: number, hour: number) => clinicAt(dayKey, dayOffset, hour);
   return half === 0
     ? { from: at(0, 9), to: at(0, 19), label: 'Дневная смена · 09:00–19:00' }
     : { from: at(0, 19), to: at(1, 9), label: 'Ночная смена · 19:00–09:00' };

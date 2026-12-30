@@ -1,3 +1,4 @@
+import { fromLocalInput } from './timeinput';
 import { labKindShort, type LabKind } from './labCatalog';
 // Анализы по фото/тексту: разбор строк бланка анализатора. Своих норм, пересчётов единиц и порогов здесь нет:
 // всё, что показываем, напечатано на бланке (референс и метка H/L берутся оттуда же).
@@ -234,6 +235,6 @@ export function labItemProblem(i: LabItem): string {
 /** Локальное «ГГГГ-ММ-ДДTЧЧ:ММ» → ISO; пусто или мусор → null. */
 export function stampToIso(local: string): string | null {
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(local)) return null;
-  const d = new Date(local);
+  const d = fromLocalInput(local) ?? new Date(NaN);
   return isNaN(d.getTime()) ? null : d.toISOString();
 }

@@ -1,7 +1,8 @@
 // Катетеры пациента: каждая постановка и снятие — отдельное событие (kind 'catheter') в таблице events.
 // Отдельной таблицы нет, поэтому сервер синхронизации обновлять не нужно. Порогов «сколько стоять» нет.
 import type { MarkEvent } from '../db/db';
-import { slotIndexOf } from './day';
+import { clinicClock, slotIndexOf } from './day';
+import { fromLocalInput } from './timeinput';
 
 export const CATH_SITES = [
   { id: 'cephalic', label: 'передняя', full: 'передняя (v. cephalica)' },
@@ -34,7 +35,7 @@ export function catheterError(f: { size: string; site: string; siteOther?: strin
   if (!f.site) return 'Выберите место';
   if (f.site === 'other' && !(f.siteOther ?? '').trim()) return 'Опишите место';
   if (!f.by.trim()) return 'Кто ставил?';
-  if (!f.at || isNaN(+new Date(f.at))) return 'Дата и время постановки';
+  if (!f.at || !fromLocalInput(f.at)) return 'Дата и время постановки';
   return null;
 }
 
@@ -57,7 +58,7 @@ export function buildCatheters(events: readonly MarkEvent[]): CatheterView[] {
 }
 export const activeCatheters = (cs: CatheterView[], now: Date) => cs.filter(c => !c.removedAt || new Date(c.removedAt) > now);
 
-const ymd = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
+const ymd = (d: Date) => Date.UTC(clinicClock(d).getFullYear(), clinicClock(d).getMonth(), clinicClock(d).getDate());
 /** Номер суток: день постановки — 1-е сутки; считается до снятия (или до «сейчас»). */
 export function catheterDayN(placedAt: string, end: Date | string): number {
   const a = new Date(placedAt), b = new Date(end);
@@ -70,8 +71,8 @@ export function siteText(c: Pick<CatheterView, 'site' | 'siteOther' | 'side'>): 
   return [side, s].filter(Boolean).join(' ');
 }
 const p2 = (n: number) => String(n).padStart(2, '0');
-export const ddmm = (iso: string) => { const d = new Date(iso); return p2(d.getDate()) + '.' + p2(d.getMonth() + 1); };
-export const ddmmhhmm = (iso: string) => { const d = new Date(iso); return ddmm(iso) + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes()); };
+export const ddmm = (iso: string) => { const d = new Date(iso); return p2(clinicClock(d).getDate()) + '.' + p2(clinicClock(d).getMonth() + 1); };
+export const ddmmhhmm = (iso: string) => { const d = new Date(iso); return ddmm(iso) + ' ' + p2(clinicClock(d).getHours()) + ':' + p2(clinicClock(d).getMinutes()); };
 /** «Катетер 22G · лев. передняя · 15.12 · 2-е сутки»; снятый — «… · снят 17.12 · 3 сут.». */
 export function catheterLine(c: CatheterView, now: Date): string {
   const head = ['Катетер ' + (c.size ? c.size + 'G' : ''), siteText(c), ddmm(c.placedAt)].filter(x => x.trim()).map(x => x.trim());

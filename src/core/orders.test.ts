@@ -1,3 +1,4 @@
+import { clinicClock } from './day';
 import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
 import { cancelOrder, completeOrder, placeOrder, reopenOrder, skipOrder } from '../db/orders';
@@ -10,11 +11,11 @@ import { buildPrintSheet } from './print';
 
 const DATE = '2026-11-25';
 // сутки 25.11 12:00 → 26.11 11:00; клетка 2 = 14:00
-const at = (h: number, m = 0) => new Date(2026, 10, 25, h, m);
+const at = (h: number, m = 0) => new Date(Date.UTC(2026, 10, 25, h, m) - 3 * 3600000);
 let seq = 0;
 const ev = (rowId: string, op: string, o: Partial<MarkEvent> & { type?: string; note?: string } = {}): MarkEvent => ({
   id: `e${++seq}`, patientDayId: 'd', kind: 'order', rowId, slot: 2, time: at(14).toISOString(), value: null, status: 'done',
-  authorInitials: 'АК', createdAt: new Date(2026, 10, 25, 13, 0, seq).toISOString(), deviceId: 'dev',
+  authorInitials: 'АК', createdAt: new Date(Date.UTC(2026, 10, 25, 13, 0, seq) - 3 * 3600000).toISOString(), deviceId: 'dev',
   order: { op: op as never, ...(o.type ? { type: o.type } : {}), ...(o.note ? { note: o.note } : {}) },
   ...(o.time ? { time: o.time } : {}), ...(o.status ? { status: o.status } : {}), ...(o.reason ? { reason: o.reason } : {}), ...(o.authorInitials ? { authorInitials: o.authorInitials } : {}),
 });
@@ -122,18 +123,18 @@ describe('разовые назначения: запись в базу', () => 
     await placeOrder(d, { slot: 2, type: 'labs', note: 'газы крови', by: 'АК' });
     let o = await view(d);
     expect(o).toMatchObject({ type: 'labs', slot: 2, note: 'газы крови', orderedBy: 'АК', status: 'open' });
-    expect(o.plannedAt.getHours()).toBe(14);
+    expect(clinicClock(o.plannedAt).getHours()).toBe(14);
     expect(Math.abs(o.orderedAt.getTime() - Date.now())).toBeLessThan(5000);
     await completeOrder(d, o, { time: '14:40', by: 'ИП' });
     o = await view(d);
     expect(o).toMatchObject({ status: 'done', doneBy: 'ИП' });
-    expect(o.doneAt!.getHours()).toBe(14); expect(o.doneAt!.getMinutes()).toBe(40);
+    expect(clinicClock(o.doneAt!).getHours()).toBe(14); expect(clinicClock(o.doneAt!).getMinutes()).toBe(40);
     expect(o.orderedBy).toBe('АК');
   });
   it('назначение на минуты внутри часа клетки; вне часа — ошибка', async () => {
     const d = await fresh();
     await placeOrder(d, { slot: 2, type: 'reassess', time: '14:30', by: 'АК' });
-    expect((await view(d)).plannedAt.getMinutes()).toBe(30);
+    expect(clinicClock((await view(d)).plannedAt).getMinutes()).toBe(30);
     await expect(placeOrder(d, { slot: 2, type: 'reassess', time: '15:10', by: 'АК' })).rejects.toThrow('внутри часа');
     expect(await list(d)).toHaveLength(1);
   });

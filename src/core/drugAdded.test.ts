@@ -25,7 +25,7 @@ describe('инициалы при добавлении препарата в с�
   it('новый препарат получает инициалы и время; старые записи не трогаются', () => {
     const prev = [{ name: 'Старый' }];
     const next = parseDrugs([{ name: 'Старый', concentration: '10' }, { name: 'Новый', concentration: '5' }]);
-    const at = new Date(2026, 11, 10, 15, 0).toISOString();
+    const at = new Date(Date.UTC(2026, 11, 10, 15, 0) - 3 * 3600000).toISOString();
     const st = stampNewDrugs(next, prev, new Map([['новый', ' АК ']]), at);
     expect(st.missing).toEqual([]);
     const old = st.drugs.find(d => d.name === 'Старый')!;
@@ -52,7 +52,7 @@ describe('инициалы при добавлении препарата в с�
   });
 
   it('разбор справочника сохраняет addedBy/addedAt, а без них не дописывает', () => {
-    const at = new Date(2026, 11, 10).toISOString();
+    const at = new Date(Date.UTC(2026, 11, 10) - 3 * 3600000).toISOString();
     const [a, b] = parseDrugs([{ name: 'А', addedBy: 'ИП', addedAt: at }, { name: 'Б' }]);
     expect(a.addedBy).toBe('ИП'); expect(a.addedAt).toBe(at);
     expect('addedBy' in b).toBe(false); expect('addedAt' in b).toBe(false);
@@ -60,7 +60,7 @@ describe('инициалы при добавлении препарата в с�
 
   it('сохранение через редактор: поля лежат в версии списка, экспорт справочника их содержит', async () => {
     await db.refSets.clear();
-    const at = new Date(2026, 11, 10, 15, 0).toISOString();
+    const at = new Date(Date.UTC(2026, 11, 10, 15, 0) - 3 * 3600000).toISOString();
     const drugs = stampNewDrugs(parseDrugs([{ name: 'Новый' }]), [], new Map([['новый', 'АК']]), at).drugs;
     await applyReference({ drugs }, 'АК');
     const stored = await refList('drugs');
@@ -75,7 +75,7 @@ describe('инициалы при добавлении препарата в с�
 
   it('резервная копия и синхронизация переносят addedBy/addedAt', async () => {
     await db.refSets.clear();
-    const at = new Date(2026, 11, 10, 15, 0).toISOString();
+    const at = new Date(Date.UTC(2026, 11, 10, 15, 0) - 3 * 3600000).toISOString();
     await applyReference({ drugs: stampNewDrugs(parseDrugs([{ name: 'Новый' }]), [], new Map([['новый', 'АК']]), at).drugs }, 'АК');
     const sets = await db.refSets.toArray();
     const bk = parseBackup(JSON.stringify(buildBackup({ refSets: sets as unknown as Rec[] }, { exportedAt: at, deviceId: 'd', includePhotos: false })));
@@ -96,7 +96,7 @@ describe('инициалы при добавлении препарата в с�
   });
 
   it('подпись «добавил АБ · 10.12.2026»; у старых записей подписи нет', () => {
-    const at = new Date(2026, 11, 10, 14, 30).toISOString();
+    const at = new Date(Date.UTC(2026, 11, 10, 14, 30) - 3 * 3600000).toISOString();
     expect(addedByCaption({ addedBy: 'АБ', addedAt: at })).toBe('добавил АБ · 10.12.2026');
     expect(addedByCaption({})).toBe('');
     expect(addedByCaption({ addedBy: ' ' , addedAt: at })).toBe('');

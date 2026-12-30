@@ -1,7 +1,7 @@
 import { clockNow } from '../core/clock';
 import { useMemo, useState } from 'react';
 import { addEvent, type MarkEvent, type PatientDay } from '../db/db';
-import { slotIndexOf } from '../core/day';
+import { clinicLocale, slotIndexOf } from '../core/day';
 import {
   DOCTOR_DECIDES, FGS_ATTRIBUTION, MGCS_CAT_FOOTNOTE,
   eventSummary, formatTotal, patientSpecies, resultDetails, scaleById, scalesForSpecies, scoreAssessment, severityTone,
@@ -41,7 +41,7 @@ export function ScaleListCard({ species, events, locked, onNew, onOpen }: {
           <button key={e.id} className={`scaleitem ${voided ? 'cx' : ''}`} onClick={() => onOpen(e)}>
             <div className="row1">
               <b>{sc?.name_ru ?? e.rowId}</b>
-              <span className="muted">{new Date(e.time).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} · {e.authorInitials}</span>
+              <span className="muted">{clinicLocale(new Date(e.time), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} · {e.authorInitials}</span>
             </div>
             <div className={voided ? 'muted' : ''}>{voided ? `отменено · ${typeof e.value === 'string' ? e.value : ''}` : (typeof e.value === 'string' ? e.value : '')}</div>
           </button>

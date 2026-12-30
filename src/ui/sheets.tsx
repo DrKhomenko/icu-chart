@@ -10,7 +10,7 @@ import { addEvent, addStatusNote, voidStatusNote, db, nowIso, saveSingleMon, upd
 import { calcDiuresisMlKgH, formatUrineValue, parseUrine, prevUrineSlot } from '../core/urine';
 import { applyCourseEdit, rxsOnDay, cancelCourseFrom, confirmRxByDoctor, ensureCoursesForPatient, setRxBilled } from '../db/courseApply';
 import { COURSE_MAX, COURSE_PRESETS, courseCounterText, isMultiDayCourse, parseCourseInput, slotsToClockHours } from '../core/course';
-import { HOURS, hhmm, hourLabel, SLOTS, slotStart, slotsEvery, slotIndexOf } from '../core/day';
+import { clinicNear, clinicLocale, HOURS, hhmm, hourLabel, SLOTS, slotStart, slotsEvery, slotIndexOf } from '../core/day';
 import { MON_ROWS, MON_ROW_BY_ID, SPECIES, STATUSES } from '../core/rows';
 import { isEmptyValue, previousValues, type MonValue } from '../core/carry';
 import { errorText } from './errorText';
@@ -134,13 +134,7 @@ export function ShiftCommentCard({ day }: { day: Pick<PatientDay, 'id' | 'date' 
 function normTime(x: string): string { const d = x.replace(/\D/g, '').slice(0, 4); return d.length > 2 ? `${d.slice(0, d.length - 2)}:${d.slice(-2)}` : d; }
 /** «ЧЧ:ММ» внутри суток листа: ближайшее к клетке время. */
 export function timeNearSlot(dayKey: string, slot: number, hm: string): Date {
-  const base = slotStart(dayKey, slot);
-  const [h, m] = hm.split(':').map(Number);
-  const d = new Date(base); d.setHours(h || 0, m || 0, 0, 0);
-  const diff = d.getTime() - base.getTime();
-  if (diff > 12 * 3600000) d.setDate(d.getDate() - 1);
-  if (diff < -12 * 3600000) d.setDate(d.getDate() + 1);
-  return d;
+  return clinicNear(slotStart(dayKey, slot), hm);
 }
 
 export function HeaderSheet({ day, patient, onClose }: { day: PatientDay; patient?: Patient; onClose: () => void }) {
@@ -426,7 +420,7 @@ export function RxSheet({ day, rx, species, weightKg, onClose }: { day: PatientD
   const cancelRx = async (reason: CancelReason) => { if (!rx) return; await cancelCourseFrom(rx, day, me, undefined, reason); onClose(); };
   return (
     <Sheet title={rx ? rx.drug : 'Новое назначение'} onClose={onClose}>
-      {rx?.cancelledAt && <div className="info" style={{ marginBottom: 12 }}>Отменено {new Date(rx.cancelledAt).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} · {rx.cancelledBy}</div>}
+      {rx?.cancelledAt && <div className="info" style={{ marginBottom: 12 }}>Отменено {clinicLocale(new Date(rx.cancelledAt), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} · {rx.cancelledBy}</div>}
       {rx?.awaitingDoctorConfirm && !rx.cancelledAt && (
         <div className="rx-confirm-box" style={{ marginBottom: 12 }}>
           <div><b>Ждёт подтверждения врача</b><div className="muted small">Назначение перенесено с прошлого дня. Выполнение заблокировано до подтверждения.</div></div>
@@ -881,7 +875,7 @@ export function ProcSheet({ day, rx, onClose }: { day: PatientDay; rx?: Prescrip
   const cancelProc = async (reason: CancelReason) => { if (!rx) return; await cancelCourseFrom(rx, day, me, undefined, reason); onClose(); };
   return (
     <Sheet title={rx ? rx.drug : 'Новая манипуляция'} onClose={onClose}>
-      {rx?.cancelledAt && <div className="info" style={{ marginBottom: 12 }}>Отменено {new Date(rx.cancelledAt).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} · {rx.cancelledBy}</div>}
+      {rx?.cancelledAt && <div className="info" style={{ marginBottom: 12 }}>Отменено {clinicLocale(new Date(rx.cancelledAt), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} · {rx.cancelledBy}</div>}
       <div className="muted small" style={{ margin: '0 2px 6px' }}>Быстрый выбор</div>
       <div className="seg wrap" style={{ marginBottom: 12 }}>
         {PROCEDURE_PRESETS.map(p => (

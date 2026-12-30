@@ -1,10 +1,11 @@
+import { clinicClock } from './day';
 import { describe, expect, it } from 'vitest';
 import type { InfEvent, MarkEvent, Prescription } from '../db/db';
 import { emptyDraft, givenDrugs, halfDayText, halfRange, infusionsInHalf, needsLineHint } from './halfDayBilling';
 import { halfDayConsumables } from './halfDayBilling';
 
 const D = '2026-12-24';
-const t = (day: string, hm: string) => new Date(`${day}T${hm}:00`).toISOString();
+const t = (day: string, hm: string) => new Date((`${day}T${hm}:00`) + '+03:00').toISOString();
 const rx = (id: string, o: Partial<Prescription> = {}): Prescription => ({
   id, patientDayId: 'd1', drug: 'Препарат ' + id, concentration: '', concUnit: '', doseMgKg: '', route: 'в/в', frequency: '', slots: [], windowMin: null,
   prescribedBy: 'АХ', createdAt: t(D, '12:00'), deviceId: 't', cancelledAt: null, cancelledBy: null, ...o,
@@ -20,11 +21,11 @@ describe('списание за смену', () => {
     const a = halfRange(D, 0), b = halfRange(D, 1);
     expect(a.label).toBe('Дневная смена · 09:00–19:00');
     expect(b.label).toBe('Ночная смена · 19:00–09:00');
-    expect(a.from.getHours()).toBe(9);
-    expect(a.to.getHours()).toBe(19);
+    expect(clinicClock(a.from).getHours()).toBe(9);
+    expect(clinicClock(a.to).getHours()).toBe(19);
     expect(b.from.getTime()).toBe(a.to.getTime());
-    expect(b.to.getHours()).toBe(9);
-    expect(b.to.getDate()).toBe(25);
+    expect(clinicClock(b.to).getHours()).toBe(9);
+    expect(clinicClock(b.to).getDate()).toBe(25);
   });
   it('утро 09:00–12:00 с предыдущего листа входит в дневную смену, а 09:00 следующего утра — уже нет', () => {
     const rxs = [rx('m'), rx('n')];

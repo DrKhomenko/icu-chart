@@ -1,3 +1,4 @@
+import { clinicLocale } from '../core/day';
 /**
  * Черновики форм ввода (лист ОРИТ).
  * Всё, что вводится в листе (поля, выбранные кнопки-чипы), сразу пишется в localStorage этого устройства.
@@ -182,7 +183,7 @@ export function listDrafts(scope: string): { key: string; t: number }[] {
   return out.sort((a, b) => b.t - a.t);
 }
 
-export const hhmm = (t: number) => new Date(t).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+export const hhmm = (t: number) => clinicLocale(new Date(t), { hour: '2-digit', minute: '2-digit' }, 'time');
 
 /** Кнопка, после которой лист обычно закрывается с записью в карту. */
 export function isSaveButton(b: HTMLElement): boolean {

@@ -9,7 +9,7 @@ import { buildSummary } from '../core/summary';
 import { buildPrintSheet } from '../core/print';
 import { buildEnoteShiftSummary } from '../core/enoteShift';
 
-const at = (h: number, m = 0) => new Date(2026, 11, 1, h, m);
+const at = (h: number, m = 0) => new Date(Date.UTC(2026, 11, 1, h, m) - 3 * 3600000);
 const make = () => createPatientDay({ code: '', name: 'Тест', species: 'собака' }, '2026-12-01', {});
 beforeEach(async () => { vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(at(14, 20)); await db.delete(); await db.open(); });
 afterEach(() => { vi.useRealTimers(); });

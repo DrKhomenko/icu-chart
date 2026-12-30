@@ -19,7 +19,7 @@ describe('выгрузка и восстановление базы', () => {
   it('выгружает все таблицы; фото только по галочке; служебные таблицы и токены не попадают', async () => {
     const day = await seed();
     await updateSyncSettings({ refreshToken: 'SECRET-TOKEN', email: 'clinic@example.com' });
-    const a = await exportBackup(false, new Date(2026, 10, 27, 9, 0));
+    const a = await exportBackup(false, new Date(Date.UTC(2026, 10, 27, 9, 0) - 3 * 3600000));
     expect(a.file.schemaVersion).toBe(6);
     expect(a.file.tables.patients!.length).toBeGreaterThan(0);
     expect(a.file.tables.events!.some(e => e.patientDayId === day.id)).toBe(true);

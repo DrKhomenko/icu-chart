@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { admitStart, dayDisplayStart, dayKeyFor, ruDate, visibleSlots, hourRowOffset } from './day';
 import { createNextDay, createPatientDay, db } from '../db/db';
 
-const at = (d: number, h: number, m: number) => new Date(2026, 11, d, h, m);
+const at = (d: number, h: number, m: number) => new Date(Date.UTC(2026, 11, d, h, m) - 3 * 3600000);
 
 describe('День 1 с часа создания карты', () => {
   it('09:30 28.12 → сутки 27.12, startSlot 21, на экране настоящая дата 28.12, клетки 9, 10, 11', () => {

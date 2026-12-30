@@ -6,7 +6,7 @@ import { countPatientRecords } from '../core/duplicates';
 import { plural } from '../core/compute';
 import { OUTCOMES, CONSENT_TEXT, outcomeLabel, validateOutcome, type OutcomeKind } from '../core/outcome';
 import { buildInfusions, fmtMl, INF_UNITS, infusionTotal, outsideDayText, rateText, type DayWindow, stepVisibleOnDay, validateStep, type InfKind, type InfusionView } from '../core/infusion';
-import { dayStart, hhmm, hourLabel, nextDayKey, ruDate, SLOTS, slotIndexOf } from '../core/day';
+import { clinicClock, dayStart, hhmm, hourLabel, nextDayKey, ruDate, SLOTS, slotIndexOf } from '../core/day';
 import { infRateMarkerText, isInfRateOrder, liveOrders, type OrderView } from '../core/orders';
 import { applyScheduledInfusionRate, cancelInfusionRatePlans, cancelOrder, scheduleInfusionRate } from '../db/orders';
 import { fromLocalInput, toLocalInput } from '../core/timeinput';
@@ -15,7 +15,7 @@ import { drugDoseHint } from '../core/reference';
 import { Field, Sheet, StaffPick, useInitials, useRefList, useSaveGuard } from './common';
 import { MeLine, NeedInitials } from './sheets';
 
-const fmtDT = (iso: string | number) => { const d = new Date(iso); return `${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')} ${hhmm(d)}`; };
+const fmtDT = (iso: string | number) => { const d = new Date(iso); return `${String(clinicClock(d).getDate()).padStart(2, '0')}.${String(clinicClock(d).getMonth() + 1).padStart(2, '0')} ${hhmm(d)}`; };
 
 /** Исход: запись (выписан / переведён / умер / эвтаназия) или, если он уже есть, — просмотр и отмена как исправление. */
 export function OutcomeSheet({ day, patient, outcome, onArchived, onClose }: { day: PatientDay; patient?: Patient; outcome: Outcome | null; onArchived?: () => void; onClose: () => void }) {

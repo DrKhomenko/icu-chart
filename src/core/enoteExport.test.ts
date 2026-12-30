@@ -3,8 +3,8 @@ import type { InfEvent, MarkEvent, Outcome, Patient, PatientDay, Prescription } 
 import { buildPrintSheet } from './print';
 import { buildEnoteBillingSummary, buildEnoteDaySummary } from './enoteExport';
 
-const ISO = '2026-11-27T15:00:00';
-const NOW = new Date('2026-11-28T10:30:00');
+const ISO = '2026-11-27T15:00:00+03:00';
+const NOW = new Date('2026-11-28T10:30:00+03:00');
 const day: PatientDay = {
   id: 'd1', patientId: 'p1', date: '2026-11-27', hospitalDay: '2', doctor: 'Тест',
   problems: '', status: '', attention: '', normGroup: 'dog',
@@ -20,7 +20,7 @@ const rx = (o: Partial<Prescription>): Prescription => ({
   cancelledAt: null, cancelledBy: null, ...o,
 });
 const ev = (o: Partial<MarkEvent> & Pick<MarkEvent, 'kind' | 'rowId' | 'slot'>): MarkEvent => ({
-  id: o.id ?? 'e-' + o.kind + '-' + o.rowId + '-' + o.slot, patientDayId: 'd1', time: '2026-11-27T14:05:00', value: null,
+  id: o.id ?? 'e-' + o.kind + '-' + o.rowId + '-' + o.slot, patientDayId: 'd1', time: '2026-11-27T14:05:00+03:00', value: null,
   status: 'done', authorInitials: 'АК', createdAt: ISO, deviceId: 't', ...o,
 });
 const inf = (id: string, kind: InfEvent['kind'], time: string): InfEvent => ({
@@ -46,12 +46,12 @@ describe('выписка суток для E-note', () => {
       ev({ kind: 'mon', rowId: 'temp', slot: 4, value: '39,4' }),
       ev({ kind: 'mon', rowId: 'urine', slot: 2, value: '50 мл' }),
       ev({ kind: 'mon', rowId: 'urine', slot: 6, value: '70 мл' }),
-      ev({ kind: 'note', rowId: 'status', slot: 0, time: '2026-11-27T13:10:00', note: 'спокоен, ест' }),
-      ev({ id: 'x1', kind: 'rx', rowId: 'a', slot: 2, time: '2026-11-27T14:05:00' }),
-      ev({ id: 'x2', kind: 'rx', rowId: 'b', slot: 2, time: '2026-11-27T14:10:00' }),
+      ev({ kind: 'note', rowId: 'status', slot: 0, time: '2026-11-27T13:10:00+03:00', note: 'спокоен, ест' }),
+      ev({ id: 'x1', kind: 'rx', rowId: 'a', slot: 2, time: '2026-11-27T14:05:00+03:00' }),
+      ev({ id: 'x2', kind: 'rx', rowId: 'b', slot: 2, time: '2026-11-27T14:10:00+03:00' }),
     ];
-    const infEvents = [inf('i1', 'start', '2026-11-27T12:00:00'), inf('i2', 'pause', '2026-11-27T14:00:00'), inf('i3', 'resume', '2026-11-27T15:00:00')];
-    const outcome: Outcome = { id: 'o', patientId: 'p1', patientDayId: 'd1', kind: 'discharged', time: '2026-11-28T10:00:00', doctor: 'Тест', ownerConsent: false, authorInitials: 'АК', createdAt: ISO, deviceId: 't', cancelledRxIds: [], stopEventIds: [] };
+    const infEvents = [inf('i1', 'start', '2026-11-27T12:00:00+03:00'), inf('i2', 'pause', '2026-11-27T14:00:00+03:00'), inf('i3', 'resume', '2026-11-27T15:00:00+03:00')];
+    const outcome: Outcome = { id: 'o', patientId: 'p1', patientDayId: 'd1', kind: 'discharged', time: '2026-11-28T10:00:00+03:00', doctor: 'Тест', ownerConsent: false, authorInitials: 'АК', createdAt: ISO, deviceId: 't', cancelledRxIds: [], stopEventIds: [] };
     const s = buildEnoteDaySummary(sheet({ rxs, events, infEvents, outcome }), day.date);
     expect(s).toMatch(/вес 10/);
     expect(s).toMatch(/13:10 — .*спокоен, ест · АК/);

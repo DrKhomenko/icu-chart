@@ -1,3 +1,4 @@
+import { clinicClock } from './day';
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { applyReturn, cancelAnesthesia, fixAnesthesia, patientSnapshot, planAnesthesia, restoreAnesthesia } from '../db/anesthesia';
@@ -10,11 +11,11 @@ import { compareVersions, type RemoteRow } from '../sync/core';
 import type { SyncClient } from '../sync/client';
 
 const DATE = '2026-12-08'; // сутки 08.12 12:00 → 09.12 11:00
-const at = (h: number, m = 0, d = 8) => new Date(2026, 11, d, h, m);
+const at = (h: number, m = 0, d = 8) => new Date(Date.UTC(2026, 11, d, h, m) - 3 * 3600000);
 let seq = 0;
 const ev = (linkId: string, meta: AnesMeta, o: Partial<MarkEvent> = {}): MarkEvent => ({
   id: `a${++seq}`, patientDayId: 'd1', kind: 'anesthesia', rowId: linkId, slot: 0, time: at(13).toISOString(), value: null, status: 'done',
-  authorInitials: 'АК', createdAt: new Date(2026, 11, 8, 13, 0, seq).toISOString(), deviceId: 'dev', anesthesia: meta, ...o,
+  authorInitials: 'АК', createdAt: new Date(Date.UTC(2026, 11, 8, 13, 0, seq) - 3 * 3600000).toISOString(), deviceId: 'dev', anesthesia: meta, ...o,
 });
 const plan = (id = 'L1', o: Partial<MarkEvent> = {}) => ev(id, { v: 1, op: 'plan', patient: { name: 'Мурка', species: 'кошка', weightKg: '4.2' }, patientId: 'p1', dayDate: DATE, src: 'icu' }, o);
 const sync = (id: string, startAt: string | null | undefined, endAt: string | null | undefined, extra: Partial<AnesMeta> = {}) =>
@@ -70,11 +71,11 @@ describe('анестезия на сетке суток', () => {
     expect(pl.planned).toBe(true); expect(pl.fromMs).toBe(at(13).getTime());
   });
   it('через 12:00: обрезается на обоих листах и видна на обоих', () => {
-    const v = run(new Date(2026, 11, 9, 11, 30), new Date(2026, 11, 9, 12, 45), new Date(2026, 11, 9, 11, 0));
+    const v = run(new Date(Date.UTC(2026, 11, 9, 11, 30) - 3 * 3600000), new Date(Date.UTC(2026, 11, 9, 12, 45) - 3 * 3600000), new Date(Date.UTC(2026, 11, 9, 11, 0) - 3 * 3600000));
     const first = segmentOnDay(v, DATE, at(20, 0, 9))!, second = segmentOnDay(v, '2026-12-09', at(20, 0, 9))!;
-    expect(first).toMatchObject({ cutL: false, cutR: true }); expect(first.toMs).toBe(new Date(2026, 11, 9, 12, 0).getTime());
-    expect(second).toMatchObject({ cutL: true, cutR: false }); expect(second.fromMs).toBe(new Date(2026, 11, 9, 12, 0).getTime());
-    const evs = [plan('L1', { time: new Date(2026, 11, 9, 11).toISOString() }), sync('L1', new Date(2026, 11, 9, 11, 30).toISOString(), new Date(2026, 11, 9, 12, 45).toISOString())];
+    expect(first).toMatchObject({ cutL: false, cutR: true }); expect(first.toMs).toBe(new Date(Date.UTC(2026, 11, 9, 12, 0) - 3 * 3600000).getTime());
+    expect(second).toMatchObject({ cutL: true, cutR: false }); expect(second.fromMs).toBe(new Date(Date.UTC(2026, 11, 9, 12, 0) - 3 * 3600000).getTime());
+    const evs = [plan('L1', { time: new Date(Date.UTC(2026, 11, 9, 11) - 3 * 3600000).toISOString() }), sync('L1', new Date(Date.UTC(2026, 11, 9, 11, 30) - 3 * 3600000).toISOString(), new Date(Date.UTC(2026, 11, 9, 12, 45) - 3 * 3600000).toISOString())];
     expect(anesForDay(evs, new Set(['d1']), DATE, at(20, 0, 9))).toHaveLength(1);
     expect(anesForDay(evs, new Set(['d1']), '2026-12-10', at(20, 0, 10))).toHaveLength(0);
   });
@@ -125,7 +126,7 @@ describe('запись в базу: запрос, правка, убрать, в
     const d = await mk();
     const p = (await db.patients.get(d.patientId))!;
     expect(patientSnapshot(p, d, [])).toEqual({ name: 'Мурка', species: 'кошка', code: 'K-17', age: '≈ 3 г.' });
-    const w = (v: string, t: number, status: MarkEvent['status'] = 'done'): MarkEvent => ({ id: `w${t}`, patientDayId: d.id, kind: 'weight', rowId: 'weight', slot: 0, time: at(13).toISOString(), value: v, status, authorInitials: 'АК', createdAt: new Date(2026, 11, 8, 13, t).toISOString(), deviceId: 'x' });
+    const w = (v: string, t: number, status: MarkEvent['status'] = 'done'): MarkEvent => ({ id: `w${t}`, patientDayId: d.id, kind: 'weight', rowId: 'weight', slot: 0, time: at(13).toISOString(), value: v, status, authorInitials: 'АК', createdAt: new Date(Date.UTC(2026, 11, 8, 13, t) - 3 * 3600000).toISOString(), deviceId: 'x' });
     expect(patientSnapshot(p, { ...d, allergies: 'пенициллин' }, [w('4,0', 1), w('4,2', 2), w('9', 3, 'void')])).toMatchObject({ weightKg: '4.2', allergies: 'пенициллин' });
     // в снимке нет ни одного поля владельца
     expect(Object.keys(patientSnapshot(p, { ...d, allergies: 'а' }, [w('4', 1)])).sort()).toEqual(['age', 'allergies', 'code', 'name', 'species', 'weightKg']);
@@ -185,7 +186,7 @@ describe('запись в базу: запрос, правка, убрать, в
     await expect(planAnesthesia((await db.days.get(d.id))!, p, [], 'АК')).rejects.toThrow(/закрыта/);
   });
 });
-const hm = (d: Date) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+const hm = (d: Date) => `${String(clinicClock(d).getHours()).padStart(2, '0')}:${String(clinicClock(d).getMinutes()).padStart(2, '0')}`;
 
 describe('синхронизация: событие анестезии между устройствами', () => {
   beforeEach(async () => { await Promise.all(db.tables.map(t => t.clear())); });
@@ -252,7 +253,7 @@ describe('PDF листа ОРИТ: строка анестезии', () => {
     expect(running[0].cells[3].text).toBe('идёт');
     expect(anesPrintRows(DATE, [plan()], at(15))).toHaveLength(0);
     // обрезка через сутки: стрелки вместо времени
-    const cross = anesPrintRows(DATE, [plan('L1', { time: new Date(2026, 11, 9, 11).toISOString() }), sync('L1', new Date(2026, 11, 9, 11, 30).toISOString(), new Date(2026, 11, 9, 12, 45).toISOString())], at(20, 0, 9));
+    const cross = anesPrintRows(DATE, [plan('L1', { time: new Date(Date.UTC(2026, 11, 9, 11) - 3 * 3600000).toISOString() }), sync('L1', new Date(Date.UTC(2026, 11, 9, 11, 30) - 3 * 3600000).toISOString(), new Date(Date.UTC(2026, 11, 9, 12, 45) - 3 * 3600000).toISOString())], at(20, 0, 9));
     expect(cross[0].cells[23]).toMatchObject({ text: '11:30', sub: '▸' }); expect(cross[0].cells[22].kind).toBe('empty');
   });
   it('в модель листа строка попадает первой, остальные строки не меняются; без анестезии — как раньше', async () => {

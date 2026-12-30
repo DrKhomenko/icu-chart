@@ -5,8 +5,8 @@ import { dayStart, nextDayKey } from './day';
 // Условные значения: сутки листа 09.12.2026 12:00 → 10.12.2026 12:00, «сейчас» 10.12.2026 14:20.
 const from = dayStart('2026-12-09').getTime(), to = dayStart(nextDayKey('2026-12-09')).getTime();
 const win: DayWindow = { fromMs: from, toMs: to, label: '09.12.26 12:00 – 10.12.26 12:00' };
-const now = new Date(2026, 11, 10, 14, 20).getTime();
-const at = (d: number, h: number, m = 0) => new Date(2026, 11, d, h, m).toISOString();
+const now = new Date(Date.UTC(2026, 11, 10, 14, 20) - 3 * 3600000).getTime();
+const at = (d: number, h: number, m = 0) => new Date(Date.UTC(2026, 11, d, h, m) - 3 * 3600000).toISOString();
 const base = { kind: 'start' as const, time: at(10, 14, 20), solution: 'Раствор условный', rate: '12,5', rateUnit: 'мл/ч', authorInitials: 'АК' };
 
 describe('инфузия: запись вне суток открытого листа не пропадает молча', () => {

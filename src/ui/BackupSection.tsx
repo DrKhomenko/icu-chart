@@ -1,9 +1,10 @@
+import { clinicLocale } from '../core/day';
 import { useRef, useState } from 'react';
 import { applyImport, downloadBackup, getLastBackupAt, previewImport } from '../db/backup';
 import { getCurrentInitials } from '../db/db';
 import { TABLE_LABELS, type BackupFile, type ImportPlan } from '../core/backup';
 
-const fmt = (d: Date | string) => new Date(d).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' });
+const fmt = (d: Date | string) => clinicLocale(new Date(d), { dateStyle: 'short', timeStyle: 'short' });
 const ruCount = (n: number, one: string, few: string, many: string) => { const n10 = n % 10, n100 = n % 100; return n10 === 1 && n100 !== 11 ? one : n10 >= 2 && n10 <= 4 && (n100 < 12 || n100 > 14) ? few : many; };
 const brief = (c: BackupFile['counts']) => `пациентов ${c.patients ?? 0}, суток ${c.days ?? 0}, отметок ${c.events ?? 0}, назначений ${c.prescriptions ?? 0}${c.photos != null ? `, фото ${c.photos}` : ''}`;
 

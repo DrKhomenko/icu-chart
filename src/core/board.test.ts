@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import type { MarkEvent, Patient, PatientDay, Prescription } from '../db/db';
 import { buildBoardPatient, lastPain, overduePhrase, ownerKeysInBoard, sortBoard, soonRx } from './board';
 
-const ISO = '2026-12-01T12:00:00';
+const ISO = '2026-12-01T12:00:00+03:00';
 // 13:30 — слот 13:00 уже идёт, 14:00 ещё в окне 2 ч, 16:00 уже нет.
-const NOW = new Date('2026-12-01T13:30:00');
+const NOW = new Date('2026-12-01T13:30:00+03:00');
 const TODAY = '2026-12-01';
 
 function day(over: Partial<PatientDay> = {}): PatientDay {
@@ -29,7 +29,7 @@ function rx(id: string, drug: string, slots: number[], over: Partial<Prescriptio
 }
 function ev(over: Partial<MarkEvent> & Pick<MarkEvent, 'kind' | 'rowId' | 'slot'>): MarkEvent {
   return {
-    id: over.id ?? `e-${over.kind}-${over.rowId}`, patientDayId: 'd1', time: TODAY + 'T13:00:00',
+    id: over.id ?? `e-${over.kind}-${over.rowId}`, patientDayId: 'd1', time: TODAY + 'T13:00:00+03:00',
     value: null, status: 'done', authorInitials: 'АК', createdAt: ISO, deviceId: 't', ...over,
   };
 }
@@ -67,11 +67,11 @@ describe('доска отделения и передача смены', () => {
   it('последняя оценка боли — только шкалы боли, не BCS', () => {
     const events: MarkEvent[] = [
       ev({
-        kind: 'scale', rowId: 'wsava_bcs_dog_9', slot: 3, time: TODAY + 'T14:00:00',
+        kind: 'scale', rowId: 'wsava_bcs_dog_9', slot: 3, time: TODAY + 'T14:00:00+03:00',
         scale: { scaleId: 'wsava_bcs_dog_9', total: 5, totalMax: 9, answers: { bcs: 5 } },
       }),
       ev({
-        kind: 'scale', rowId: 'csu_canine_acute_pain', slot: 2, time: TODAY + 'T13:10:00',
+        kind: 'scale', rowId: 'csu_canine_acute_pain', slot: 2, time: TODAY + 'T13:10:00+03:00',
         scale: { scaleId: 'csu_canine_acute_pain', total: 2, totalMax: 4, answers: { behavior: 2, palpation: 2, body_tension: 2 } },
       }),
     ];
@@ -89,7 +89,7 @@ describe('доска отделения и передача смены', () => {
       patient: patient(),
       day: day({ handoverNote: 'следить за рвотой' }),
       rxs: [course],
-      events: [ev({ kind: 'rx', rowId: 'c1', slot: 0, status: 'skipped', authorInitials: 'ПВ', time: TODAY + 'T12:10:00' })],
+      events: [ev({ kind: 'rx', rowId: 'c1', slot: 0, status: 'skipped', authorInitials: 'ПВ', time: TODAY + 'T12:10:00+03:00' })],
       now: NOW, today: TODAY, defaultWindow: 60,
     });
     expect(row.rxs[0].course).toBe('день 2 из 5');

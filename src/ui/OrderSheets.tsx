@@ -1,7 +1,7 @@
 import { dayTime } from '../core/compute';
 // Разовые назначения: меню часа, окно «Назначить», окно назначения (выполнить / не выполнено / отменить) и клетка сетки.
 import { useState } from 'react';
-import { hourLabel, slotStart } from '../core/day';
+import { ymd, clinicClock, hourLabel, slotStart } from '../core/day';
 import type { CellState } from '../core/state';
 import type { MarkEvent, PatientDay } from '../db/db';
 import { cancelOrder, completeOrder, placeOrder, reopenOrder, skipOrder } from '../db/orders';
@@ -17,9 +17,9 @@ const OP_LABEL: Record<OrderOp, string> = { place: 'назначено', done: '
 const URGENCY: Record<CellState, number> = { overdue: 0, due: 1, planned: 2, skipped: 3, done: 4, none: 5 };
 
 function normTime(x: string): string { const d = x.replace(/\D/g, '').slice(0, 4); return d.length > 2 ? `${d.slice(0, d.length - 2)}:${d.slice(-2)}` : d; }
-const dm = (d: Date) => `${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')}`;
+const dm = (d: Date) => `${String(clinicClock(d).getDate()).padStart(2, '0')}.${String(clinicClock(d).getMonth() + 1).padStart(2, '0')}`;
 /** «14:05» или «14:05 · 26.11», если это не те же календарные сутки, что у назначенного времени. */
-const stamp = (d: Date, ref: Date) => (d.toDateString() === ref.toDateString() ? hm(d) : `${hm(d)} · ${dm(d)}`);
+const stamp = (d: Date, ref: Date) => (ymd(d) === ymd(ref) ? hm(d) : `${hm(d)} · ${dm(d)}`);
 
 /** Клетка сетки. Состояния различимы без цвета: пунктир / жирная рамка / «!» / обычная с инициалами / зачёркнуто. */
 export function OrderCell({ o, st, more }: { o: OrderView; st: CellState; more?: number }) {

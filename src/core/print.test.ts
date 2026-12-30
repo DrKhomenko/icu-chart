@@ -9,8 +9,8 @@ import {
 } from './print';
 import { OFF_FORMULARY_LABEL } from './formulary';
 
-const ISO = '2026-11-27T15:00:00';
-const NOW = new Date('2026-11-27T16:00:00'); // 16:00 — слоты 12–15 уже в прошлом
+const ISO = '2026-11-27T15:00:00+03:00';
+const NOW = new Date('2026-11-27T16:00:00+03:00'); // 16:00 — слоты 12–15 уже в прошлом
 
 function day(over: Partial<PatientDay> = {}): PatientDay {
   return {
@@ -39,7 +39,7 @@ function rx(over: Partial<Prescription> = {}): Prescription {
 function ev(over: Partial<MarkEvent> & Pick<MarkEvent, 'kind' | 'rowId' | 'slot'>): MarkEvent {
   return {
     id: over.id ?? `e-${over.kind}-${over.rowId}-${over.slot}`,
-    patientDayId: 'd1', time: '2026-11-27T14:05:00', value: null, status: 'done',
+    patientDayId: 'd1', time: '2026-11-27T14:05:00+03:00', value: null, status: 'done',
     authorInitials: 'АК', createdAt: ISO, deviceId: 't', ...over,
   };
 }
@@ -54,7 +54,7 @@ describe('печатный лист суток', () => {
   });
 
   it('сформировано и колонтитул со стр. N из M', () => {
-    expect(formatGeneratedAt(new Date(2026, 11, 1, 9, 55, 0))).toBe('01.12.2026 09:55');
+    expect(formatGeneratedAt(new Date(Date.UTC(2026, 11, 1, 9, 55, 0) - 3 * 3600000))).toBe('01.12.2026 09:55');
     expect(footerLine('01.12.2026 09:55', '0.1.0', 1, 2)).toBe('Сформировано 01.12.2026 09:55 · версия модуля 0.1.0 · стр. 1 из 2');
   });
 
@@ -68,7 +68,7 @@ describe('печатный лист суток', () => {
 
   it('шапка без данных владельца; исход без «согласие владельца», даже если отметка есть', () => {
     const out: Outcome = {
-      id: 'o1', patientId: 'p1', patientDayId: 'd1', kind: 'euthanized', time: '2026-11-27T18:00:00',
+      id: 'o1', patientId: 'p1', patientDayId: 'd1', kind: 'euthanized', time: '2026-11-27T18:00:00+03:00',
       doctor: 'Иванова П.', ownerConsent: true, authorInitials: 'АК', createdAt: ISO, deviceId: 't',
       cancelledRxIds: [], stopEventIds: [],
     };
@@ -104,10 +104,10 @@ describe('печатный лист суток', () => {
       courseLen: 5, courseStartDate: '2026-11-26', courseDate: '2026-11-27', courseOriginId: 'rxc0',
     });
     const events: MarkEvent[] = [
-      ev({ kind: 'weight', rowId: 'dayWeight', slot: 0, value: '12,5', time: '2026-11-27T12:10:00' }),
-      ev({ kind: 'rx', rowId: 'rxc', slot: 0, status: 'done', authorInitials: 'АК', time: '2026-11-27T12:08:00' }),
-      ev({ kind: 'rx', rowId: 'rxc', slot: 12, status: 'skipped', authorInitials: 'ПВ', reason: 'отказался', time: '2026-11-27T00:10:00' }),
-      ev({ kind: 'mon', rowId: 'temp', slot: 0, value: '38,6', time: '2026-11-27T12:05:00' }),
+      ev({ kind: 'weight', rowId: 'dayWeight', slot: 0, value: '12,5', time: '2026-11-27T12:10:00+03:00' }),
+      ev({ kind: 'rx', rowId: 'rxc', slot: 0, status: 'done', authorInitials: 'АК', time: '2026-11-27T12:08:00+03:00' }),
+      ev({ kind: 'rx', rowId: 'rxc', slot: 12, status: 'skipped', authorInitials: 'ПВ', reason: 'отказался', time: '2026-11-27T00:10:00+03:00' }),
+      ev({ kind: 'mon', rowId: 'temp', slot: 0, value: '38,6', time: '2026-11-27T12:05:00+03:00' }),
     ];
     const model = buildPrintSheet({
       day: day(), patient: patient(), rxs: [course], events, infEvents: [], outcome: null,
@@ -144,7 +144,7 @@ describe('печатный лист суток', () => {
     const answers = { motor: 6, verbal: 5, eye: 4 };
     const evScale = (species: 'собака' | 'кошка', id: string): MarkEvent => ev({
       id, kind: 'scale', rowId: 'modified_glasgow_coma_scale', slot: 4,
-      time: '2026-11-27T14:00:00', value: 'ignored',
+      time: '2026-11-27T14:00:00+03:00', value: 'ignored',
       scale: { scaleId: 'modified_glasgow_coma_scale', total: 15, totalMax: 18, answers },
     });
     const dog = buildPrintSheet({
@@ -178,7 +178,7 @@ describe('печатный лист суток', () => {
   it('в клетке слизистых коротко «роз · 1,5 с», полный текст в заметках; пустые строки скрыты', () => {
     expect(compactCellText('розовые, СНК 1,5 с', 'mucosa')).toBe('роз · 1,5 с');
     const events: MarkEvent[] = [
-      ev({ kind: 'mon', rowId: 'mucosa', slot: 0, value: 'розовые, СНК 1,5 с', time: '2026-11-27T12:07:00' }),
+      ev({ kind: 'mon', rowId: 'mucosa', slot: 0, value: 'розовые, СНК 1,5 с', time: '2026-11-27T12:07:00+03:00' }),
     ];
     const model = buildPrintSheet({
       day: day(), patient: patient(), rxs: [], events, infEvents: [], outcome: null,
@@ -195,7 +195,7 @@ describe('печатный лист суток', () => {
   it('инфузии и баланс, если есть в модели', () => {
     const inf: InfEvent = {
       id: 'i1', patientId: 'p1', patientDayId: 'd1', infusionId: 'inf1', kind: 'start',
-      time: '2026-11-27T12:00:00', solution: 'NaCl 0,9%', additives: '', rate: '10', rateUnit: 'мл/ч',
+      time: '2026-11-27T12:00:00+03:00', solution: 'NaCl 0,9%', additives: '', rate: '10', rateUnit: 'мл/ч',
       authorInitials: 'АК', createdAt: ISO, deviceId: 't',
     };
     const model = buildPrintSheet({
@@ -219,17 +219,17 @@ describe('печатный лист суток', () => {
       ev({ kind: 'mon', rowId: 'temp', slot: 0, value: '38,6' }),
       ev({ kind: 'mon', rowId: 'mucosa', slot: 0, value: 'розовые, СНК 1,5 с' }),
       ev({
-        kind: 'scale', rowId: 'csu_canine_acute_pain', slot: 3, time: '2026-11-27T13:10:00',
+        kind: 'scale', rowId: 'csu_canine_acute_pain', slot: 3, time: '2026-11-27T13:10:00+03:00',
         scale: { scaleId: 'csu_canine_acute_pain', total: 2, totalMax: 4, answers: { behavior: 2, palpation: 2, body_tension: 2 } },
       }),
       ev({
-        kind: 'scale', rowId: 'wsava_bcs_dog_9', slot: 3, time: '2026-11-27T13:15:00',
+        kind: 'scale', rowId: 'wsava_bcs_dog_9', slot: 3, time: '2026-11-27T13:15:00+03:00',
         scale: { scaleId: 'wsava_bcs_dog_9', total: 4, totalMax: 9, answers: { bcs: 4 } },
       }),
     ];
     const inf: InfEvent = {
       id: 'i1', patientId: 'p1', patientDayId: 'd1', infusionId: 'inf1', kind: 'start',
-      time: '2026-11-27T12:00:00', solution: 'NaCl 0,9%', additives: '', rate: '10', rateUnit: 'мл/ч',
+      time: '2026-11-27T12:00:00+03:00', solution: 'NaCl 0,9%', additives: '', rate: '10', rateUnit: 'мл/ч',
       authorInitials: 'АК', createdAt: ISO, deviceId: 't',
     };
     const model = buildPrintSheet({
@@ -255,7 +255,7 @@ describe('печатный лист суток', () => {
       day: day(), patient: patient(), rxs, events: [
         ev({ kind: 'weight', rowId: 'dayWeight', slot: 0, value: '8' }),
         ev({
-          kind: 'scale', rowId: 'csu_canine_acute_pain', slot: 3, time: '2026-11-27T13:10:00',
+          kind: 'scale', rowId: 'csu_canine_acute_pain', slot: 3, time: '2026-11-27T13:10:00+03:00',
           scale: { scaleId: 'csu_canine_acute_pain', total: 2, totalMax: 4, answers: { behavior: 2, palpation: 2, body_tension: 2 } },
         }),
       ], infEvents: [], outcome: null, now: NOW, generatedAt: NOW, defaultWindow: null,

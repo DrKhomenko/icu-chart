@@ -49,7 +49,7 @@ describe('хранение', () => {
 
 describe('следующие сутки до 12:00', () => {
   it('лист создаётся на выбранную дату и принимает отметки, даже если час клетки ещё не наступил', async () => {
-    const now = new Date(2026, 10, 27, 9, 30);
+    const now = new Date(Date.UTC(2026, 10, 27, 9, 30) - 3 * 3600000);
     const key = admitOptions(now).find(o => o.id === 'next')!.key;
     const day = await createPatientDay({ code: 'С-1', name: 'Черныш', species: 'собака' }, key, { doctor: 'ВР' });
     expect(day.date).toBe('2026-11-27');

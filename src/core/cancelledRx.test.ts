@@ -6,7 +6,7 @@ import { planItems } from './plan';
 import { buildPrintSheet } from './print';
 import { buildSummary } from './summary';
 
-const at = (hm: string) => new Date('2026-12-30T' + hm + ':00').toISOString();
+const at = (hm: string) => new Date('2026-12-30T' + hm + ':00' + '+03:00').toISOString();
 const day = { ...emptyDay('p1', '2026-12-30'), id: 'd1' };
 const now = new Date(at('20:30'));
 const rx = (o: Partial<Prescription> = {}): Prescription => ({

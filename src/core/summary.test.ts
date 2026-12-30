@@ -6,8 +6,8 @@ import type { Drug } from './reference';
 import { parseApproved } from './approved';
 
 const D = '2026-12-01';
-const at = (h: number, m = 0) => new Date(2026, 11, 1, h, m).toISOString();
-const NOW = new Date(2026, 11, 1, 14, 30);
+const at = (h: number, m = 0) => new Date(Date.UTC(2026, 11, 1, h, m) - 3 * 3600000).toISOString();
+const NOW = new Date(Date.UTC(2026, 11, 1, 14, 30) - 3 * 3600000);
 const day = (id = 'd', over: Partial<PatientDay> = {}): PatientDay => ({
   id, patientId: 'p-' + id, date: D, hospitalDay: '1', doctor: '', problems: '', status: '', attention: '',
   catheter: { type: '', size: '', placedOn: '' }, rowFreq: {}, infusion: { solution: '', rate: '', additives: '' },

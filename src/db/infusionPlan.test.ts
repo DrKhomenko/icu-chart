@@ -7,7 +7,7 @@ import { buildOrders, INF_RATE_ORDER_TYPE, infRateMarkerText, liveOrders, overdu
 import { buildPrintSheet } from '../core/print';
 import { dayStart, slotStart } from '../core/day';
 
-const at = (d: number, h: number, m = 0) => new Date(2026, 11, d, h, m, 0, 0).toISOString();
+const at = (d: number, h: number, m = 0) => new Date(Date.UTC(2026, 11, d, h, m, 0, 0) - 3 * 3600000).toISOString();
 const ev = (id: string, kind: InfEventLike['kind'], time: string, extra: Partial<InfEventLike> = {}): InfEventLike => ({
   id, infusionId: 'inf-1', kind, time, createdAt: time,
   solution: kind === 'pause' || kind === 'stop' ? '' : 'Рингер',

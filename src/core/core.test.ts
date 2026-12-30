@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { calcMap, makeBp } from './vitals';
 import { cellState, latestMark } from './state';
 import { applyCarryForward, previousValues } from './carry';
-import { admitOptions, canCreateAdmit, catheterDay, catheterPlaceLabel, dayKeyFor, dayStart, HOURS, hourLabel, isNightSlot, minutesIntoDay, needsAdmitChoice, nextDayKey, ruDateLong, slotIndexOf, slotStart, slotsEvery } from './day';
+import { admitOptions, canCreateAdmit, catheterDay, catheterPlaceLabel, dayKeyFor, dayStart, HOURS, hourLabel, isNightSlot, minutesIntoDay, needsAdmitChoice, nextDayKey, ruDateLong, slotIndexOf, slotStart, slotsEvery, clinicClock } from './day';
 import { parseWeight, validateMark, canCalcDose } from './validate';
 import { nextRxInHour, overdueCount } from './compute';
 import { emptyDay, type MarkEvent, type Prescription } from '../db/db';
@@ -22,18 +22,18 @@ describe('МАД', () => {
 
 describe('сутки 12:00 → 11:00', () => {
   it('до полудня — вчерашний лист', () => {
-    expect(dayKeyFor(new Date(2026, 10, 26, 11, 59))).toBe('2026-11-25');
-    expect(dayKeyFor(new Date(2026, 10, 26, 12, 0))).toBe('2026-11-26');
-    expect(dayKeyFor(new Date(2026, 11, 1, 3, 0))).toBe('2026-11-30');
+    expect(dayKeyFor(new Date(Date.UTC(2026, 10, 26, 11, 59) - 3 * 3600000))).toBe('2026-11-25');
+    expect(dayKeyFor(new Date(Date.UTC(2026, 10, 26, 12, 0) - 3 * 3600000))).toBe('2026-11-26');
+    expect(dayKeyFor(new Date(Date.UTC(2026, 11, 1, 3, 0) - 3 * 3600000))).toBe('2026-11-30');
   });
   it('клетки и границы', () => {
     expect(HOURS[0]).toBe(12); expect(HOURS[12]).toBe(0); expect(HOURS[23]).toBe(11);
-    expect(slotStart('2026-11-25', 23).getTime()).toBe(new Date(2026, 10, 26, 11, 0).getTime());
-    expect(slotIndexOf('2026-11-25', new Date(2026, 10, 26, 11, 59))).toBe(23);
-    expect(slotIndexOf('2026-11-25', new Date(2026, 10, 26, 12, 0))).toBeNull();
-    expect(slotIndexOf('2026-11-25', new Date(2026, 10, 25, 11, 59))).toBeNull();
-    expect(minutesIntoDay('2026-11-25', new Date(2026, 10, 25, 13, 30))).toBe(90);
-    expect(dayStart('2026-12-31').getHours()).toBe(12);
+    expect(slotStart('2026-11-25', 23).getTime()).toBe(new Date(Date.UTC(2026, 10, 26, 11, 0) - 3 * 3600000).getTime());
+    expect(slotIndexOf('2026-11-25', new Date(Date.UTC(2026, 10, 26, 11, 59) - 3 * 3600000))).toBe(23);
+    expect(slotIndexOf('2026-11-25', new Date(Date.UTC(2026, 10, 26, 12, 0) - 3 * 3600000))).toBeNull();
+    expect(slotIndexOf('2026-11-25', new Date(Date.UTC(2026, 10, 25, 11, 59) - 3 * 3600000))).toBeNull();
+    expect(minutesIntoDay('2026-11-25', new Date(Date.UTC(2026, 10, 25, 13, 30) - 3 * 3600000))).toBe(90);
+    expect(clinicClock(dayStart('2026-12-31')).getHours()).toBe(12);
     expect(hourLabel(12)).toBe('0');
   });
   it('ночь 18–06 затенена', () => {
@@ -58,8 +58,8 @@ describe('сутки 12:00 → 11:00', () => {
 });
 
 describe('состояние кружка', () => {
-  const s = new Date(2026, 10, 25, 16, 0);
-  const at = (h: number, m = 0) => new Date(2026, 10, 25, h, m);
+  const s = new Date(Date.UTC(2026, 10, 25, 16, 0) - 3 * 3600000);
+  const at = (h: number, m = 0) => new Date(Date.UTC(2026, 10, 25, h, m) - 3 * 3600000);
   it('без окна — весь час клетки', () => {
     expect(cellState({ planned: true, slotStart: s, now: at(15, 59), marks: [] })).toBe('planned');
     expect(cellState({ planned: true, slotStart: s, now: at(16, 0), marks: [] })).toBe('due');
@@ -125,29 +125,29 @@ describe('проход по часу и просрочки', () => {
   const rx = (id: string, slots: number[]): Prescription => ({ id, patientDayId: day.id, drug: id, concentration: '', concUnit: '', doseMgKg: '', route: '', frequency: '', slots, windowMin: null, prescribedBy: 'ВР', createdAt: '', deviceId: 'd', cancelledAt: null, cancelledBy: null });
   const rxs = [rx('a', [4]), rx('b', [4]), rx('c', [4, 10])];
   const mark = (rowId: string, slot: number): MarkEvent => ({ id: rowId + slot, patientDayId: day.id, kind: 'rx', rowId, slot, time: '', value: null, status: 'done', authorInitials: 'АК', createdAt: '2026-11-25T14:00:00Z', deviceId: 'd' });
-  const now = new Date(2026, 10, 25, 16, 30);
+  const now = new Date(Date.UTC(2026, 10, 25, 16, 30) - 3 * 3600000);
   it('после отметки — следующее открытое назначение того же часа', () => {
     expect(nextRxInHour({ kind: 'rx', rowId: 'a', slot: 4 }, day, rxs, [mark('a', 4)], now, null)?.rowId).toBe('b');
     expect(nextRxInHour({ kind: 'rx', rowId: 'b', slot: 4 }, day, rxs, [mark('a', 4), mark('b', 4)], now, null)?.rowId).toBe('c');
     expect(nextRxInHour({ kind: 'rx', rowId: 'c', slot: 4 }, day, rxs, [mark('a', 4), mark('b', 4), mark('c', 4)], now, null)).toBeNull();
   });
   it('счётчик просрочек: назначения и измерения', () => {
-    const later = new Date(2026, 10, 25, 17, 30); // клетки 12:00 (темп) и 16:00 (a,b,c) прошли
+    const later = new Date(Date.UTC(2026, 10, 25, 17, 30) - 3 * 3600000); // клетки 12:00 (темп) и 16:00 (a,b,c) прошли
     expect(overdueCount(day, rxs, [mark('a', 4)], later, null)).toBe(3); // b, c, температура 12:00
-    const cancelled = [{ ...rxs[2], cancelledAt: new Date(2026, 10, 25, 15, 0).toISOString() }, rxs[0], rxs[1]];
+    const cancelled = [{ ...rxs[2], cancelledAt: new Date(Date.UTC(2026, 10, 25, 15, 0) - 3 * 3600000).toISOString() }, rxs[0], rxs[1]];
     expect(overdueCount(day, cancelled, [mark('a', 4)], later, null)).toBe(2);
   });
 });
 
 describe('выбор суток при заведении до 12:00', () => {
-  const morning = new Date(2026, 10, 27, 11, 59);
-  const noon = new Date(2026, 10, 27, 12, 0);
-  const early = new Date(2026, 10, 27, 0, 5);
+  const morning = new Date(Date.UTC(2026, 10, 27, 11, 59) - 3 * 3600000);
+  const noon = new Date(Date.UTC(2026, 10, 27, 12, 0) - 3 * 3600000);
+  const early = new Date(Date.UTC(2026, 10, 27, 0, 5) - 3 * 3600000);
   it('нужен только до полудня; по умолчанию ничего не выбрано — создать нельзя', () => {
     expect(needsAdmitChoice(morning)).toBe(true);
     expect(needsAdmitChoice(early)).toBe(true);
     expect(needsAdmitChoice(noon)).toBe(false);
-    expect(needsAdmitChoice(new Date(2026, 10, 27, 15, 0))).toBe(false);
+    expect(needsAdmitChoice(new Date(Date.UTC(2026, 10, 27, 15, 0) - 3 * 3600000))).toBe(false);
     expect(canCreateAdmit({ now: morning, hasNameOrCode: true, birthError: false, choice: '' })).toBe(false);
     expect(canCreateAdmit({ now: morning, hasNameOrCode: true, birthError: false, choice: 'current' })).toBe(true);
     expect(canCreateAdmit({ now: morning, hasNameOrCode: true, birthError: false, choice: 'next' })).toBe(true);
@@ -166,12 +166,12 @@ describe('выбор суток при заведении до 12:00', () => {
     expect(nextDayKey(dayKeyFor(noon))).toBe('2026-11-28');
   });
   it('лист следующих суток, открытый до 12:00: сейчас вне сетки, запланированные клетки не просрочены, отметки принимаются', () => {
-    const now = new Date(2026, 10, 27, 9, 30);
+    const now = new Date(Date.UTC(2026, 10, 27, 9, 30) - 3 * 3600000);
     const key = admitOptions(now)[1].key;
     expect(key).toBe('2026-11-27');
     expect(slotIndexOf(key, now)).toBeNull();
     expect(minutesIntoDay(key, now)).toBeNull();
-    expect(dayStart(key).getTime()).toBe(new Date(2026, 10, 27, 12, 0).getTime());
+    expect(dayStart(key).getTime()).toBe(new Date(Date.UTC(2026, 10, 27, 12, 0) - 3 * 3600000).getTime());
     // все 24 клетки ещё в будущем — «запланировано», не «пора» и не «просрочено»
     for (let i = 0; i < 24; i++) {
       expect(cellState({ planned: true, slotStart: slotStart(key, i), now, marks: [] })).toBe('planned');

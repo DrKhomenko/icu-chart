@@ -1,3 +1,4 @@
+import { clinicClock } from './day';
 /** Три палаты доски ОРИТ. У старых пациентов поля нет: кошка и собака попадают в свою палату по виду, инфекция — только если её назначили. */
 export const WARDS = [
   { id: 'cats', label: 'Кошачий' },
@@ -54,6 +55,6 @@ export function wardMoves<E extends { field: string; oldValue: string; newValue:
 }
 export function wardMoveText(e: { oldValue: string; newValue: string; at: string; authorInitials: string }): string {
   const d = new Date(e.at);
-  const t = isNaN(+d) ? '' : p2(d.getDate()) + '.' + p2(d.getMonth() + 1) + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes());
+  const t = isNaN(+d) ? '' : p2(clinicClock(d).getDate()) + '.' + p2(clinicClock(d).getMonth() + 1) + ' ' + p2(clinicClock(d).getHours()) + ':' + p2(clinicClock(d).getMinutes());
   return ['стационар: ' + wl(e.oldValue) + ' → ' + wl(e.newValue), t, e.authorInitials].filter(Boolean).join(' · ');
 }

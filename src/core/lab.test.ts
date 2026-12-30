@@ -138,7 +138,7 @@ describe('запись в клетку', () => {
     expect(labItemProblem({ ...blankItem(), value: '1' })).toBe('нет кода');
   });
   it('время забора', () => {
-    expect(stampToIso('2026-12-07T10:53')).toBe(new Date('2026-12-07T10:53').toISOString());
+    expect(stampToIso('2026-12-07T10:53')).toBe(new Date('2026-12-07T10:53:00+03:00').toISOString());
     expect(stampToIso('')).toBeNull();
   });
 });

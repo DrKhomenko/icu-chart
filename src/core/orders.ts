@@ -4,7 +4,7 @@
 // Состояние считается из всей цепочки; ничего не перезаписывается.
 import type { MarkEvent } from '../db/db';
 import { cellState, type CellState } from './state';
-import { slotIndexOf } from './day';
+import { clinicNear, clinicClock, slotIndexOf } from './day';
 
 export interface OrderType {
   id: string;
@@ -119,7 +119,7 @@ export function overdueOrders(events: readonly MarkEvent[], now: Date, windowMin
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');
-export const hm = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+export const hm = (d: Date) => `${pad(clinicClock(d).getHours())}:${pad(clinicClock(d).getMinutes())}`;
 
 export interface OrderCellText {
   /** Основная строка клетки. */
@@ -156,11 +156,6 @@ export const orderSlot = (dayKey: string, at: Date): number | null => slotIndexO
 
 /** «ЧЧ:ММ» → ближайший к base момент (в пределах ±12 ч). */
 export function timeNear(base: Date, hhmm: string): Date {
-  const [h, m] = hhmm.split(':').map(Number);
-  const d = new Date(base); d.setHours(h || 0, m || 0, 0, 0);
-  const diff = d.getTime() - base.getTime();
-  if (diff > 12 * 3600000) d.setDate(d.getDate() - 1);
-  if (diff < -12 * 3600000) d.setDate(d.getDate() + 1);
-  return d;
+  return clinicNear(base, hhmm);
 }
 

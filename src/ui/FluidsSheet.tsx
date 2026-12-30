@@ -4,7 +4,7 @@ import { clockIso, clockNow } from '../core/clock';
 import { useEffect, useMemo, useState } from 'react';
 import type { MarkEvent, Patient, PatientDay } from '../db/db';
 import { addFluidStep, assignFluidInfusion } from '../db/fluids';
-import { hhmm } from '../core/day';
+import { clinicClock, hhmm } from '../core/day';
 import { fromLocalInput, toLocalInput } from '../core/timeinput';
 import {
   BOLUS_MINUTES, BOLUS_TEXT, CAT_COMPENSATORY_NOTE, CAT_OVERLOAD_NOTE, DEHYD_ESTIMATE_NOTE, DEHYD_HINTS, DEHYD_LEVELS, FORMULA_LABEL, FORMULA_NOTE,
@@ -18,7 +18,7 @@ import { MeLine, NeedInitials } from './sheets';
 
 const STEPS = ['Оценка ОЦК', 'Дегидратация', 'Расчёт', 'Инфузия', 'Контроль'];
 const num = (s: string): number | null => { const v = Number(s.replace(',', '.').trim()); return s.trim() && isFinite(v) ? v : null; };
-const fmtDT = (iso: string) => { const d = new Date(iso); return String(d.getDate()).padStart(2, '0') + '.' + String(d.getMonth() + 1).padStart(2, '0') + ' ' + hhmm(d); };
+const fmtDT = (iso: string) => { const d = new Date(iso); return String(clinicClock(d).getDate()).padStart(2, '0') + '.' + String(clinicClock(d).getMonth() + 1).padStart(2, '0') + ' ' + hhmm(d); };
 const fkey = (sp: FluidSpecies) => 'icu.fluid.formula.' + sp;
 const lastFormula = (sp: FluidSpecies): MaintFormula | null => { try { const v = localStorage.getItem(fkey(sp)); return v === 'a' || v === 'b' || v === 'c' ? v : null; } catch { return null; } };
 

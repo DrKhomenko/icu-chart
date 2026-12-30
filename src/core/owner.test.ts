@@ -11,7 +11,7 @@ import { patientSnapshot } from '../db/anesthesia';
 import { anesthesiaBase, startUrl } from './anesLink';
 
 const DATE = '2026-12-09';
-const NOW = new Date(2026, 11, 9, 15, 0);
+const NOW = new Date(Date.UTC(2026, 11, 9, 15, 0) - 3 * 3600000);
 
 /** Сервер в памяти с теми же правилами, что у icu-sync: хранится весь объект data, принимается только более новая версия. */
 function fakeServer() {

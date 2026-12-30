@@ -1,5 +1,5 @@
 // Резервная копия базы модуля одним JSON-файлом и восстановление «только добавить недостающее». Без базы и без сети — чистая логика.
-import { dayKeyFor } from './day';
+import { clinicClock, dayKeyFor } from './day';
 
 export const BACKUP_FORMAT = 'icu-backup';
 /** Версия схемы базы (Dexie), с которой сделан файл. Файл из более новой схемы не принимаем. */
@@ -24,7 +24,7 @@ export function buildBackup(tables: Partial<Record<BackupTable, Rec[]>>, o: { ex
 }
 const p2 = (n: number) => String(n).padStart(2, '0');
 export function backupFileName(d: Date, withPhotos = false): string {
-  return `icu-backup-${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}-${p2(d.getHours())}${p2(d.getMinutes())}${withPhotos ? '-photos' : ''}.json`;
+  return `icu-backup-${clinicClock(d).getFullYear()}-${p2(clinicClock(d).getMonth() + 1)}-${p2(clinicClock(d).getDate())}-${p2(clinicClock(d).getHours())}${p2(clinicClock(d).getMinutes())}${withPhotos ? '-photos' : ''}.json`;
 }
 
 export type ParseResult = { ok: true; file: BackupFile; warnings: string[] } | { ok: false; error: string };

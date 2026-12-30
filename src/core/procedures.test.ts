@@ -27,7 +27,7 @@ const mkRx = (over: Partial<Prescription>): Prescription => ({
 
 const mkEv = (over: Partial<MarkEvent>): MarkEvent => ({
   id: 'e1', patientDayId: 'd1', kind: 'rx', rowId: 'p-drain', slot: 0,
-  time: '2026-12-28T12:15:00', value: '12 мл · серозн.', status: 'done',
+  time: '2026-12-28T12:15:00+03:00', value: '12 мл · серозн.', status: 'done',
   authorInitials: 'АХ', createdAt: '2026-12-28T12:15:00Z', deviceId: 'dev1', ...over,
 });
 
@@ -67,11 +67,11 @@ describe('procedures', () => {
     expect(isProcedure(proc)).toBe(true);
 
     const evs: MarkEvent[] = [
-      mkEv({ id: 'e1', rowId: 'r-drug', slot: 0, time: '2026-12-28T12:10:00', value: '1 мл' }),
-      mkEv({ id: 'e2', rowId: 'p-drain', slot: 0, time: '2026-12-28T12:15:00', value: '12 мл' }),
+      mkEv({ id: 'e1', rowId: 'r-drug', slot: 0, time: '2026-12-28T12:10:00+03:00', value: '1 мл' }),
+      mkEv({ id: 'e2', rowId: 'p-drain', slot: 0, time: '2026-12-28T12:15:00+03:00', value: '12 мл' }),
     ];
-    const from = new Date('2026-12-28T09:00:00');
-    const to = new Date('2026-12-28T19:00:00');
+    const from = new Date('2026-12-28T09:00:00+03:00');
+    const to = new Date('2026-12-28T19:00:00+03:00');
     const billed = givenMarks([drug, proc], evs, from, to);
     expect(billed.map(b => b.rx.id)).toEqual(['r-drug']);
 
@@ -81,7 +81,7 @@ describe('procedures', () => {
   });
 
   it('keeps Манипуляции out of print when empty and renders separate section + ml totals when present', () => {
-    const now = new Date('2026-12-28T16:00:00');
+    const now = new Date('2026-12-28T16:00:00+03:00');
     const drug = mkRx({ id: 'r-drug', drug: 'Синулокс' });
     const emptyModel = buildPrintSheet({
       day: DAY, patient: { id: 'p1', name: 'Барсик', species: 'кот', ageYears: '3', ownerName: 'Иванов', code: '1', createdAt: DAY.createdAt, deviceId: 'dev1' },
@@ -91,8 +91,8 @@ describe('procedures', () => {
 
     const proc = mkRx({ id: 'p-drain', drug: 'Отбор из дренажа', entryKind: 'proc', trackVolume: true, route: 'грудной левый', frequency: '4 р/сут', slots: [0, 3, 12, 18], concentration: '', concUnit: '', doseMgKg: '' });
     const evs: MarkEvent[] = [
-      mkEv({ id: 'e1', rowId: 'p-drain', slot: 0, time: '2026-12-28T12:15:00', value: '12 мл · серозн.' }),
-      mkEv({ id: 'e2', rowId: 'p-drain', slot: 3, time: '2026-12-28T15:10:00', value: '8 мл' }),
+      mkEv({ id: 'e1', rowId: 'p-drain', slot: 0, time: '2026-12-28T12:15:00+03:00', value: '12 мл · серозн.' }),
+      mkEv({ id: 'e2', rowId: 'p-drain', slot: 3, time: '2026-12-28T15:10:00+03:00', value: '8 мл' }),
     ];
     const withProc = buildPrintSheet({
       day: DAY, patient: { id: 'p1', name: 'Барсик', species: 'кот', ageYears: '3', ownerName: 'Иванов', code: '1', createdAt: DAY.createdAt, deviceId: 'dev1' },

@@ -4,7 +4,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { addEvent, latestNorms, type MarkEvent, type PatientDay } from '../db/db';
 import { CRT_OPTIONS, formatMucosa, isPmNo, isPmYes, parseMucosa, PM_NO, PM_YES, showPm } from '../core/lists';
 import { flagsFor, groupOf } from '../core/norms';
-import { hhmm, hourLabel } from '../core/day';
+import { clinicClock, hhmm, hourLabel } from '../core/day';
 import { FEED_OVERRIDE_NOTE, feedBanInSlot } from '../core/feeding';
 import { MON_ROW_BY_ID } from '../core/rows';
 import { isEmptyValue, type MonValue } from '../core/carry';
@@ -17,7 +17,7 @@ import { speechAvailable, startSpeech, type SpeechHandle } from './speech';
 
 type Step = 'input' | 'review';
 const PM_IDS = ['stool', 'urine', 'vomit', 'appetite'];
-const hm = (d: Date) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+const hm = (d: Date) => `${String(clinicClock(d).getHours()).padStart(2, '0')}:${String(clinicClock(d).getMinutes()).padStart(2, '0')}`;
 const scaleKey = (i: number) => `scale:${i}`;
 const shortScale = (id: string) => id.includes('canine') ? 'CSU, собаки' : id.includes('csu_feline') ? 'CSU, кошки' : id.includes('grimace') ? 'FGS' : id.includes('glasgow') ? 'mGCS' : id;
 

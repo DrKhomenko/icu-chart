@@ -1,3 +1,4 @@
+import { clinicClock } from './day';
 // Мастер жидкостной терапии в листе ОРИТ. Источник: 2024 AAHA Fluid Therapy Guidelines for Dogs and Cats (Pardo et al., JAAHA 2024;60:131–163).
 // Все признаки, дозы и формулы — только из этого гайда, со ссылкой на страницу и таблицу.
 // Хранение: события kind:'fluid' в таблице events (только добавление, схема сервера не меняется), rowId — id плана (один план на лист суток).
@@ -214,7 +215,7 @@ export function fluidReminders(p: FluidPlan | null | undefined, now: Date): Flui
   return out;
 }
 
-const dt = (iso: string) => { const d = new Date(iso); return `${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+const dt = (iso: string) => { const d = new Date(iso); return `${String(clinicClock(d).getDate()).padStart(2, '0')}.${String(clinicClock(d).getMonth() + 1).padStart(2, '0')} ${String(clinicClock(d).getHours()).padStart(2, '0')}:${String(clinicClock(d).getMinutes()).padStart(2, '0')}`; };
 export const PERF_LABEL: Record<PerfResult, string> = { normal: 'показатели нормализовались', improved: 'лучше, но не норма', notImproved: 'без улучшения' };
 
 /** Строки для карточки и PDF: каждая запись плана с аудитом. */

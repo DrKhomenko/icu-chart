@@ -1,7 +1,8 @@
 // Быстрые записи «Боль» (шкала + балл) и «Катетер» (постановка / замена / снятие).
 import { useMemo, useState } from 'react';
 import { addEvent, uuid, type PatientDay } from '../db/db';
-import { dayStart, slotIndexOf, slotStart } from '../core/day';
+import { clinicAt, clinicClock, dayStart, slotIndexOf, slotStart } from '../core/day';
+import { fromLocalInput } from '../core/timeinput';
 import { painScalesFor } from '../core/scales';
 import { painScoreError, painShort, quickPainAssessment, painScoreText } from '../core/pain';
 import { activeCatheters, CATH_SITES, catheterError, catheterLine, normSize, type CathSide, type CatheterView } from '../core/catheter';
@@ -9,13 +10,13 @@ import { Field, Sheet, useInitials, useSaveGuard } from './common';
 import { MeLine, NeedInitials } from './sheets';
 
 const p2 = (n: number) => String(n).padStart(2, '0');
-const hm = (d: Date) => p2(d.getHours()) + ':' + p2(d.getMinutes());
-const localDT = (d: Date) => d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()) + 'T' + hm(d);
+const hm = (d: Date) => p2(clinicClock(d).getHours()) + ':' + p2(clinicClock(d).getMinutes());
+const localDT = (d: Date) => clinicClock(d).getFullYear() + '-' + p2(clinicClock(d).getMonth() + 1) + '-' + p2(clinicClock(d).getDate()) + 'T' + hm(d);
 /** «ЧЧ:ММ» внутри суток листа (12:00 → 11:59 следующего дня). */
 export function timeInDay(dayKey: string, t: string): Date | null {
   const m = t.trim().match(/^(\d{1,2})[:.]?(\d{2})$/); if (!m) return null;
   const h = +m[1], mi = +m[2]; if (h > 23 || mi > 59) return null;
-  const d = dayStart(dayKey); if (h < 12) d.setDate(d.getDate() + 1); d.setHours(h, mi, 0, 0); return d;
+  return clinicAt(dayKey, h < 12 ? 1 : 0, h, mi);
 }
 
 export function PainQuickSheet({ day, species, slot, now, onClose, onDetailed }: { day: PatientDay; species?: string; slot?: number; now: Date; onClose: () => void; onDetailed: (scaleId: string) => void }) {
@@ -70,7 +71,7 @@ export function CatheterSheet({ day, catheters, now, onClose }: { day: PatientDa
   const save = async () => {
     setTried(true);
     if (err || !me) return;
-    const at = new Date(f.at); const iso = at.toISOString(); const slot = slotIndexOf(day.date, at) ?? -1;
+    const at = (fromLocalInput(f.at) ?? new Date(NaN)); const iso = at.toISOString(); const slot = slotIndexOf(day.date, at) ?? -1;
     if (mode === 'replace' && replaceId) await addEvent({ patientDayId: day.id, kind: 'catheter', rowId: replaceId, slot, time: iso, value: 'катетер снят: замена', status: 'done', authorInitials: me, catheter: { op: 'remove', reason: 'замена', by: f.by.trim() } });
     const size = normSize(f.size);
     await addEvent({ patientDayId: day.id, kind: 'catheter', rowId: uuid(), slot, time: iso, value: 'катетер ' + size + 'G', status: 'done', authorInitials: me,
@@ -109,10 +110,10 @@ export function CatheterRemoveSheet({ day, cath, now, onClose }: { day: PatientD
   const [at, setAt] = useState(localDT(now));
   const [reason, setReason] = useState('');
   const [by, setBy] = useState(me);
-  const ok = !!me && !!reason.trim() && !isNaN(+new Date(at)) && new Date(at) >= new Date(cath.placedAt);
+  const ok = !!me && !!reason.trim() && !isNaN(+(fromLocalInput(at) ?? new Date(NaN))) && (fromLocalInput(at) ?? new Date(NaN)) >= new Date(cath.placedAt);
   const save = async () => {
     if (!ok) return;
-    const d = new Date(at);
+    const d = (fromLocalInput(at) ?? new Date(NaN));
     await addEvent({ patientDayId: day.id, kind: 'catheter', rowId: cath.id, slot: slotIndexOf(day.date, d) ?? -1, time: d.toISOString(), value: 'катетер снят: ' + reason.trim(), status: 'done', authorInitials: me, catheter: { op: 'remove', reason: reason.trim(), by: by.trim() } });
     onClose();
   };
@@ -125,7 +126,7 @@ export function CatheterRemoveSheet({ day, cath, now, onClose }: { day: PatientD
         <Field label="Кто снял" value={by} onChange={setBy} />
         <Field label="Причина (обязательно)" value={reason} onChange={setReason} wide autoFocus />
       </div>
-      {!isNaN(+new Date(at)) && new Date(at) < new Date(cath.placedAt) && <div className="err">Снятие раньше постановки</div>}
+      {!isNaN(+(fromLocalInput(at) ?? new Date(NaN))) && (fromLocalInput(at) ?? new Date(NaN)) < new Date(cath.placedAt) && <div className="err">Снятие раньше постановки</div>}
       <MeLine />
       <div className="actions"><button className="btn pri" disabled={!ok || saving} onClick={guard(save)}>Отметить снятие</button></div>
     </Sheet>

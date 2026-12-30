@@ -12,7 +12,7 @@ import { admitOptions } from '../core/day';
 import { readGridWindow, saveGridWindow, shiftWindow, windowSlots, windowStart } from '../core/zoom';
 
 const D = '2026-12-01';
-const at = (h: number, m = 0, day = 1) => new Date(2026, 11, day, h, m);
+const at = (h: number, m = 0, day = 1) => new Date(Date.UTC(2026, 11, day, h, m) - 3 * 3600000);
 const make = (name = 'Тест 1', species = 'собака', date = D, extra: Partial<Parameters<typeof createPatientDay>[0]> = {}) =>
   createPatientDay({ code: '', name, species, ...extra }, date, {});
 

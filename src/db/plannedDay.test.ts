@@ -8,7 +8,7 @@ import { ensureCoursesForActiveDays, ensureCoursesOnDay, rxsOnDay } from './cour
 import { createNextDay, createPatientDay, createPlannedDays, db, uuid, type Prescription } from './db';
 
 const T = '2026-12-21'; // текущие сутки в 09:00 22.12
-const morning = new Date(2026, 11, 22, 9, 0);
+const morning = new Date(Date.UTC(2026, 11, 22, 9, 0) - 3 * 3600000);
 const rx = (day: { id: string; date: string }): Prescription => {
   const id = uuid();
   return { id, patientDayId: day.id, drug: 'Марфлоксин', concentration: '20', concUnit: 'мг/мл', doseMgKg: '2', route: 'п/к', frequency: 'SID', freqKind: 'timed',
@@ -31,7 +31,7 @@ describe('листы следующих суток заранее (до 12:00)',
     expect(copies).toHaveLength(1);
     expect(copies[0].doseMgKg).toBe('3');
     expect(overdueSplit(plan, rxsOnDay(plan, copies, [d0, plan]), [], morning, null)).toEqual({ rx: 0, mon: 0 });
-    expect(overdueSplit(plan, rxsOnDay(plan, copies, [d0, plan]), [], new Date(2026, 11, 22, 15, 30), null).rx).toBe(1); // в свой час — уже просрочка
+    expect(overdueSplit(plan, rxsOnDay(plan, copies, [d0, plan]), [], new Date(Date.UTC(2026, 11, 22, 15, 30) - 3 * 3600000), null).rx).toBe(1); // в свой час — уже просрочка
   });
 
   it('«Листы с 12:00»: всем активным один раз, без закрытых исходом', async () => {

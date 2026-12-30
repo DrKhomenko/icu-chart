@@ -93,7 +93,7 @@ describe('бланк анализов в PDF', () => {
     const events = [{ id: 'e', patientDayId: 'd', kind: 'lab', rowId: 'labs', slot: 1, time: '2026-12-15T13:10:00', value: 'easy RA: GLU 12,7 H', status: 'done', authorInitials: 'АК', createdAt: '2026-12-15T13:11:00Z', deviceId: 'x',
       labs: [{ analyzer: 'easyra', takenAt: '2026-12-15T13:05', items: [it0({ value: '12.7', ref: '3.3-6.1', flag: 'H' })] }] }] as never[];
     expect(printLabs(events, patient, '2026-12-15')).toHaveLength(1);
-    const model = buildPrintSheet({ day, patient, rxs: [], events, infEvents: [], outcome: null, now: new Date('2026-12-15T14:00:00'), generatedAt: new Date('2026-12-15T14:00:00'), defaultWindow: null });
+    const model = buildPrintSheet({ day, patient, rxs: [], events, infEvents: [], outcome: null, now: new Date('2026-12-15T14:00:00+03:00'), generatedAt: new Date('2026-12-15T14:00:00+03:00'), defaultWindow: null });
     const blocks = paginatePrintSheet(model).flatMap(p => p.blocks).filter(b => b.t === 'labs');
     expect(blocks).toHaveLength(1);
     expect(JSON.stringify(blocks)).not.toContain('Иванов');

@@ -6,13 +6,13 @@ import { db, type MarkEvent, type Patient, type PatientDay } from '../db/db';
 import { cancelAnesthesia, applyReturn, fixAnesthesia, patientSnapshot, planAnesthesia, restoreAnesthesia } from '../db/anesthesia';
 import { buildAnesthesias, STATE_LABEL, type AnesView } from '../core/anesthesia';
 import { anesthesiaBase, caseUrlPdf, openCaseUrl, startUrl, type ReturnImport } from '../core/anesLink';
-import { hhmm, ruDate } from '../core/day';
+import { ymd, clinicClock, hhmm, ruDate } from '../core/day';
 import { Field, Sheet, useInitials, useSaveGuard } from './common';
 import { MeLine, NeedInitials } from './sheets';
 
 function normTime(x: string): string { const d = x.replace(/\D/g, '').slice(0, 4); return d.length > 2 ? `${d.slice(0, d.length - 2)}:${d.slice(-2)}` : d; }
-const dm = (d: Date) => `${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')}`;
-const stamp = (d: Date, ref: Date) => (d.toDateString() === ref.toDateString() ? hhmm(d) : `${hhmm(d)} · ${dm(d)}`);
+const dm = (d: Date) => `${String(clinicClock(d).getDate()).padStart(2, '0')}.${String(clinicClock(d).getMonth() + 1).padStart(2, '0')}`;
+const stamp = (d: Date, ref: Date) => (ymd(d) === ymd(ref) ? hhmm(d) : `${hhmm(d)} · ${dm(d)}`);
 const base = () => anesthesiaBase(document.baseURI);
 const go = (url: string) => { window.location.assign(url); };
 const OP_LABEL = { plan: 'запрос наркозной карты', sync: 'время из наркозной карты', fix: 'время исправлено', cancel: 'полоса убрана', restore: 'полоса возвращена' } as const;

@@ -5,21 +5,21 @@ import { SLOTS } from './day';
 import { addEvent, createNextDay, createPatientDay, db, type MarkEvent, type PatientDay } from '../db/db';
 
 // Минимальный лист для сравнения без записи в базу.
-const day = (id: string, date: string, createdAt = date + 'T12:00:00', patientId = 'p'): PatientDay => ({
+const day = (id: string, date: string, createdAt = date + 'T12:00:00+03:00', patientId = 'p'): PatientDay => ({
   id, patientId, date, hospitalDay: '1', doctor: '', problems: '', status: '', attention: '',
   catheter: { type: '', size: '', placedOn: '' }, rowFreq: {}, infusion: { solution: '', rate: '', additives: '' },
   diet: { diet: '', dailyVolume: '', feedings: '', portion: '', percentRer: '', water: '' }, createdAt, deviceId: 't',
 });
 const ev = (id: string, patientDayId: string, extra: Partial<MarkEvent> = {}): MarkEvent => ({
-  id, patientDayId, kind: 'mon', rowId: 'temp', slot: 0, time: '2026-11-26T15:00:00', value: '38', status: 'done',
-  authorInitials: 'АК', createdAt: '2026-11-26T15:00:00', deviceId: 't', ...extra,
+  id, patientDayId, kind: 'mon', rowId: 'temp', slot: 0, time: '2026-11-26T15:00:00+03:00', value: '38', status: 'done',
+  authorInitials: 'АК', createdAt: '2026-11-26T15:00:00+03:00', deviceId: 't', ...extra,
 });
 
 describe('выбор суток, если на одну дату два листа', () => {
   it('список открывает лист с данными, а не пустой дубль той же даты', () => {
-    const empty = day('empty', '2026-11-26', '2026-11-26T16:20:00'); // создан позже
-    const full = day('full', '2026-11-26', '2026-11-26T12:00:00');
-    const older = day('old', '2026-11-25', '2026-11-25T12:00:00');
+    const empty = day('empty', '2026-11-26', '2026-11-26T16:20:00+03:00'); // создан позже
+    const full = day('full', '2026-11-26', '2026-11-26T12:00:00+03:00');
+    const older = day('old', '2026-11-25', '2026-11-25T12:00:00+03:00');
     const events = [ev('e1', 'full'), ev('e2', 'full', { slot: 1 })];
     const counts = {
       empty: countDay(empty, events, [], []),
@@ -49,11 +49,11 @@ describe('выбор суток, если на одну дату два лист
 describe('отметки не прячутся из-за времени до 12:00; сироты не видны на листе', () => {
   it('ключ показа — patientDayId и номер часа, а не поле time', () => {
     const d = day('d1', '2026-11-26');
-    const beforeNoon = ev('e1', 'd1', { time: '2026-11-26T10:00:00', slot: 5 }); // 10:00 26.11 — ещё предыдущие сутки по границе 12:00
-    const afterEnd = ev('e2', 'd1', { time: '2026-11-27T12:30:00', slot: 0 });
-    const ok = ev('e3', 'd1', { time: '2026-11-26T15:00:00', slot: 3 });
-    const otherDay = ev('e4', 'other', { slot: 3, time: '2026-11-26T15:00:00' });
-    const badSlot = ev('e5', 'd1', { slot: SLOTS + 2, time: '2026-11-26T15:00:00' });
+    const beforeNoon = ev('e1', 'd1', { time: '2026-11-26T10:00:00+03:00', slot: 5 }); // 10:00 26.11 — ещё предыдущие сутки по границе 12:00
+    const afterEnd = ev('e2', 'd1', { time: '2026-11-27T12:30:00+03:00', slot: 0 });
+    const ok = ev('e3', 'd1', { time: '2026-11-26T15:00:00+03:00', slot: 3 });
+    const otherDay = ev('e4', 'other', { slot: 3, time: '2026-11-26T15:00:00+03:00' });
+    const badSlot = ev('e5', 'd1', { slot: SLOTS + 2, time: '2026-11-26T15:00:00+03:00' });
     const voided = ev('e6', 'd1', { status: 'void', slot: 4 });
     expect(eventVisibleOnDay(beforeNoon, d)).toBe(true);
     expect(eventVisibleOnDay(afterEnd, d)).toBe(true);
@@ -74,7 +74,7 @@ describe('проверка данных: дубли, сироты, клички'
     const d3 = day('d3', '2026-11-25', undefined, 'p3');
     const events = [ev('ok', 'd1'), ev('orphan', 'missing'), ev('slot', 'd3', { slot: 40 })];
     const rxs = [{ id: 'r1', patientDayId: 'gone', drug: 'Х', concentration: '', concUnit: '', doseMgKg: '', route: '', frequency: '', slots: [], windowMin: null, prescribedBy: '', createdAt: '', deviceId: '', cancelledAt: null, cancelledBy: null }];
-    const infs = [{ id: 'i1', patientId: 'no-pat', patientDayId: 'd1', infusionId: 'x', kind: 'start' as const, time: '2026-11-26T13:00:00', solution: 'NaCl', additives: '', rate: '10', rateUnit: 'мл/ч', authorInitials: 'АК', createdAt: '', deviceId: 't' }];
+    const infs = [{ id: 'i1', patientId: 'no-pat', patientDayId: 'd1', infusionId: 'x', kind: 'start' as const, time: '2026-11-26T13:00:00+03:00', solution: 'NaCl', additives: '', rate: '10', rateUnit: 'мл/ч', authorInitials: 'АК', createdAt: '', deviceId: 't' }];
     const r = auditReport({ patients: [p1, p2, p3], days: [d1, d2, d3], events, rxs, infs, photos: [] });
     expect(r.patients).toBe(3); expect(r.days).toBe(3); expect(r.events).toBe(3);
     expect(r.orphanEvents.map(e => e.id)).toEqual(['orphan']);
@@ -91,7 +91,7 @@ describe('проверка данных: дубли, сироты, клички'
   });
   it('отметка с временем до 12:00 попадает в «время вне суток», но лист её не теряет', () => {
     const d = day('d1', '2026-11-26', undefined, 'p1');
-    const e = ev('early', 'd1', { time: '2026-11-26T10:00:00', slot: 0 });
+    const e = ev('early', 'd1', { time: '2026-11-26T10:00:00+03:00', slot: 0 });
     const r = auditReport({ patients: [p1], days: [d], events: [e], rxs: [], infs: [], photos: [] });
     expect(r.timeOutsideDay).toHaveLength(1);
     expect(eventVisibleOnDay(e, d)).toBe(true);

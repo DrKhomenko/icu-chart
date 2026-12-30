@@ -9,9 +9,9 @@ import { buildBoardPatient } from './board';
 import { dayStart } from './day';
 
 const DAY = '2026-12-15';
-const at = (d: number, h: number, m = 0) => new Date(2026, 11, d, h, m).toISOString();
+const at = (d: number, h: number, m = 0) => new Date(Date.UTC(2026, 11, d, h, m) - 3 * 3600000).toISOString();
 let n = 0;
-const ev = (o: Partial<MarkEvent>): MarkEvent => ({ id: 'e' + (++n), patientDayId: 'd1', kind: 'scale', rowId: '', slot: 0, time: at(15, 12), value: '', status: 'done', authorInitials: 'АК', createdAt: new Date(2026, 11, 15, 12, 0, n).toISOString(), deviceId: 'x', ...o } as MarkEvent);
+const ev = (o: Partial<MarkEvent>): MarkEvent => ({ id: 'e' + (++n), patientDayId: 'd1', kind: 'scale', rowId: '', slot: 0, time: at(15, 12), value: '', status: 'done', authorInitials: 'АК', createdAt: new Date(Date.UTC(2026, 11, 15, 12, 0, n) - 3 * 3600000).toISOString(), deviceId: 'x', ...o } as MarkEvent);
 const day = { id: 'd1', patientId: 'p1', date: DAY, hospitalDay: '1', doctor: '', problems: '', status: '', attention: '', severity: '', normGroup: '', chronic: '', allergies: '',
   catheter: { type: '', size: '', placedOn: '' }, rowFreq: {}, infusion: { solution: '', rate: '', additives: '' }, diet: { diet: '', dailyVolume: '', feedings: '', portion: '', percentRer: '', water: '' }, createdAt: '', updatedAt: '', deviceId: 'x' } as never;
 const patient = { id: 'p1', code: 'К-1', name: 'Мурка', species: 'кошка', createdAt: '', updatedAt: '', deviceId: 'x' } as never;

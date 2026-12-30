@@ -108,7 +108,7 @@ import { syncOnce } from '../sync/engine';
 import { compareVersions, type RemoteRow } from '../sync/core';
 import type { SyncClient } from '../sync/client';
 
-const at = (hm: string, date = '2026-12-30') => new Date(date + 'T' + hm + ':00').toISOString();
+const at = (hm: string, date = '2026-12-30') => new Date(date + 'T' + hm + ':00' + '+03:00').toISOString();
 const now = new Date(at('22:30'));
 type Reason = 'entered_in_error' | 'discontinued';
 const label: Record<Reason, string> = { entered_in_error: 'Назначено ошибочно', discontinued: 'Отменено врачом' };
@@ -370,3 +370,21 @@ it.each((['discharged', 'died'] as const).flatMap(outcome => [null, 30].map(wind
       expect(overdueCount(d, rxs, [], new Date(), null)).toBe(beforeCount);
     }
   });
+
+it.each([
+  { current: '2026-12-31T00:02', date: '2026-12-30', slot: 11, entered: '23:58', saved: '2026-12-30T23:58' },
+  { current: '2026-12-30T23:59', date: '2026-12-30', slot: 11, entered: '00:03', saved: '2026-12-31T00:03' },
+  { current: '2026-12-30T21:20', date: '2026-12-30', slot: 9, entered: '21:20', saved: '2026-12-30T21:20' },
+])('время клиники Europe/Simferopol: сейчас $current, введено $entered', async c => {
+  const clinic = (s: string) => new Date(s + ':00+03:00');
+  vi.setSystemTime(clinic(c.current));
+  const r = base({ slots: [c.slot] });
+  await db.prescriptions.add(r);
+  const ui = await markSheet(r, c.slot);
+  if (ui.find('Изменить дозу или время')) ui.click('Изменить дозу или время');
+  ui.fill('Время, ЧЧ:ММ', c.entered);
+  expect(ui.html()).not.toContain('больше чем на 5 минут');
+  await ui.button('Подтвердить').props.onClick();
+  await flush();
+  expect((await db.events.toArray()).map(e => e.time)).toEqual([clinic(c.saved).toISOString()]);
+});

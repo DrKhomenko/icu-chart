@@ -3,7 +3,7 @@ import type { MarkEvent, PatientDay, Prescription } from '../db/db';
 import { groupPlan, planItems } from './plan';
 
 const ISO = '2026-12-01T12:00:00';
-const NOW = new Date('2026-12-01T14:30:00'); // слот 12:00 уже просрочен (окно 60 мин)
+const NOW = new Date('2026-12-01T14:30:00+03:00'); // слот 12:00 уже просрочен (окно 60 мин)
 const day = (id: string, over: Partial<PatientDay> = {}): PatientDay => ({
   id, patientId: 'p' + id, date: '2026-12-01', hospitalDay: '1', doctor: '', problems: '', status: '', attention: '', severity: 'red',
   catheter: { type: '', size: '', placedOn: '' }, rowFreq: {}, infusion: { solution: '', rate: '', additives: '' },
@@ -15,7 +15,7 @@ const rx = (id: string, dayId: string, drug: string, slots: number[], over: Part
 });
 const mark = (dayId: string, kind: 'rx' | 'mon', rowId: string, slot: number): MarkEvent => ({ id: 'e' + rowId + slot, patientDayId: dayId, kind, rowId, slot, time: ISO, value: kind === 'mon' ? '20' : null, status: 'done', authorInitials: 'АК', createdAt: ISO, deviceId: 't' });
 const place = (dayId: string, id: string, slot: number, hour: number, order: MarkEvent['order']): MarkEvent => ({
-  id, patientDayId: dayId, kind: 'order', rowId: id, slot, time: new Date(2026, 11, 1, hour).toISOString(), value: null, status: 'done', authorInitials: 'АК', createdAt: ISO, deviceId: 't', order,
+  id, patientDayId: dayId, kind: 'order', rowId: id, slot, time: new Date(Date.UTC(2026, 11, 1, hour) - 3 * 3600000).toISOString(), value: null, status: 'done', authorInitials: 'АК', createdAt: ISO, deviceId: 't', order,
 });
 
 describe('План по часам', () => {

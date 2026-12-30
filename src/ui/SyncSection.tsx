@@ -1,3 +1,4 @@
+import { clinicLocale, ymd } from '../core/day';
 import { BrandLoginLogo } from './brand';
 import { clockNowMs } from '../core/clock';
 import { Component, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
@@ -89,7 +90,7 @@ export class StorageBoundary extends Component<{ children: ReactNode }, { error:
   }
 }
 
-const fmt = (d: string) => new Date(d).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' });
+const fmt = (d: string) => clinicLocale(new Date(d), { dateStyle: 'short', timeStyle: 'short' });
 
 export type SyncLevel = 'off' | 'login' | 'running' | 'error' | 'ok' | 'wait';
 export type SyncTone = 'mut' | 'amber' | 'blue' | 'red' | 'green';
@@ -261,9 +262,9 @@ function fmtSyncTime(iso: string | null | undefined, nowMs: number): string {
   if (!iso) return 'ещё не было';
   const d = new Date(iso);
   if (!Number.isFinite(d.getTime())) return 'ещё не было';
-  const t = d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
-  const today = new Date(nowMs).toDateString() === d.toDateString();
-  return today ? t : `${d.toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' })} ${t}`;
+  const t = clinicLocale(d, { hour: '2-digit', minute: '2-digit' }, 'time');
+  const today = ymd(new Date(nowMs)) === ymd(d);
+  return today ? t : `${clinicLocale(d, { day: '2-digit', month: '2-digit' }, 'date')} ${t}`;
 }
 
 /** Компактная лампочка синхронизации в шапке рабочего окна + поповер с последним обменом и кнопкой «Синхронизировать сейчас». */

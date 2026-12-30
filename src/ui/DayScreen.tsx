@@ -6,7 +6,7 @@ import { CANCEL_REASON_LABEL, addInfEvent, db, getDefaultWindow, livePhotos, lat
 import { isPlannedPatient, normalizePhoneHref } from '../core/patientMeta';
 import { ensureCoursesOnDay, rxsOnDay, setRxBilled } from '../db/courseApply';
 import { courseCounterText, isLastCourseDay, isMultiDayCourse, weightChanged } from '../core/course';
-import { DAY_START_HOUR, catheterDay, catheterPlaceLabel, dayStart, ymd, hhmm, hourLabel, isNightSlot, isThirdHour, minutesIntoDay, ruDate, ruDateShort, SLOTS, slotIndexOf, dayDisplayStart, visibleSlots, hourRowOffset } from '../core/day';
+import { clinicAt, clinicLocale, clinicClock, DAY_START_HOUR, catheterDay, catheterPlaceLabel, dayStart, ymd, hhmm, hourLabel, isNightSlot, isThirdHour, minutesIntoDay, ruDate, ruDateShort, SLOTS, slotIndexOf, dayDisplayStart, visibleSlots, hourRowOffset } from '../core/day';
 import { crtShort, mucosaColor, parseMucosa, rxParts, showPm, type Mucosa, type RxLike } from '../core/lists';
 import { dayTime, monSlots, rowFreqLabel, rxSlots, stateOf, discontinuedDose, inactiveDose, stoppedNote, withCancelReasons, type Task } from '../core/compute';
 import { urineCellDisplay } from '../core/urine';
@@ -146,7 +146,7 @@ export function DayScreen({ dayId, onBack, onOpen, topRight, target }: { dayId: 
   const cDay = catheterDay(day.catheter.placedOn, day.date);
   const nowSlot = slotIndexOf(day.date, now);
   const printPages = buildPages({ day, patient, rxs, events, infEvents, outcome, now, generatedAt: printAt, defaultWindow: win, drugs, edits, catheterEvents: allEvents.filter(e => e.kind === 'catheter' && patientDayIds.has(e.patientDayId)), anesEvents: allEvents.filter(e => e.kind === 'anesthesia' && allDays.some(d => d.id === e.patientDayId)), feedEvents: allEvents.filter(e => e.rowId === 'feed' && patientDayIds.has(e.patientDayId)) });
-  const prevDate = new Date(dayStart(day.date)); prevDate.setDate(prevDate.getDate() - 1);
+  const prevDate = clinicAt(day.date, -1, 12);
   const prevDay = allDays.find(d => d.date === ymd(prevDate));
   const onPrint = () => {
     setPrintAt(clockNow());
@@ -208,7 +208,7 @@ export function DayScreen({ dayId, onBack, onOpen, topRight, target }: { dayId: 
             <div className="kv"><span>Ответственный врач</span><b>{day.doctor || '—'}</b></div>
             <button className="kv" style={{ textAlign: 'left' }} onClick={() => setOpen({ t: 'weight' })}>
               <span>Вес дня, кг</span><b className="bigw">{w ? String(w.value).replace('.', ',') : '—'}</b>
-              {w && <span>{`${new Date(w.time).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' })} ${hhmm(w.time)} · ${w.authorInitials}`}</span>}
+              {w && <span>{`${clinicLocale(new Date(w.time), { day: '2-digit', month: '2-digit' }, 'date')} ${hhmm(w.time)} · ${w.authorInitials}`}</span>}
             </button>
             {activeCaths.length > 0 ? <button className="kv" style={{ textAlign: 'left' }} onClick={() => setOpen({ t: 'cath' })}><span>Катетер</span>{activeCaths.map(c => <b key={c.id} className="cathline">{catheterLine(c, now).replace(/^Катетер /, '')}</b>)}</button>
             : <div className="kv"><span>Катетер</span><b>{[day.catheter.type, day.catheter.size].filter(Boolean).join(' ') || '—'}</b>
@@ -232,7 +232,7 @@ export function DayScreen({ dayId, onBack, onOpen, topRight, target }: { dayId: 
         </div>
         </>}
         {outcome && <button className="closedbar" onClick={() => setOpen({ t: 'outcome' })}>
-          <b>Карта закрыта: {outcomeLabel(outcome.kind)}</b> · {new Date(outcome.time).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} · {outcome.doctor}
+          <b>Карта закрыта: {outcomeLabel(outcome.kind)}</b> · {clinicLocale(new Date(outcome.time), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} · {outcome.doctor}
           {outcome.kind === 'euthanized' && outcome.ownerConsent ? ' · согласие владельца получено' : ''}<span className="link" style={{ marginLeft: 10 }}>Подробнее</span></button>}
 
         {!summary && <>
@@ -294,7 +294,7 @@ function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen, infViews, 
   }, []);
   const gridWindow: GridWindow = chosenWindow ?? (phone ? 6 : 24);
   const [manualWindow, setManualWindow] = useState<{ dayId: string; start: number } | null>(null);
-  const anchor = nowSlot ?? (now.getHours() - DAY_START_HOUR + 24) % 24;
+  const anchor = nowSlot ?? (clinicClock(now).getHours() - DAY_START_HOUR + 24) % 24;
   const [showAllHours, setShowAllHours] = useState(false);
   const [expandedCancelled, setExpandedCancelled] = useState<{ dayId: string; rx?: boolean; proc?: boolean }>({ dayId: day.id });
   const cancelledOpen = (k: 'rx' | 'proc') => expandedCancelled.dayId === day.id && !!expandedCancelled[k];

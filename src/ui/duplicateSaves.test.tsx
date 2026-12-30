@@ -270,19 +270,19 @@ it.each([
 const baseRx = (o: Partial<Prescription> = {}): Prescription => ({
   id: 'rx1', patientDayId: day.id, drug: 'Тестовый препарат', concentration: '', concUnit: 'мг/мл', doseMgKg: '1',
   route: 'п/к', frequency: '', slots: [7], windowMin: null, prescribedBy: 'ТТ',
-  createdAt: new Date('2026-12-30T19:08:00').toISOString(), deviceId: 't', cancelledAt: null, cancelledBy: null, ...o,
+  createdAt: new Date('2026-12-30T19:08:00+03:00').toISOString(), deviceId: 't', cancelledAt: null, cancelledBy: null, ...o,
 });
 
 it('отменённые назначения и манипуляции свёрнуты в конце своего блока и раскрываются с отметками', async () => {
-  const cancelledAt = new Date('2026-12-30T19:17:00').toISOString();
+  const cancelledAt = new Date('2026-12-30T19:17:00+03:00').toISOString();
   await db.prescriptions.bulkAdd([
     baseRx({ id: 'c1', drug: 'Отменённый 1', cancelledAt }),
-    baseRx({ id: 'c2', drug: 'Отменённый 2', cancelledAt, createdAt: new Date('2026-12-30T19:08:01').toISOString() }),
-    baseRx({ id: 'a1', drug: 'Действующий', createdAt: new Date('2026-12-30T19:14:00').toISOString() }),
+    baseRx({ id: 'c2', drug: 'Отменённый 2', cancelledAt, createdAt: new Date('2026-12-30T19:08:01+03:00').toISOString() }),
+    baseRx({ id: 'a1', drug: 'Действующий', createdAt: new Date('2026-12-30T19:14:00+03:00').toISOString() }),
     baseRx({ id: 'p1', drug: 'Отменённая манипуляция', entryKind: 'proc', cancelledAt }),
     baseRx({ id: 'p2', drug: 'Действующая манипуляция', entryKind: 'proc' }),
   ]);
-  const at = new Date('2026-12-30T19:00:00').toISOString();
+  const at = new Date('2026-12-30T19:00:00+03:00').toISOString();
   const mark: MarkEvent = { id: 'm1', patientDayId: day.id, kind: 'rx', rowId: 'c1', slot: 7, time: at, value: '1', status: 'done', authorInitials: 'ТТ', createdAt: at, deviceId: 't' };
   await db.events.add(mark);
   const ui = await mount(DayScreen, { dayId: day.id, onBack: () => {}, onOpen: () => {}, topRight: null });

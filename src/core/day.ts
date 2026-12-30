@@ -5,22 +5,68 @@ export const SLOTS = 24;
 export const HOURS: readonly number[] = Array.from({ length: SLOTS }, (_, i) => (DAY_START_HOUR + i) % 24);
 
 const pad = (n: number) => String(n).padStart(2, '0');
-export function ymd(d: Date): string { return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; }
+export const CLINIC_TZ = 'Europe/Simferopol';
+const clinicFmt = new Intl.DateTimeFormat('en-GB', { timeZone: CLINIC_TZ, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+/** Календарные поля момента по времени клиники, независимо от пояса браузера. */
+export function clinicClock(d: Date) {
+  const v: Record<string, number> = {};
+  if (Number.isFinite(d.getTime())) {
+    for (const p of clinicFmt.formatToParts(d)) if (p.type !== 'literal') v[p.type] = Number(p.value);
+  } else for (const k of ['year', 'month', 'day', 'hour', 'minute', 'second']) v[k] = NaN;
+  return {
+    getFullYear: () => v.year, getMonth: () => v.month - 1, getDate: () => v.day,
+    getHours: () => v.hour % 24, getMinutes: () => v.minute, getSeconds: () => v.second,
+  };
+}
+/** Настенное время клиники → момент. Месяц с нуля, как у Date. */
+export function clinicTime(y: number, month: number, day: number, h = 0, mi = 0, s = 0): Date {
+  const wall = Date.UTC(y, month, day, h, mi, s);
+  if (!Number.isFinite(wall)) return new Date(NaN);
+  const offset = (ms: number) => {
+    const c = clinicClock(new Date(ms));
+    return Date.UTC(c.getFullYear(), c.getMonth(), c.getDate(), c.getHours(), c.getMinutes(), c.getSeconds()) - Math.floor(ms / 1000) * 1000;
+  };
+  const first = wall - offset(wall);
+  return new Date(wall - offset(first));
+}
+/** Календарная дата клиники через offset дней; время — настенное время клиники. */
+export function clinicAt(key: string, offsetDays: number, h = 0, mi = 0): Date {
+  const [y, m, d] = key.split('-').map(Number);
+  return clinicTime(y, m - 1, d + offsetDays, h, mi);
+}
+/** «ЧЧ:ММ» → ближайший к base момент (в пределах ±12 ч) по времени клиники. */
+export function clinicNear(base: Date, time: string): Date {
+  const [h, m] = time.split(':').map(Number);
+  const key = ymd(base);
+  const at = (n: number) => clinicAt(key, n, h || 0, m || 0);
+  const d = at(0), diff = d.getTime() - base.getTime();
+  if (diff > 12 * 3600000) return at(-1);
+  if (diff < -12 * 3600000) return at(1);
+  return d;
+}
+export function clinicLocale(d: Date, options?: Intl.DateTimeFormatOptions, kind: 'both' | 'date' | 'time' = 'both'): string {
+  const o = { ...options, timeZone: CLINIC_TZ };
+  if (kind === 'date') return d.toLocaleDateString('ru-RU', o);
+  if (kind === 'time') return d.toLocaleTimeString('ru-RU', o);
+  return d.toLocaleString('ru-RU', o);
+}
+export function ymd(d: Date): string { return `${clinicClock(d).getFullYear()}-${pad(clinicClock(d).getMonth() + 1)}-${pad(clinicClock(d).getDate())}`; }
 
 /** Ключ суток для момента времени: до 12:00 — это ещё вчерашний лист. */
 export function dayKeyFor(d: Date): string {
-  const x = new Date(d.getTime());
-  if (x.getHours() < DAY_START_HOUR) x.setDate(x.getDate() - 1);
-  return ymd(x);
+  if (!Number.isFinite(d.getTime())) return 'NaN-NaN-NaN';
+  const c = clinicClock(d);
+  const shift = c.getHours() < DAY_START_HOUR ? -1 : 0;
+  const x = new Date(Date.UTC(c.getFullYear(), c.getMonth(), c.getDate() + shift));
+  return x.toISOString().slice(0, 10);
 }
 export function dayStart(key: string): Date {
-  const [y, m, dd] = key.split('-').map(Number);
-  return new Date(y, m - 1, dd, DAY_START_HOUR, 0, 0, 0);
+  return clinicAt(key, 0, DAY_START_HOUR);
 }
-export function nextDayKey(key: string): string { const d = dayStart(key); d.setDate(d.getDate() + 1); return ymd(d); }
+export function nextDayKey(key: string): string { return ymd(clinicAt(key, 1, DAY_START_HOUR)); }
 /** Начало клетки idx (0 = 12:00, 23 = 11:00 следующего дня). */
 export function slotStart(key: string, idx: number): Date {
-  const d = dayStart(key); d.setHours(d.getHours() + idx); return d;
+  return clinicAt(key, 0, DAY_START_HOUR + idx);
 }
 /** Номер клетки для момента, null — вне этих суток. */
 export function slotIndexOf(key: string, at: Date): number | null {
@@ -38,7 +84,7 @@ export function minutesIntoDay(key: string, at: Date): number | null {
   const m = (at.getTime() - dayStart(key).getTime()) / 60000;
   return m >= 0 && m < SLOTS * 60 ? m : null;
 }
-export function hhmm(d: Date | string): string { const x = typeof d === 'string' ? new Date(d) : d; return `${pad(x.getHours())}:${pad(x.getMinutes())}`; }
+export function hhmm(d: Date | string): string { const x = typeof d === 'string' ? new Date(d) : d; return `${pad(clinicClock(x).getHours())}:${pad(clinicClock(x).getMinutes())}`; }
 export function ruDate(key: string): string { const [y, m, d] = key.split('-'); return `${d}.${m}.${y.slice(2)}`; }
 /** Короткая дата без года: 27.11 — для узкого экрана. */
 export function ruDateShort(key: string): string { const [, m, d] = key.split('-'); return `${d}.${m}`; }
@@ -70,7 +116,7 @@ export function ruDateLong(key: string): string { const [y, m, d] = key.split('-
 
 export type AdmitChoice = 'current' | 'next';
 /** До 12:00 при заведении пациента нужно явно выбрать сутки — иначе модуль молча отнесёт лист к вчерашним. */
-export function needsAdmitChoice(now: Date): boolean { return now.getHours() < DAY_START_HOUR; }
+export function needsAdmitChoice(now: Date): boolean { return clinicClock(now).getHours() < DAY_START_HOUR; }
 export interface AdmitOption { id: AdmitChoice; key: string; title: string; detail: string }
 /** Два варианта до полудня: текущие сутки (с 12:00 вчера) и следующие (с 12:00 сегодня). */
 export function admitOptions(now: Date): [AdmitOption, AdmitOption] {
@@ -97,7 +143,7 @@ export function admitStart(now: Date): { date: string; startSlot?: number } {
 export function dayDisplayStart(date: string, startSlot?: number): { date: string; hour: number } | null {
   if (startSlot == null || !Number.isInteger(startSlot) || startSlot <= 0 || startSlot >= SLOTS) return null;
   const t = slotStart(date, startSlot);
-  return { date: ymd(t), hour: t.getHours() };
+  return { date: ymd(t), hour: clinicClock(t).getHours() };
 }
 /** Клетки сетки с firstSlot: все до 23 или окно до 6 ч, не раньше firstSlot. Индексы — настоящие 0..23. */
 export function visibleSlots(firstSlot: number, six: boolean, start: number): number[] {

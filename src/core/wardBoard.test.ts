@@ -41,7 +41,7 @@ describe('доска: стационары', () => {
 describe('история переводов между стационарами', () => {
   beforeEach(async () => { await Promise.all(db.tables.map(t => t.clear())); });
   it('строка журнала: «стационар: Собачий → Инфекция · время · кто»', () => {
-    const at = new Date(2026, 11, 15, 14, 30).toISOString();
+    const at = new Date(Date.UTC(2026, 11, 15, 14, 30) - 3 * 3600000).toISOString();
     expect(wardMoveText({ oldValue: 'dogs', newValue: 'infectious', at, authorInitials: 'АК' })).toBe('стационар: Собачий → Инфекция · 15.12 14:30 · АК');
     expect(wardMoveText({ oldValue: '', newValue: 'cats', at, authorInitials: 'ПВ' })).toBe('стационар: не указан → Кошачий · 15.12 14:30 · ПВ');
   });

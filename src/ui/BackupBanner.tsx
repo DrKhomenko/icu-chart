@@ -1,3 +1,4 @@
+import { clinicLocale } from '../core/day';
 import { clockNow } from '../core/clock';
 import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
@@ -25,7 +26,7 @@ export function BackupBanner() {
   void tick;
   const last = getLastBackupAt();
   if (!bannerVisible({ last, now: clockNow(), dismissedShift: getDismissedShift(), hasData: patients > 0 })) return null;
-  const since = last ? `Последняя копия: ${last.toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' })}` : 'На этом устройстве копии ещё не было';
+  const since = last ? `Последняя копия: ${clinicLocale(last, { dateStyle: 'short', timeStyle: 'short' })}` : 'На этом устройстве копии ещё не было';
   return (
     <div className="backupbar" role="alert">
       <div className="bb-text"><b className="bb-title-full">Сделать резервную копию</b><b className="bb-title-short">Резервная копия</b><span className={err ? 'bb-err' : 'bb-since'}>{err || since}</span></div>

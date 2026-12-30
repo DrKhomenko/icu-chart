@@ -83,9 +83,9 @@ describe('даты листа без сдвига часового пояса', 
 
 describe('выбор смены по умолчанию', () => {
   it('утром после ночи — ночная, днём и при вечерней сдаче — дневная', () => {
-    expect(defaultShift(new Date(2026, 11, 25, 10, 0))).toBe(1);
-    expect(defaultShift(new Date(2026, 11, 25, 15, 0))).toBe(0);
-    expect(defaultShift(new Date(2026, 11, 25, 19, 30))).toBe(0);
-    expect(defaultShift(new Date(2026, 11, 25, 22, 0))).toBe(1);
+    expect(defaultShift(new Date(Date.UTC(2026, 11, 25, 10, 0) - 3 * 3600000))).toBe(1);
+    expect(defaultShift(new Date(Date.UTC(2026, 11, 25, 15, 0) - 3 * 3600000))).toBe(0);
+    expect(defaultShift(new Date(Date.UTC(2026, 11, 25, 19, 30) - 3 * 3600000))).toBe(0);
+    expect(defaultShift(new Date(Date.UTC(2026, 11, 25, 22, 0) - 3 * 3600000))).toBe(1);
   });
 });

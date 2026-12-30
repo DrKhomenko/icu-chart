@@ -7,7 +7,7 @@ import { ageText } from './age';
 import { dayTime, overdueCount, monSlots, rowFreqLabel, rxSlots, stateOf, inactiveDose, stoppedNote } from './compute';
 import { urineCellDisplay } from './urine';
 import { courseCounterText, isLastCourseDay, isMultiDayCourse, startDateOf, weightChanged } from './course';
-import { catheterPlaceLabel, hhmm, hourLabel, HOURS, isNightSlot, isThirdHour, nextDayKey, ruDateShort, SLOTS } from './day';
+import { clinicTime, clinicClock, clinicLocale, catheterPlaceLabel, hhmm, hourLabel, HOURS, isNightSlot, isThirdHour, nextDayKey, ruDateShort, SLOTS } from './day';
 import { buildInfusions, fmtMl, infusionTotal, rateText, sumTotals } from './infusion';
 import { rxLine, showPm } from './lists';
 import { outcomeLabel } from './outcome';
@@ -56,7 +56,7 @@ export function dayRangeText(date: string): string {
 
 export function formatGeneratedAt(d: Date): string {
   const p = (n: number) => String(n).padStart(2, '0');
-  return `${p(d.getDate())}.${p(d.getMonth() + 1)}.${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  return `${p(clinicClock(d).getDate())}.${p(clinicClock(d).getMonth() + 1)}.${clinicClock(d).getFullYear()} ${p(clinicClock(d).getHours())}:${p(clinicClock(d).getMinutes())}`;
 }
 
 export function footerLine(generatedAt: string, version: string, page: number, total: number): string {
@@ -340,10 +340,10 @@ export function anesPrintRows(dayKey: string, anesEvents: MarkEvent[], now: Date
   const ids = new Set(anesEvents.map(e => e.patientDayId));
   const segs = anesForDay(anesEvents, ids, dayKey, now).filter(s => !s.planned && !s.invalid);
   return segs.map(sg => {
-    const from = ((): number => { const [y, m, d] = dayKey.split('-').map(Number); return new Date(y, m - 1, d, 12, 0, 0, 0).getTime(); })();
+    const from = ((): number => { const [y, m, d] = dayKey.split('-').map(Number); return clinicTime(y, m - 1, d, 12).getTime(); })();
     const first = Math.min(SLOTS - 1, Math.floor((sg.fromMs - from) / 3600000));
     const last = Math.min(SLOTS - 1, Math.max(first, Math.ceil((sg.toMs - from) / 3600000) - 1));
-    const hm = (ms: number) => { const d = new Date(ms); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+    const hm = (ms: number) => { const d = new Date(ms); return `${String(clinicClock(d).getHours()).padStart(2, '0')}:${String(clinicClock(d).getMinutes()).padStart(2, '0')}`; };
     const startText = sg.cutL ? '◂' : hm(sg.fromMs);
     const endText = sg.cutR ? '▸' : sg.open ? 'идёт' : hm(sg.toMs);
     const cells = emptyCells().map((c, i) => {
@@ -503,7 +503,7 @@ export function buildPrintSheet(input: {
 
   const dayFrom = /* 12:00 */ ((): number => {
     const [y, m, d] = day.date.split('-').map(Number);
-    return new Date(y, m - 1, d, 12, 0, 0, 0).getTime();
+    return clinicTime(y, m - 1, d, 12).getTime();
   })();
   const dayTo = dayFrom + 24 * 3600000;
   const views = buildInfusions(infEvents).filter(v => {
@@ -620,7 +620,7 @@ export function buildPrintSheet(input: {
     day.catheter.placedBy ? `поставил ${day.catheter.placedBy}` : '',
   ].filter(Boolean).join(' ');
   const outcomeText = outcome
-    ? [outcomeLabel(outcome.kind), hhmm(outcome.time), new Date(outcome.time).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit', year: 'numeric' }), outcome.doctor].filter(Boolean).join(' · ')
+    ? [outcomeLabel(outcome.kind), hhmm(outcome.time), clinicLocale(new Date(outcome.time), { day: '2-digit', month: '2-digit', year: 'numeric' }, 'date'), outcome.doctor].filter(Boolean).join(' · ')
     : '';
 
   return {

@@ -3,7 +3,7 @@
 import { useRef, useState } from 'react';
 import { useLabOcrLog } from './labOcrLog';
 import { clockNow } from '../core/clock';
-import { hourLabel } from '../core/day';
+import { clinicClock, hourLabel } from '../core/day';
 import { mergeLabCell, parseLabText, stampToIso, type LabPanel } from '../core/lab';
 import {
   BIOCHEM_FIELDS,
@@ -29,7 +29,7 @@ import { MeLine, NeedInitials } from './sheets';
 const pad = (n: number) => String(n).padStart(2, '0');
 const localNow = () => {
   const d = clockNow();
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return `${clinicClock(d).getFullYear()}-${pad(clinicClock(d).getMonth() + 1)}-${pad(clinicClock(d).getDate())}T${pad(clinicClock(d).getHours())}:${pad(clinicClock(d).getMinutes())}`;
 };
 
 type FieldState = { value: string; unit?: string; ref?: string; flag?: string; error?: boolean; ocrFrom?: string };

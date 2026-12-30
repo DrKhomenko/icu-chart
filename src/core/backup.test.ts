@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BACKUP_FORMAT, SCHEMA_VERSION, backupDue, backupFileName, bannerVisible, buildBackup, parseBackup, planImport } from './backup';
 
-const t = (y: number, mo: number, d: number, h: number, mi = 0) => new Date(y, mo - 1, d, h, mi);
+const t = (y: number, mo: number, d: number, h: number, mi = 0) => new Date(Date.UTC(y, mo - 1, d, h, mi) - 3 * 3600000);
 
 describe('файл резервной копии', () => {
   it('содержит версию схемы, дату, счётчики; фото только по галочке', () => {

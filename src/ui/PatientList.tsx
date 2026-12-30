@@ -5,7 +5,7 @@ import { useLiveQuery } from 'dexie-react-hooks';
 import { createNextDay, createPatientDay, openFutureDayNow, createPlannedDays, db, getDefaultWindow, readmitPatient, readmitSource, updateWithLog, type Outcome, type Patient, type PatientDay } from '../db/db';
 import { findDuplicatePatients } from '../core/duplicates';
 import { comparePatients, SEVERITIES, severityLabel, severityOf, type Severity } from '../core/severity';
-import { admitStart, dayDisplayStart, dayKeyFor, nextDayKey, ruDate, ruDateShort } from '../core/day';
+import { clinicLocale, admitStart, dayDisplayStart, dayKeyFor, nextDayKey, ruDate, ruDateShort } from '../core/day';
 import { overdueSplit, overdueText } from '../core/compute';
 import { SPECIES, STATUSES } from '../core/rows';
 import { currentOutcome, episodeFirst, isLethalOutcome, outcomeLabel } from '../core/outcome';
@@ -174,7 +174,7 @@ export function PatientList({ onOpen, onBoard, onPlan, topRight }: { onOpen: (id
                 <div className="row1"><b>{p.name || 'Без клички'}</b><span className="muted">{p.species}</span><span className="tag out" style={{ marginLeft: 'auto' }}>{outcomeLabel(outcome!.kind)}</span></div>
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 6 }}>
                   {p.code && <span className="tag">{p.code}</span>}
-                  <span className="tag">{new Date(outcome!.time).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</span>
+                  <span className="tag">{clinicLocale(new Date(outcome!.time), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</span>
                   <span className="tag">{outcome!.doctor}</span>
                 </div>
               </button>
@@ -365,7 +365,7 @@ function ReadmitSheet({ patient, onClose, onDone }: { patient: Patient; onClose:
   return (
     <Sheet title="Вернуть в ОРИТ" onClose={onClose}>
       <div className="row1" style={{ marginBottom: 10 }}><b>{patient.name || 'Без клички'}</b><span className="muted">{patient.species}</span>{patient.code && <span className="tag">{patient.code}</span>}{patient.ownerName && <span className="tag">{patient.ownerName}</span>}</div>
-      {src && <div className="muted small" style={{ marginBottom: 10 }}>Прошлая госпитализация: {outcomeLabel(src.outcome.kind)} · {new Date(src.outcome.time).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}. Она останется в истории без изменений.</div>}
+      {src && <div className="muted small" style={{ marginBottom: 10 }}>Прошлая госпитализация: {outcomeLabel(src.outcome.kind)} · {clinicLocale(new Date(src.outcome.time), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}. Она останется в истории без изменений.</div>}
       <div className="fields">
         <Field label="День стационара" value={hospitalDay} inputMode="numeric" onChange={setHospitalDay} />
         <WardField value={ward} onChange={setWard} />
