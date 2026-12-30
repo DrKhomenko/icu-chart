@@ -1,6 +1,6 @@
 import type { Table } from 'dexie';
 import { db as defaultDb, markRaw, markRemoteSync, nowIso, uuid, deviceId, type IcuDbType } from '../db/db';
-import { SYNC_TABLES, cursorBack, decideMerge, serverSeenUnchanged, stampOf, fromRemote, keyOf, normalizeRemote, remoteVersion, stampMs, toRemote, isoOf, isNetworkError, isStorageError, storageErrorDetail, needsRelogin, SyncHttpError, SyncStepError, type Row, type SyncTable, type RemoteRow, type PushResult } from './core';
+import { conflictSnapshot, SYNC_TABLES, cursorBack, decideMerge, serverSeenUnchanged, stampOf, fromRemote, keyOf, normalizeRemote, remoteVersion, stampMs, toRemote, isoOf, isNetworkError, isStorageError, storageErrorDetail, needsRelogin, SyncHttpError, SyncStepError, type Row, type SyncTable, type RemoteRow, type PushResult } from './core';
 import type { SyncClient } from './client';
 
 export interface SyncFail { key: string; error: string; step: 'push' | 'apply' }
@@ -90,7 +90,7 @@ async function applyRow(d: IcuDbType, r: RemoteRow): Promise<{ pulled: number; c
     if (dec === 'conflict') {
       conflict = 1;
       const at = nowIso();
-      await tbl(d, 'edits').put({ id: uuid(), entity: r.tbl, entityId: r.id, patientDayId: String((local as Row).patientDayId ?? ''), field: '*', oldValue: JSON.stringify(local), newValue: JSON.stringify(r.data),
+      await tbl(d, 'edits').put({ id: uuid(), entity: r.tbl, entityId: r.id, patientDayId: String((local as Row).patientDayId ?? ''), field: '*', oldValue: conflictSnapshot(local as Row), newValue: JSON.stringify(r.data),
         authorInitials: 'синхронизация', at, deviceId: deviceId(), updatedAt: at, reason: 'Конфликт: на другом устройстве правка позже — взята она, локальная версия сохранена здесь' } as Row);
     }
     pulled = 1;

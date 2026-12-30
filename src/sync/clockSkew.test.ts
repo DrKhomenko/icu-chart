@@ -6,7 +6,13 @@ import { icuClient, type SyncClient } from './client';
 import { decideMerge, normalizeRemote, remoteVersion, toRemote } from './core';
 
 // Настоящий сервер icu-sync 1.5.2 (7b98205) в памяти, вымышленные данные.
-const SRV = '/workspace/icu-sync-server/src/';
+import { pathToFileURL, fileURLToPath } from 'node:url';
+import path from 'node:path';
+// ICU_SYNC_SERVER — каталог репозитория icu-sync; по умолчанию соседний с репозиторием Листа ОРИТ.
+const serverDir = process.env.ICU_SYNC_SERVER
+  ? path.resolve(process.env.ICU_SYNC_SERVER)
+  : fileURLToPath(new URL('../../../../icu-sync-server/', import.meta.url));
+const SRV = pathToFileURL(path.join(serverDir, 'src')).href + '/';
 const NOW = Date.parse('2026-12-30T18:00:00.000Z'), H = 3600000;
 const at = (ms: number) => new Date(NOW + ms).toISOString();
 let now = NOW;
@@ -135,6 +141,10 @@ describe('icu-sync 1.5.2: rejected, правка во время pull и пер�
     const history = (await d.edits.toArray() as any[]).filter(e => e.entityId === id);
     expect(history).toHaveLength(1);
     expect(JSON.parse(history[0].oldValue).value).toBe('A');
+    const outgoing = toRemote('edits', history[0]);
+    const saved = JSON.parse(String(outgoing.data.oldValue));
+    expect(saved).toMatchObject({ id, value: 'A' });
+    for (const k of ['serverUpdatedAt', 'serverSeenAt', 'serverWins']) expect(saved).not.toHaveProperty(k);
   });
 
   it('правка во время pull, между получением и применением, не затирается serverWins', async () => {

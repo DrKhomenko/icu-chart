@@ -76,6 +76,13 @@ export function toRemote(tbl: SyncTable, rec: Row): RemoteRow {
   return { tbl, id: String(rec.id), data, updated_at: isoOf(stampOf(rec)), device_id: String(rec.deviceId ?? '') };
 }
 
+/** Снимок локальной версии для журнала конфликтов: без служебных полей синхронизации. */
+export function conflictSnapshot(rec: Row): string {
+  const data = { ...rec };
+  for (const k of LOCAL_ONLY) delete data[k];
+  return JSON.stringify(data);
+}
+
 /** Привести ответ сервера к RemoteRow. data может прийти строкой; неизвестная таблица — null. */
 export function normalizeRemote(raw: unknown): RemoteRow | null {
   if (!raw || typeof raw !== 'object') return null;
