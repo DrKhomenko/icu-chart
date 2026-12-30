@@ -31,3 +31,21 @@ export function isLatestFuture(e: MarkEvent, events: readonly MarkEvent[]): bool
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
   return last?.id === e.id;
 }
+
+/** Клетка печати или сводки считается выполненной, если введение не ждёт подтверждения будущего времени. */
+export function isDoneCell(c: { kind: string; futureUnconfirmed?: boolean }): boolean {
+  return (c.kind === 'done' || c.kind === 'ord-done') && !c.futureUnconfirmed;
+}
+
+export const FUTURE_WARNING = '⚠ время в будущем, не подтверждено';
+
+export function futureWarningLine(items: readonly string[]): string {
+  return items.length ? FUTURE_WARNING + ': ' + items.join('; ') : '';
+}
+
+export function futureWarningFor(rxs: readonly { id: string; drug: string }[], events: readonly MarkEvent[], now = clockNowMs()): string {
+  const byId = new Map(rxs.map(r => [r.id, r.drug]));
+  const items = events.filter(e => byId.has(e.rowId) && blockedForBilling(e, events, now) && isLatestFuture(e, events))
+    .map(e => byId.get(e.rowId) + ' — ' + futureTimeText(e, now).split(' · ')[1] + ' ' + e.authorInitials);
+  return futureWarningLine(items);
+}

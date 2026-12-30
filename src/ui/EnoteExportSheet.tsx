@@ -1,4 +1,4 @@
-import { blockedForBilling, futureTimeText, isLatestFuture } from '../core/futureTime';
+import { blockedForBilling, FUTURE_WARNING, futureTimeText, isLatestFuture } from '../core/futureTime';
 import { useState } from 'react';
 import type { InfEvent, MarkEvent, Outcome, Prescription } from '../db/db';
 import { useInitials } from './common';
@@ -83,6 +83,7 @@ export function EnoteExportSheet({ model, prevModel = null, now = new Date(), da
               <button key={h} type="button" className={shift === h ? 'on' : ''} onClick={() => { setShift(h); setStatus(''); }}>{label}</button>
             ))}
           </div>
+          {dayText.split('\n').filter(l => l.startsWith(FUTURE_WARNING)).map(l => <div key={l} className="banner" role="alert" style={{ marginBottom: 12 }}><b>{l}</b></div>)}
           <button type="button" className="btn pri full" disabled={sending} onClick={send}>Передать в E-note</button>
           {status && <div className="muted small" role="status" style={{ marginTop: 10 }}>{status}</div>}
           <div style={{ display: 'flex', gap: 16, marginTop: 14, flexWrap: 'wrap' }}>

@@ -1,3 +1,4 @@
+import { blockedForBilling, futureTimeText } from './futureTime';
 // Компактная сводка суток пациента. Кратность берётся только из справочника клиники.
 import type { InfEvent, MarkEvent, PatientDay, Prescription } from '../db/db';
 import approved from '../reference/approved-2026-12-22-v2.json';
@@ -100,7 +101,7 @@ export function rxDose(rx: Prescription, drugs: readonly Drug[] = [], weightKg: 
   return vol?.ok && !isFixedMlUnit(rx.concUnit) ? dose + ' (' + vol.text + ')' : dose;
 }
 
-export interface SummarySlot { slot: number; time: string; state: CellState; actual?: string }
+export interface SummarySlot { slot: number; time: string; state: CellState; actual?: string; future?: string }
 export interface SummaryRx {
   rx: Prescription; dose: string; frequency: string; slots: SummarySlot[];
   refPerDay: number | null; checkFrequency: boolean;
@@ -135,7 +136,9 @@ export function buildSummary(input: {
       const state = stateOf({ kind: 'rx', rowId: rx.id, slot }, day, rxs, events, now, win);
       if (state === 'none') continue;
       const marks = events.filter(e => e.kind === 'rx' && e.rowId === rx.id && e.slot === slot).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-      slots.push({ slot, time: hhmm(slotStart(day.date, slot)), state, ...(state === 'done' && marks[0] ? { actual: hhmm(marks[0].time) } : {}) });
+      if (state === 'done' && marks[0] && blockedForBilling(marks[0], events, now.getTime()))
+        slots.push({ slot, time: hhmm(slotStart(day.date, slot)), state: 'none', future: futureTimeText(marks[0], now.getTime()).replace('время в будущем', 'время в будущем, не подтверждено') });
+      else slots.push({ slot, time: hhmm(slotStart(day.date, slot)), state, ...(state === 'done' && marks[0] ? { actual: hhmm(marks[0].time) } : {}) });
     }
     const count = planned.length;
     const frequency = rx.freqKind === 'prn' ? 'по требованию' : rx.freqKind === 'cri' ? 'CRI'

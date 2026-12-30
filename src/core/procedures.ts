@@ -1,3 +1,4 @@
+import { blockedForBilling } from './futureTime';
 // Манипуляции (дренажи, небулайзер, промывание носа, обработка ран, уход за мочевым, клизма, фото владельцам).
 // Хранятся в prescriptions с entryKind: 'proc' — переиспользуют расписание, перенос курса «до отмены», просрочку и синхронизацию,
 // но исключаются из списания препаратов, справочника и автоподсчёта шприцев.
@@ -62,7 +63,7 @@ export function procTotalMl(rxId: string, events: readonly MarkEvent[]): number 
   }
   let sum = 0;
   for (const e of latest.values()) {
-    if (e.status !== 'done') continue;
+    if (e.status !== 'done' || blockedForBilling(e, events)) continue;
     const ml = parseProcVolumeMl(e.value);
     if (ml != null) sum += ml;
   }

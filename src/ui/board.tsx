@@ -74,6 +74,7 @@ function BoardCard({ r, anes, alerts = [], onOpen, onViewAnes }: { r: ReturnType
           {r.overdueList.length > 0 && <span>{overduePhrase(r.overdueList)}</span>}
           {r.planned ? <span className="muted">Ожидает поступления в ОРИТ</span> : r.soon ? <span>скоро: {r.soon.drug} {r.soon.time}</span> : <span className="muted">в ближайшие 2 ч введений нет</span>}
         </div>
+        {r.futureWarning && <div className="board-note"><b>{r.futureWarning}</b></div>}
         {alerts.length > 0 && <div style={{ marginTop: 6 }}><span className="pill amber">{changeBadge(alerts)}</span></div>}
         {r.catheter && <div className="board-cath">{r.catheter}</div>}
         {r.pain && <div className="muted board-pain">боль · {r.pain.time} · {r.pain.text}</div>}
@@ -205,6 +206,7 @@ function HandoverCard({ row, onOpen }: { row: BoardPatient; me: string; onOpen: 
           <ul>{active.map(r => <li key={r.id}>{r.line}{r.course ? ` · ${r.course}` : ''}</li>)}</ul>
         </div>
       )}
+      {row.futureWarning && <div className="handover-block"><b>{row.futureWarning}</b></div>}
       {(row.overdueList.length > 0 || row.skipped.length > 0) && (
         <div className="handover-block">
           <div className="muted">Просрочено и пропущено за эти сутки (12:00–11:00)</div>
@@ -260,6 +262,7 @@ function HandoverPrint({ rows, today, generatedAt }: { rows: BoardPatient[]; tod
                     ...r.skipped.map(x => `! пропущено ${x.time} ${x.label}`),
                   ].join('; ')}</p>
                 ) : <p>Просрочек и пропусков за эти сутки нет.</p>}
+                {r.futureWarning && <p><b>{r.futureWarning}</b></p>}
                 <p>На что обратить внимание: {[r.handoverNote.trim(), ...r.notes].filter(Boolean).join('; ') || '________'}</p>
               </div>
             ))}

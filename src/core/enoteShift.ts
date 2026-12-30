@@ -1,3 +1,4 @@
+import { futureWarningLine, isDoneCell } from './futureTime';
 import { formatProcMl, sumProcDoneStringsMl } from './procedures';
 // История за смену врачей для «Анамнез» → «Дополнительная информация» в E-note.
 // Дневная смена 09:00–19:00: утро 09:00–12:00 с листа предыдущих суток, 12:00–19:00 с текущего листа.
@@ -86,6 +87,7 @@ export function buildEnoteShiftSummary(cur: PrintSheetModel, prev: PrintSheetMod
   }
   block('Состояние и заметки', notes);
 
+  const future: string[] = [];
   const rows = new Map<string, { label: string; kind: string; id: string; xs: { i: number; text: string }[]; done: string[]; sub?: string; cancelled?: boolean }>();
   for (const p of parts) for (const r of p.m.gridRows) {
     if (r.kind === 'section') continue;
@@ -95,7 +97,9 @@ export function buildEnoteShiftSummary(cur: PrintSheetModel, prev: PrintSheetMod
       const c: PrintGridRow['cells'][number] | undefined = r.cells[i];
       if (!c) continue;
       if ((r.kind === 'mon' || r.kind === 'lab') && c.kind === 'value' && c.text.trim()) acc.xs.push({ i, text: c.text + (c.sub ? ' ' + c.sub : '') });
-      if ((r.kind === 'rx' || r.kind === 'proc' || r.kind === 'order') && (c.kind === 'done' || c.kind === 'ord-done')) {
+      if ((r.kind === 'rx' || r.kind === 'proc' || r.kind === 'order') && c.futureUnconfirmed)
+        future.push(r.label + ' — ' + [c.sub, c.text].filter(Boolean).join(' '));
+      if ((r.kind === 'rx' || r.kind === 'proc' || r.kind === 'order') && isDoneCell(c)) {
         const t = ((c.sub && /\d:\d/.test(c.sub) ? c.sub : hh(i)) + (c.text && c.text !== '✓' ? ' ' + c.text : '')).trim();
         acc.done.push(t);
       }
@@ -155,6 +159,7 @@ export function buildEnoteShiftSummary(cur: PrintSheetModel, prev: PrintSheetMod
     scales.push(s.time + ' — ' + s.name + ': ' + s.total + (s.meaning ? ' (' + s.meaning + ')' : '') + (s.author ? ' · ' + s.author : ''));
   }
   block('Шкалы', scales);
+  if (future.length) out.push('', futureWarningLine(future));
   return out.join('\n');
 }
 

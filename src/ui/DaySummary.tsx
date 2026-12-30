@@ -43,7 +43,7 @@ export function DaySummary({ day, rxs, events, infEvents, drugs, freqs, weightKg
             <button type="button" key={x.slot} className={'sum-slot ' + x.state} disabled={locked}
               aria-label={m.rx.drug + ' ' + x.time}
               onClick={() => setOpen({ t: 'mark', task: { kind: 'rx', rowId: m.rx.id, slot: x.slot } })}>
-              {stateText(x.state, x.time, x.actual)}
+              {x.future ? '⚠ ' + x.future : stateText(x.state, x.time, x.actual)}
             </button>
           ))}</div>}
         </div>
@@ -60,7 +60,7 @@ export function DaySummary({ day, rxs, events, infEvents, drugs, freqs, weightKg
               <button type="button" key={x.slot} className={'sum-slot ' + x.state} disabled={locked}
                 aria-label={m.rx.drug + ' ' + x.time}
                 onClick={() => setOpen({ t: 'mark', task: { kind: 'rx', rowId: m.rx.id, slot: x.slot } })}>
-                {stateText(x.state, x.time, x.actual)}
+                {x.future ? '⚠ ' + x.future : stateText(x.state, x.time, x.actual)}
               </button>
             ))}</div>}
           </div>

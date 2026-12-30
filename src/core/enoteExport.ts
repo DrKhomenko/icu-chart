@@ -1,4 +1,4 @@
-import { blockedForBilling } from './futureTime';
+import { blockedForBilling, futureWarningLine, isDoneCell } from './futureTime';
 // Выписка суток (12:00–11:00) для вставки в E-note: собирается из той же модели, что и PDF листа, — без новых расчётов.
 import { HOURS } from './day';
 import type { PrintCell, PrintGridRow, PrintSheetModel } from './print';
@@ -32,7 +32,7 @@ function urineLine(r: PrintGridRow): string | null {
   return 'Диурез' + (ml > 0 ? ': всего ' + Math.round(ml) + ' мл' : '') + ' — ' + items;
 }
 
-const doneTimes = (cells: PrintCell[]) => cells.filter(c => c.kind === 'done' || c.kind === 'ord-done').map(c => (c.sub && /\d:\d/.test(c.sub) ? c.sub : '') + (c.text && c.text !== '✓' ? ' ' + c.text : '')).map(s => s.trim()).filter(Boolean);
+const doneTimes = (cells: PrintCell[]) => cells.filter(isDoneCell).map(c => (c.sub && /\d:\d/.test(c.sub) ? c.sub : '') + (c.text && c.text !== '✓' ? ' ' + c.text : '')).map(s => s.trim()).filter(Boolean);
 
 export function buildEnoteDaySummary(m: PrintSheetModel, date: string): string {
   const out: string[] = [];
@@ -67,6 +67,9 @@ export function buildEnoteDaySummary(m: PrintSheetModel, date: string): string {
   block('Катетеры', m.catheters ?? []);
   block('Шкалы', m.scales.map(s => s.time + ' — ' + s.name + ': ' + s.total + (s.meaning ? ' (' + s.meaning + ')' : '') + (s.author ? ' · ' + s.author : '')));
   if (m.outcome) block('Исход', [m.outcome]);
+  const future = futureWarningLine(m.gridRows.filter(r => r.kind === 'rx' || r.kind === 'proc').flatMap(r =>
+    r.cells.filter(c => c.futureUnconfirmed).map(c => r.label + ' — ' + [c.sub, c.text].filter(Boolean).join(' '))));
+  if (future) out.push('', future);
   return out.join('\n');
 }
 

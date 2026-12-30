@@ -1,3 +1,4 @@
+import { futureWarningFor } from './futureTime';
 // Доска отделения и сводка передачи смены. Пороги и длительность смены не задаём:
 // окно «скоро» — 2 часа; просрочки и пропуски — по текущему листу суток (12:00–11:00).
 import { noteLine, statusNotes } from './statusNotes';
@@ -40,6 +41,7 @@ export interface BoardPatient {
   skipped: ShiftItem[];
   overdueList: ShiftItem[];
   handoverNote: string;
+  futureWarning?: string;
   /** Лента заметок по состоянию за эти сутки, строки «ЧЧ:ММ · смена · ИН · текст». */
   notes: string[];
   /** Палата для доски. Пусто — вид не кошка и не собака, и палату не назначили. */
@@ -175,6 +177,7 @@ export function buildBoardPatient(input: {
     skipped: skippedOnDay(rxs, events),
     overdueList: planned ? [] : overdueListOf(day, rxs, events, now, defaultWindow),
     handoverNote: day.handoverNote ?? '',
+    futureWarning: futureWarningFor(rxs, events.filter(e => e.patientDayId === day.id), now.getTime()),
     notes: statusNotes(events.filter(e => e.patientDayId === day.id)).map(noteLine),
     ward: wardOf(patient),
     catheter: activeCatheters(input.catheters ?? [], now).map(c => catheterLine(c, now)).join('; '),

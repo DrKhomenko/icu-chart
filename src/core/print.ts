@@ -1,4 +1,4 @@
-import { futureTimeText } from './futureTime';
+import { blockedForBilling, futureTimeText } from './futureTime';
 // Печатный лист суток ОРИТ: модель, клетки сетки и разбивка на страницы A4 альбом.
 // Номер «стр. N из M» ставится своей вёрсткой: в Safari / Chrome @page { @bottom-* } не даёт «из M».
 import { statusNotes } from './statusNotes';
@@ -80,6 +80,7 @@ export interface PrintCell {
   late?: string;
   /** Время введения позже текущего момента. */
   future?: string;
+  futureUnconfirmed?: boolean;
   /** Мелкая строка курсивом (разовые: «назначено 14:00»). */
   note?: string;
   /** Разовое «не выполнено»: значок заметки ✎. */
@@ -318,9 +319,11 @@ function rxCell(e: MarkEvent | undefined, planned: boolean, st: string, slot: nu
   return { text: '', kind: 'empty', bang: false, night, third, oor: false, carried: false };
 }
 
-function futureCell(c: PrintCell, e: MarkEvent | undefined, now: Date): PrintCell {
+function futureCell(c: PrintCell, e: MarkEvent | undefined, events: readonly MarkEvent[], now: Date): PrintCell {
   const warning = futureTimeText(e, now.getTime());
-  return warning ? { ...c, sub: warning.split(' · ')[1], future: 'время в будущем' } : c;
+  if (!warning || !e) return c;
+  const unconfirmed = blockedForBilling(e, events, now.getTime());
+  return { ...c, sub: warning.split(' · ')[1], future: unconfirmed ? 'время в будущем, не подтверждено' : 'время в будущем', ...(unconfirmed ? { futureUnconfirmed: true } : {}) };
 }
 
 function discontinuedCell(c: PrintCell, discontinued: boolean): PrintCell {
@@ -460,7 +463,7 @@ export function buildPrintSheet(input: {
       const st = planned.includes(i) && !(e && e.status !== 'void')
         ? stateOf({ kind: 'rx', rowId: rx.id, slot: i }, day, rxs, events, now, defaultWindow)
         : 'none';
-      return futureCell(discontinuedCell(rxCell(e, planned.includes(i), st, i), inactiveDose(rx, day.closedAt, st)), e, now);
+      return futureCell(discontinuedCell(rxCell(e, planned.includes(i), st, i), inactiveDose(rx, day.closedAt, st)), e, events, now);
     });
     const cnt = courseCounterText(rx, day.date, startDateOf(rx, day.date));
     const last = isMultiDayCourse(rx) && isLastCourseDay(rx, day.date, startDateOf(rx, day.date));
@@ -487,7 +490,7 @@ export function buildPrintSheet(input: {
         const st = planned.includes(i) && !(e && e.status !== 'void')
           ? stateOf({ kind: 'rx', rowId: rx.id, slot: i }, day, rxs, events, now, defaultWindow)
           : 'none';
-        const c = futureCell(discontinuedCell(rxCell(e, planned.includes(i), st, i), inactiveDose(rx, day.closedAt, st)), e, now);
+        const c = futureCell(discontinuedCell(rxCell(e, planned.includes(i), st, i), inactiveDose(rx, day.closedAt, st)), e, events, now);
         if (e && e.status === 'done' && e.value && String(e.value).trim() && String(e.value).trim() !== '✓') {
           return { ...c, text: String(e.value).trim() };
         }
@@ -693,6 +696,7 @@ function cellLong(c: PrintCell): boolean {
 function rowHeight(row: PrintGridRow): number {
   if (row.kind === 'section') return SECTION_H;
   const long = row.cells.some(cellLong) || (row.sub?.length ?? 0) > 40;
+  if ((row.kind === 'rx' || row.kind === 'proc') && row.cells.some(c => c.futureUnconfirmed)) return 22;
   if (row.kind === 'rx' || row.kind === 'proc') return long ? 10 : RX_ROW_H;
   if (row.kind === 'order') return row.cells.some(c => c.note) ? 15 : RX_ROW_H;
   if (row.kind === 'anes') return row.cells.some(c => c.sub) || (row.sub?.length ?? 0) > 40 ? 10.5 : MON_ROW_H;

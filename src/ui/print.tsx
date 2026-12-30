@@ -1,3 +1,4 @@
+import { isDoneCell } from '../core/futureTime';
 import { SEVERITIES } from '../core/severity';
 import type { InfEvent, MarkEvent, Outcome, Patient, PatientDay, Prescription } from '../db/db';
 import { buildPrintSheet, hourHeadLabels, paginatePrintSheet, type PrintBlock, type PrintCell, type PrintPage, type PrintSheetModel } from '../core/print';
@@ -41,6 +42,7 @@ function CellView(p: { c: PrintCell }) {
 function CellBody({ c }: { c: PrintCell }) {
   const late = c.late ? <span className="b plate">{c.late}</span> : null;
   const bang = c.bang ? <span className="bang">!</span> : null;
+  if (c.kind === 'done' && !isDoneCell(c)) return <><span className="a">⚠ {c.text}</span>{c.sub && <span className="b">{c.sub}</span>}</>;
   if (c.kind === 'done') return <><span className="a">{c.text}</span>{c.sub && <span className="b">{c.sub}</span>}</>;
   if (c.kind === 'skipped') return <>{bang}{bang ? ' ' : ''}<span className="a">{c.text}</span><span className="b">{c.sub || 'проп.'}</span></>;
   if (c.kind === 'discontinued') return <s>отм.</s>;

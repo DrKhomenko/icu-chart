@@ -1,4 +1,4 @@
-import { futureTimeText, futureTimeConfirmed } from '../core/futureTime';
+import { blockedForBilling, futureTimeText, futureTimeConfirmed } from '../core/futureTime';
 import { DraftCancelledError } from '../db/failedWrites';
 import { formatProcMarkValue, formatProcMl, isProcedure, PROCEDURE_PRESETS, procTotalMl } from '../core/procedures';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -1234,7 +1234,7 @@ export function MarkSheet({ day, task, rxs, events, weightKg, now, win, onClose,
   return (
     <Sheet key={task.rowId + task.slot} title={`${rx.drug} · ${hourLabel(task.slot)}:00`} onClose={onClose}>
       {discontinued ? <div className="muted" style={{ marginBottom: 12 }}>Отменено врачом в {hhmm(rx.cancelledAt!)} · доза не дана</div> :
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>{inactiveDose(rx, day.closedAt, st) ? <b style={{ fontSize: 17 }}>Карта закрыта исходом — доза не дана</b> : <><Dot st={st} /><b className={st === 'overdue' ? 'sum-late' : undefined} style={{ fontSize: 17 }}>{STATE_LABEL[st] || 'не запланировано'}</b></>}</div>}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>{inactiveDose(rx, day.closedAt, st) ? <b style={{ fontSize: 17 }}>Карта закрыта исходом — доза не дана</b> : last && blockedForBilling(last, events) ? <b style={{ fontSize: 17 }}>время в будущем, не подтверждено</b> : <><Dot st={st} /><b className={st === 'overdue' ? 'sum-late' : undefined} style={{ fontSize: 17 }}>{STATE_LABEL[st] || 'не запланировано'}</b></>}</div>}
       {proc ? <div className="info">
         <div>{[rx.route, rx.frequency].filter(Boolean).join(' · ') || 'Манипуляция'}</div>
         <div className="muted small">Назначил: {rx.prescribedBy}</div>
@@ -1268,7 +1268,8 @@ export function MarkSheet({ day, task, rxs, events, weightKg, now, win, onClose,
         <div className="actions"><button className="btn pri" disabled={!me} onClick={async () => { try { await confirmRxByDoctor(rx, day.id, me); setErr(''); } catch (e) { setErr(e instanceof Error ? e.message : String(e)); } }}>Подтвердить (врач)</button></div>
       </> : closed && last ? <>
         <div className="info" style={{ marginTop: 10 }}>
-          {last.status === 'done' ? <>Сделано в <b>{hhmm(last.time)}</b> · <b>{last.authorInitials}</b>{last.value ? <> · {String(last.value)}</> : null}</>
+          {last.status === 'done' && blockedForBilling(last, events) ? <>Отметка с будущим временем <b>{hhmm(last.time)}</b> не подтверждена · <b>{last.authorInitials}</b>{last.value ? <> · {String(last.value)}</> : null}</>
+            : last.status === 'done' ? <>Сделано в <b>{hhmm(last.time)}</b> · <b>{last.authorInitials}</b>{last.value ? <> · {String(last.value)}</> : null}</>
             : <>Пропущено · <b>{last.authorInitials}</b> · причина: <b>{last.reason}</b></>}
         </div>
         <NeedInitials />
