@@ -157,7 +157,7 @@ export function SyncSection() {
 
   const st = syncStatus(s, running, online, pending);
   const signedIn = !!s.refreshToken?.trim();
-  const colors: Record<SyncTone, string> = { mut: 'var(--mut)', amber: 'var(--mut)', blue: 'var(--blue)', red: 'var(--txt)', green: 'var(--green)' };
+  const colors: Record<SyncTone, string> = { mut: 'var(--mut)', amber: 'var(--mut)', blue: 'var(--brand)', red: 'var(--txt)', green: 'var(--green)' };
 
   const doSignIn = async () => {
     setBusy(true); setMsg(null);

@@ -326,7 +326,7 @@ export function matchesPatient(p: Pick<Patient, 'name' | 'code' | 'ownerName'>, 
 export function SearchBox({ value, onChange, placeholder, className }: { value: string; onChange: (v: string) => void; placeholder: string; className?: string }) {
   return (
     <div className={className} style={{ position: 'relative', margin: className ? 0 : '0 0 10px' }}>
-      <input type="search" value={value} onChange={e => onChange(e.target.value)} placeholder={placeholder} aria-label={placeholder}
+      <input className="patient-search" type="search" value={value} onChange={e => onChange(e.target.value)} placeholder={placeholder} aria-label={placeholder}
         onKeyDown={e => { if (e.key === 'Escape') onChange(''); }}
         style={{ width: '100%', boxSizing: 'border-box', fontSize: 16, minHeight: 44, padding: '0 44px 0 12px', borderRadius: 10, border: '1px solid var(--line, #d1d1d6)' }} />
       {value && <button type="button" aria-label="Очистить поиск" onClick={() => onChange('')} style={{ position: 'absolute', right: 0, top: 0, width: 44, height: 44, fontSize: 20 }}>×</button>}
