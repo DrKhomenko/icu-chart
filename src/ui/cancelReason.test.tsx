@@ -204,7 +204,7 @@ it.each(cases)('ручная отмена $reason ($kind): сетка, печа�
     expect(g.cell(19)).not.toContain('overdue');
     expect(g.cell(19)).not.toContain('⏱');
     expect(g.html).toContain('отменено в 20:00');
-    expect(p.cells[7].kind).toBe('overdue');
+    expect(p.cells[7]).toMatchObject({ text: 'отм.', bang: false });
     expect(JSON.stringify(p)).toContain('отменено в 20:00');
   } else {
     expect(g.html).not.toContain('dot overdue');
@@ -347,7 +347,7 @@ it.each([
     const ui = await screen();
     expect(grid(ui, stored).cell(19)).toContain('class="dose-discontinued"');
     expect(grid(ui, stored).cell(19)).not.toContain('⏱');
-    expect(printed(ui, stored).cells[7].kind).toBe('overdue');
+    expect(printed(ui, stored).cells[7]).toMatchObject({ text: 'отм.', bang: false });
     expect(db.verno).toBe(6);
   } finally {
     B.close(); await B.delete();
@@ -366,4 +366,140 @@ it('неотменённое назначение сохраняет вид пр
   expect(grid(ui, active).cell(19)).toContain('dot overdue');
   expect(grid(ui, active).cell(19)).toContain('⏱');
   expect(grid(ui, active).html).not.toContain('dose-discontinued');
+});
+
+import { MarkSheet } from './sheets';
+import { withCancelReasons } from '../core/compute';
+import { DayPrintView } from './print';
+
+const kinds = [undefined, 'proc'] as const;
+async function discontinuedFixture(kind?: 'proc') {
+  const r = base({ entryKind: kind, doseMgKg: '', doseMg: '2', slots: [6, 7, 9, 10] });
+  await db.prescriptions.add(r);
+  await db.events.add({ id: 'm-done', patientDayId: day.id, kind: 'rx', rowId: r.id, slot: 6, time: at('18:05'), value: '1', status: 'done', authorInitials: 'ТТ', createdAt: at('18:05'), deviceId: 't' });
+  vi.setSystemTime(new Date(at('21:10')));
+  await cancel(r, day, 'ТТ', at('21:10'), 'discontinued');
+  return r;
+}
+async function markSheet(r: Prescription, slot: number, onClose = vi.fn(), onNext = vi.fn()) {
+  const d = (await db.days.get(day.id))!;
+  const rxs = withCancelReasons(await db.prescriptions.toArray(), await db.edits.toArray());
+  const ui = await mount(MarkSheet, { day: d, task: { kind: 'rx', rowId: r.id, slot }, rxs, events: await db.events.toArray(), weightKg: 10, now: new Date(), win: null, onClose, onNext });
+  return { ...ui, html: () => renderToStaticMarkup(createElement('div', null, ui.tree())) };
+}
+
+it.each(kinds)('1: отмена врачом в 21:10 — «пора» и «просрочено» становятся «отм.» (%s)', async kind => {
+  const r = await discontinuedFixture(kind);
+  const active = base({ id: 'active', drug: 'Активный тестовый', slots: [7, 9], entryKind: kind });
+  await db.prescriptions.add(active);
+  let ui = await screen();
+  let g = grid(ui, r);
+  for (const h of [19, 21]) {
+    expect(g.cell(h)).toContain('class="dose-discontinued"');
+    expect(g.cell(h)).toContain('>отм.</span>');
+    expect(g.cell(h)).toContain('title="отменено в 21:10"');
+    expect(g.cell(h)).not.toContain('dot ');
+  }
+  expect(g.cell(18)).toContain(kind === 'proc' ? '1 мл' : 'dot done');
+  expect(g.cell(18)).not.toContain('dose-discontinued');
+  expect(g.cell(22)).not.toContain('dot ');
+  expect(grid(ui, active).cell(21)).toContain('dot due');
+  expect(grid(ui, active).cell(19)).toContain('dot overdue');
+
+  vi.setSystemTime(now);
+  ui = await screen();
+  g = grid(ui, r);
+  expect(g.cell(21)).toContain('class="dose-discontinued"');
+  expect(g.cell(18)).toContain(kind === 'proc' ? '1 мл' : 'dot done');
+
+  await recordOutcome(day.patientId, day.id, { kind: 'discharged', time: at('21:30'), authorInitials: 'ТТ', doctor: 'ТТ', ownerConsent: true });
+  ui = await screen();
+  expect(grid(ui, active).cell(21)).toContain('dot overdue');
+  expect(grid(ui, active).cell(19)).toContain('dot overdue');
+  expect(grid(ui, active).html).not.toContain('dose-discontinued');
+});
+
+it.each(kinds.flatMap(kind => [7, 9].map(slot => ({ kind, slot }))))('2: окно отменённой дозы ($kind, слот $slot) отмечает только после ввода времени', async ({ kind, slot }) => {
+  const r = await discontinuedFixture(kind);
+  const close = vi.fn();
+  const ui = await markSheet(r, slot, close);
+  expect(ui.html()).toContain('Отменено врачом в 21:10 · доза не дана');
+  expect(ui.html()).not.toMatch(/просрочено/i);
+  expect(ui.html()).not.toContain('dot overdue');
+  expect(ui.html()).not.toContain('sum-late');
+  expect(ui.all().filter(e => e.type === 'button').map(e => text(e.props.children))).toEqual(['Всё же была дана…']);
+  expect(await db.events.count()).toBe(1);
+
+  ui.click('Всё же была дана…');
+  const time = ui.all().find(e => e.props.label === 'Время введения, ЧЧ:ММ')!;
+  expect(time).toBeTruthy();
+  expect(time.props.value).toBe('');
+  expect(ui.button('Подтвердить').props.disabled).toBe(true);
+  for (const bad of ['', '25:99']) {
+    ui.fill('Время введения, ЧЧ:ММ', bad);
+    expect(ui.button('Подтвердить').props.disabled).toBe(true);
+    await ui.button('Подтвердить').props.onClick();
+    expect(await db.events.count()).toBe(1);
+  }
+  const entered = slot === 7 ? '19:05' : '21:05';
+  ui.fill('Время введения, ЧЧ:ММ', entered);
+  expect(await db.events.count()).toBe(1);
+  expect(ui.button('Подтвердить').props.disabled).toBe(false);
+  ui.click('Подтвердить');
+  await vi.waitFor(async () => {
+    expect((await db.events.toArray()).some(e => e.slot === slot), ui.html()).toBe(true);
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+  const saved = (await db.events.toArray()).filter(e => e.slot === slot);
+  expect(saved).toHaveLength(1);
+  expect(saved[0]).toMatchObject({ kind: 'rx', rowId: r.id, status: 'done', time: at(entered), authorInitials: 'ТТ' });
+  expect(close).toHaveBeenCalledTimes(1);
+  expect(grid(await screen(), r).cell(slot + 12)).toContain(kind === 'proc' ? 'dot done' : 'dot done');
+});
+
+it.each(['active', 'discharged', 'died'] as const)('2: окно не меняется для %s', async kind => {
+  const r = base();
+  await db.prescriptions.add(r);
+  vi.setSystemTime(now);
+  if (kind !== 'active') await recordOutcome(day.patientId, day.id, { kind, time: at('21:10'), authorInitials: 'ТТ', doctor: 'ТТ', ownerConsent: true });
+  const ui = await markSheet(r, 7);
+  expect(ui.html()).toContain('просрочено');
+  expect(ui.html()).toContain('dot overdue');
+  expect(ui.html()).not.toContain('Отменено врачом');
+  expect(ui.find('Всё же была дана…')).toBeUndefined();
+});
+
+it.each(kinds)('3: печать показывает отменённые врачом дозы без «!» (%s)', async kind => {
+  const r = await discontinuedFixture(kind);
+  const active = base({ id: 'active', drug: 'Активный тестовый', slots: [7, 9], entryKind: kind });
+  await db.prescriptions.add(active);
+  for (const t of ['21:10', '22:30']) {
+    vi.setSystemTime(new Date(at(t)));
+    const ui = await screen();
+    const p = printed(ui, r);
+    for (const slot of [7, 9]) expect(p.cells[slot]).toMatchObject({ text: 'отм.', bang: false });
+    for (const slot of [7, 9]) expect(p.cells[slot].kind).not.toBe('overdue');
+    expect(p.cells[6]).toMatchObject({ kind: 'done', text: kind === 'proc' ? '1' : 'ТТ' });
+    expect(p.cells[10].kind).toBe('empty');
+    expect(printed(ui, active).cells[7]).toMatchObject({ kind: 'overdue', bang: true });
+    const view = ui.all().find(e => typeof e.type === 'function' && e.type.name === 'DayPrintView')!;
+    const html = renderToStaticMarkup(createElement(DayPrintView, view.props as { pages: PrintPage[] }));
+    expect(html).toContain('<s>отм.</s>');
+  }
+  await recordOutcome(day.patientId, day.id, { kind: 'discharged', time: at('21:30'), authorInitials: 'ТТ', doctor: 'ТТ', ownerConsent: true });
+  const ui = await screen();
+  expect(printed(ui, active).cells[7]).toMatchObject({ kind: 'overdue', bang: true });
+  expect(printed(ui, active).cells[9]).toMatchObject({ kind: 'overdue', bang: true });
+  expect(printed(ui, r).cells[9]).toMatchObject({ text: 'отм.', bang: false });
+});
+
+it('назначение отменено врачом в 21:10: клетка 21:00 показывает «отм.», а не кружок «пора»', async () => {
+  const r = base({ slots: [9] });
+  await db.prescriptions.add(r);
+  vi.setSystemTime(new Date(at('21:10')));
+  expect(grid(await screen(), r).cell(21)).toContain('dot due');
+  await cancel(r, day, 'ТТ', at('21:10'), 'discontinued');
+  const cell = grid(await screen(), r).cell(21);
+  expect(cell).toContain('<span class="dose-discontinued">отм.</span>');
+  expect(cell).not.toContain('dot due');
 });

@@ -16,7 +16,7 @@ import { isEmptyValue, previousValues, type MonValue } from '../core/carry';
 import { errorText } from './errorText';
 import { calcMap, makeBp } from '../core/vitals';
 import { parseWeight, validateMark } from '../core/validate';
-import { monSlots, nextRxInHour, stateOf, type Task } from '../core/compute';
+import { discontinuedDose, monSlots, nextRxInHour, stateOf, type Task } from '../core/compute';
 import { STATE_LABEL } from '../core/state';
 import { clockIso, clockNow } from '../core/clock';
 import { FEED_LEGACY_ROW, hasLegacyFeeding, FEED_MON_ROW, FEED_OVERRIDE_NOTE, feedBanAt, feedBanInSlot, feedBanLabel, liftFeedBan, setFeedBan } from '../core/feeding';
@@ -1151,6 +1151,9 @@ export function MarkSheet({ day, task, rxs, events, weightKg, now, win, onClose,
   const [manualFor, setManualFor] = useState<string | null>(null);
   const markKey = task.rowId + ':' + task.slot;
   const closed = st === 'done' || st === 'skipped';
+  const discontinued = task.kind === 'rx' && discontinuedDose(rx, day.closedAt, st);
+  const [givenFor, setGivenFor] = useState<string | null>(null);
+  const enteringGiven = discontinued && givenFor === markKey;
   const drug = drugs.find(x => x.name.toLowerCase() === rx.drug.trim().toLowerCase());
   const prescribed = rxVolume(rx, weightKg, drug);
   const defaultDose = prescribedMarkDose(rx, weightKg, drug);
@@ -1163,6 +1166,9 @@ export function MarkSheet({ day, task, rxs, events, weightKg, now, win, onClose,
   const fact = mode === 'done' && unit !== 'мл' && unit !== 'таб' ? givenVolume(dose, unit, rx.concentration, rx.concUnit) : null;
   const confirm = async (asPrescribed = false) => {
     if (saving.current) return;
+    if (discontinued && (!enteringGiven || asPrescribed || mode !== 'done' || !/^([01]?\d|2[0-3]):[0-5]\d$/.test(time))) {
+      setErr('Укажите время введения в формате ЧЧ:ММ'); return;
+    }
     const saveMode = asPrescribed ? 'done' : mode;
     const saveTime = asPrescribed ? hhmm(clockNow()) : time;
     let saveVal: string;
@@ -1185,7 +1191,7 @@ export function MarkSheet({ day, task, rxs, events, weightKg, now, win, onClose,
     try {
       const ev = await addEvent({ patientDayId: day.id, kind: 'rx', rowId: rx.id, slot: task.slot, time: asPrescribed ? clockIso() : timeNearSlot(day.date, task.slot, saveTime).toISOString(),
         value: saveMode === 'done' ? saveVal : null, status: saveMode, reason: saveMode === 'skipped' ? reason.trim() : undefined, authorInitials: me });
-      const next = nextRxInHour(task, day, rxs, [...events, ev], now, win);
+      const next = discontinued ? null : nextRxInHour(task, day, rxs, [...events, ev], now, win);
       if (next) { setToast(`Дальше: ${rxs.find(r => r.id === next.rowId)?.drug}`); setDose(null); setUnit(null); setProcMl(''); setProcNote(''); setTime(hhmm(clockNow())); setTimeEdited(false); setReason(''); setMode('done'); setErr(''); setManualFor(null); onNext(next); }
       else onClose();
     } catch (er) {
@@ -1199,14 +1205,15 @@ export function MarkSheet({ day, task, rxs, events, weightKg, now, win, onClose,
   };
   return (
     <Sheet key={task.rowId + task.slot} title={`${rx.drug} · ${hourLabel(task.slot)}:00`} onClose={onClose}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}><Dot st={st} /><b className={st === 'overdue' ? 'sum-late' : undefined} style={{ fontSize: 17 }}>{STATE_LABEL[st] || 'не запланировано'}</b></div>
+      {discontinued ? <div className="muted" style={{ marginBottom: 12 }}>Отменено врачом в {hhmm(rx.cancelledAt!)} · доза не дана</div> :
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}><Dot st={st} /><b className={st === 'overdue' ? 'sum-late' : undefined} style={{ fontSize: 17 }}>{STATE_LABEL[st] || 'не запланировано'}</b></div>}
       {proc ? <div className="info">
         <div>{[rx.route, rx.frequency].filter(Boolean).join(' · ') || 'Манипуляция'}</div>
         <div className="muted small">Назначил: {rx.prescribedBy}</div>
         {rx.trackVolume && procDayMl > 0 && <div style={{ marginTop: 6 }}>За сутки уже учтено: <b>{formatProcMl(procDayMl)}</b></div>}
       </div> : <div className="info"><RxLine rx={rx} volume={prescribed?.ok ? prescribed.text : null} />
         <div className="muted small">Назначил: {rx.prescribedBy} · вес дня: {weightKg ? `${String(weightKg).replace('.', ',')} кг` : 'не внесён'}</div>
-        {prescribed?.ok && <div style={{ marginTop: 6 }}>К введению: <b>{prescribed.text}</b></div>}
+        {prescribed?.ok && !discontinued && <div style={{ marginTop: 6 }}>К введению: <b>{prescribed.text}</b></div>}
         {prescribed && !prescribed.ok && <div className="muted small" style={{ marginTop: 6 }}>{prescribed.reason}</div>}</div>}
       {rx.awaitingDoctorConfirm && !rx.cancelledAt ? <>
         <div className="rx-confirm-box" style={{ marginTop: 12 }}>
@@ -1224,6 +1231,28 @@ export function MarkSheet({ day, task, rxs, events, weightKg, now, win, onClose,
         <NeedInitials />
         {err && <div className="err">{err}</div>}
         <div className="actions"><button className="btn danger" disabled={!me} onClick={voidMark}>Отменить отметку</button></div>
+      </> : discontinued ? <>
+        {enteringGiven ? <>
+          <div className="fields" style={{ marginTop: 12 }}>
+            <Field label="Время введения, ЧЧ:ММ" value={time} inputMode="numeric" autoFocus onChange={x => { setTime(normTime(x)); setTimeEdited(true); setErr(''); }} />
+            {proc ? <>
+              {rx.trackVolume && <Field label="Объём (мл)" value={procMl} inputMode="decimal" onChange={x => { setProcMl(x); setErr(''); }} />}
+              <Field label={rx.trackVolume ? 'Характер / заметка' : 'Заметка (необязательно)'} value={procNote} onChange={x => { setProcNote(x); setErr(''); }} wide />
+            </> : <>
+              <div className="field dosef"><label>Факт. доза (обязательно)</label><div className="dose"><input aria-label="Факт. доза (обязательно)" value={dose} inputMode={fractional ? 'text' : 'decimal'} onChange={e => { setDose(e.target.value); setErr(''); }} /><span className="unit">{unit}</span></div></div>
+              {fact?.ok && <div className="info w">По введённой дозе: <b>{fact.text}</b></div>}
+              {fact && !fact.ok && <div className="muted small w">{fact.reason}</div>}
+              <div className="w"><div className="seg">{['мл', 'мг', 'мкг', 'ЕД', 'таб'].map(u => <button key={u} type="button" aria-pressed={unit === u} style={unit === u ? { background: 'var(--card)', outline: '1.5px solid var(--txt)' } : undefined} onClick={() => setUnit(u)}>{u}</button>)}</div></div>
+            </>}
+          </div>
+          <NeedInitials />
+          {err && <div className="err">{err}</div>}
+          <MeLine />
+          <div className="actions"><button type="button" className="btn sec" disabled={!me || !/^([01]?\d|2[0-3]):[0-5]\d$/.test(time) || (!proc && !dose.trim())} onClick={() => void confirm()}>Подтвердить</button></div>
+        </> : <>
+          {err && <div className="err">{err}</div>}
+          <div className="actions"><button type="button" className="link" style={{ color: 'var(--mut)', fontSize: 13, fontWeight: 400, textDecoration: 'underline' }} onClick={() => { setMode('done'); setTime(''); setTimeEdited(true); setErr(''); setGivenFor(markKey); }}>Всё же была дана…</button></div>
+        </>}
       </> : <>
         {proc ? <>
           {!rx.trackVolume && mode === 'done' && !procNote.trim() && !timeEdited && <button type="button" className="btn ok full mark-quick" disabled={!me} onClick={() => void confirm(true)}>✓ Выполнено</button>}

@@ -4,7 +4,7 @@ import { statusNotes } from './statusNotes';
 import { lateEntryText } from '../db/db';
 import type { EditLog, InfEvent, MarkEvent, Outcome, Patient, PatientDay, Prescription } from '../db/db';
 import { ageText } from './age';
-import { overdueCount, monSlots, rowFreqLabel, rxSlots, stateOf, stoppedNote } from './compute';
+import { overdueCount, monSlots, rowFreqLabel, rxSlots, stateOf, discontinuedDose, stoppedNote } from './compute';
 import { urineCellDisplay } from './urine';
 import { courseCounterText, isLastCourseDay, isMultiDayCourse, startDateOf, weightChanged } from './course';
 import { catheterPlaceLabel, hhmm, hourLabel, HOURS, isNightSlot, isThirdHour, nextDayKey, ruDateShort, SLOTS } from './day';
@@ -64,7 +64,7 @@ export function footerLine(generatedAt: string, version: string, page: number, t
 }
 
 /** ord-*: разовые назначения. Всё ещё не выполненное (ord-open, в т.ч. «пора» и «просрочено») печатается пунктиром; просроченное — пунктир с «!». */
-export type PrintCellKind = 'empty' | 'value' | 'done' | 'skipped' | 'planned' | 'overdue' | 'ord-open' | 'ord-overdue' | 'ord-done' | 'ord-skipped' | 'anes';
+export type PrintCellKind = 'discontinued' | 'empty' | 'value' | 'done' | 'skipped' | 'planned' | 'overdue' | 'ord-open' | 'ord-overdue' | 'ord-done' | 'ord-skipped' | 'anes';
 
 export interface PrintCell {
   text: string;
@@ -315,6 +315,10 @@ function rxCell(e: MarkEvent | undefined, planned: boolean, st: string, slot: nu
   return { text: '', kind: 'empty', bang: false, night, third, oor: false, carried: false };
 }
 
+function discontinuedCell(c: PrintCell, discontinued: boolean): PrintCell {
+  return discontinued ? { ...c, text: 'отм.', kind: 'discontinued', bang: false } : c;
+}
+
 const URG: Record<CellState, number> = { overdue: 0, due: 1, planned: 2, skipped: 3, done: 4, none: 5 };
 /** Клетка печати для разовых назначений: ещё не выполненное — пунктиром (ord-open; просрочено — ещё и «!»). */
 export function orderPrintCell(os: OrderView[], slot: number, now: Date, win: number | null): PrintCell {
@@ -448,7 +452,7 @@ export function buildPrintSheet(input: {
       const st = planned.includes(i) && !(e && e.status !== 'void')
         ? stateOf({ kind: 'rx', rowId: rx.id, slot: i }, day, rxs, events, now, defaultWindow)
         : 'none';
-      return rxCell(e, planned.includes(i), st, i);
+      return discontinuedCell(rxCell(e, planned.includes(i), st, i), discontinuedDose(rx, day.closedAt, st));
     });
     const cnt = courseCounterText(rx, day.date, startDateOf(rx, day.date));
     const last = isMultiDayCourse(rx) && isLastCourseDay(rx, day.date, startDateOf(rx, day.date));
@@ -475,7 +479,7 @@ export function buildPrintSheet(input: {
         const st = planned.includes(i) && !(e && e.status !== 'void')
           ? stateOf({ kind: 'rx', rowId: rx.id, slot: i }, day, rxs, events, now, defaultWindow)
           : 'none';
-        const c = rxCell(e, planned.includes(i), st, i);
+        const c = discontinuedCell(rxCell(e, planned.includes(i), st, i), discontinuedDose(rx, day.closedAt, st));
         if (e && e.status === 'done' && e.value && String(e.value).trim() && String(e.value).trim() !== '✓') {
           return { ...c, text: String(e.value).trim() };
         }

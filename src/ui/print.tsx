@@ -41,6 +41,7 @@ function CellBody({ c }: { c: PrintCell }) {
   const bang = c.bang ? <span className="bang">!</span> : null;
   if (c.kind === 'done') return <><span className="a">{c.text}</span>{c.sub && <span className="b">{c.sub}</span>}</>;
   if (c.kind === 'skipped') return <>{bang}{bang ? ' ' : ''}<span className="a">{c.text}</span><span className="b">{c.sub || 'проп.'}</span></>;
+  if (c.kind === 'discontinued') return <s>отм.</s>;
   if (c.kind === 'overdue') return <span className="bang">!</span>;
   if (c.kind === 'planned') return <span>○</span>;
   if (c.kind === 'ord-open') return <span className="odash"><span className="a">{c.text}</span>{c.sub && <span className="b">{c.sub}</span>}</span>;
@@ -161,7 +162,7 @@ function PageView({ page }: { page: PrintPage }) {
       {page.showPassport && (
         <>
           {passportLine(m) ? <div className="print-pass">{passportLine(m)}</div> : null}
-          <div className="print-legend">! просрочено или пропущено · ○ запланировано · пунктир — разовое назначение ещё не выполнено (с «!» — просрочено) · <span className="lgfill" aria-hidden="true"></span>заливка — выполнено · <span className="lganes" aria-hidden="true"></span>тёмная полоса — анестезия (время начала и конца в крайних клетках) · <svg className="pensvg" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-4L16 5l3 3L8 19z" fill="none" stroke="#000" strokeWidth="2" strokeLinejoin="round"/><path d="M14 7l3 3" stroke="#000" strokeWidth="2"/></svg> — не выполнено, есть заметка · ← перенесено с прошлого часа · жирный и ↑↓ — вне нормы (только если нормы уже записаны при вводе) · * МАД вручную</div>
+          <div className="print-legend">! просрочено или пропущено · ○ запланировано · <s>отм.</s> отменено врачом · пунктир — разовое назначение ещё не выполнено (с «!» — просрочено) · <span className="lgfill" aria-hidden="true"></span>заливка — выполнено · <span className="lganes" aria-hidden="true"></span>тёмная полоса — анестезия (время начала и конца в крайних клетках) · <svg className="pensvg" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-4L16 5l3 3L8 19z" fill="none" stroke="#000" strokeWidth="2" strokeLinejoin="round"/><path d="M14 7l3 3" stroke="#000" strokeWidth="2"/></svg> — не выполнено, есть заметка · ← перенесено с прошлого часа · жирный и ↑↓ — вне нормы (только если нормы уже записаны при вводе) · * МАД вручную</div>
         </>
       )}
       {page.rows.length > 0 && (
