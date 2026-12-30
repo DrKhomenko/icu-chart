@@ -436,7 +436,7 @@ function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen, infViews, 
               const m = st === 'done' || st === 'skipped' ? events.filter(e => e.kind === 'rx' && e.rowId === rx.id && e.slot === i).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] : null;
               return (
                 <button key={i} className={nc(i, kindx === 'cri' ? 'criband' : '')} disabled={kindx === 'cri' || (kindx !== 'prn' && !planned && st === 'none')} onClick={() => setOpen({ t: 'mark', task: t })} title={st === 'overdue' ? stoppedNote(rx, day.closedAt) || undefined : undefined} aria-label={`${rx.drug} ${hourLabel(i)}`}>
-                  <Dot st={st} />
+                  {st === 'overdue' && stoppedNote(rx, day.closedAt) ? <span className="dose-discontinued">отм.</span> : <Dot st={st} />}
                   {m && <span className="sub">{m.authorInitials}</span>}
                   {m && st === 'done' && <span className="sub">{hhmm(m.time)}</span>}
                   {m && m.lateEntry && <span className="sub late-note">{lateEntryText(m).split(' · ').map((x, k) => <span key={k}>{x}</span>)}</span>}
@@ -468,7 +468,7 @@ function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen, infViews, 
               const ml = m && st === 'done' ? parseProcVolumeMl(m.value) : null;
               return (
                 <button key={i} className={nc(i, ml != null ? 'txt' : '')} disabled={kindx !== 'prn' && !planned && st === 'none'} onClick={() => setOpen({ t: 'mark', task: t })} title={st === 'overdue' ? stoppedNote(rx, day.closedAt) || undefined : undefined} aria-label={`${rx.drug} ${hourLabel(i)}`}>
-                  {ml != null ? <span>{formatProcMl(ml)}</span> : <Dot st={st} />}
+                  {ml != null ? <span>{formatProcMl(ml)}</span> : st === 'overdue' && stoppedNote(rx, day.closedAt) ? <span className="dose-discontinued">отм.</span> : <Dot st={st} />}
                   {m && <span className="sub">{m.authorInitials}</span>}
                   {m && st === 'done' && <span className="sub">{hhmm(m.time)}</span>}
                   {m && m.lateEntry && <span className="sub late-note">{lateEntryText(m).split(' · ').map((x, k) => <span key={k}>{x}</span>)}</span>}

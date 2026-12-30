@@ -82,6 +82,7 @@ input,textarea,select{font:inherit;font-size:16px;color:inherit;background:none;
 .dot.sm{width:16px;height:16px;border-width:2px}
 .dot.due{border-color:var(--txt);border-width:3px;background:var(--field)}
 .dot.overdue{border-color:#1e3a8a;background:#1e3a8a;color:#fff;line-height:1;font-size:14px}
+.dose-discontinued{color:var(--mut);text-decoration:line-through;font-size:13px;font-weight:500;white-space:nowrap}
 .dot.done{border-color:var(--green-text);background:var(--green-text);color:#fff}
 .dot.skipped{border-color:var(--purple);color:var(--purple)}
 .legend{display:flex;flex-wrap:wrap;gap:14px;margin:12px 4px;font-size:14px;color:var(--mut)}

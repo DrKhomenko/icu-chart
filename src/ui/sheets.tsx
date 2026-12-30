@@ -310,10 +310,17 @@ export function FreqSheet({ day, rowId, onClose }: { day: PatientDay; rowId: str
 }
 
 function CancelReasonButtons({ disabled, onCancel }: { disabled?: boolean; onCancel: (reason: CancelReason) => void }) {
-  return <>
-    <button className="btn danger" style={{ minWidth: 44, minHeight: 44 }} disabled={disabled} onClick={() => onCancel('entered_in_error')}>Назначено ошибочно</button>
-    <button className="btn danger" style={{ minWidth: 44, minHeight: 44 }} disabled={disabled} onClick={() => onCancel('discontinued')}>Отменено врачом</button>
-  </>;
+  return <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))', gridAutoRows: '1fr', gap: 10, flex: '1 1 100%' }}>
+    {([
+      ['entered_in_error', 'Назначено ошибочно', 'как будто не назначали'],
+      ['discontinued', 'Отменено врачом', 'пропущенные дозы останутся видны'],
+    ] as const).map(([reason, label, hint]) => (
+      <div key={reason} style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 }}>
+        <button className="btn sec" style={{ minWidth: 44, minHeight: 44, display: 'flex', justifyContent: 'center', textAlign: 'center', fontSize: 16, padding: '8px 12px', whiteSpace: 'normal' }} disabled={disabled} onClick={() => onCancel(reason)}>{label}</button>
+        <span className="muted small" style={{ textAlign: 'center' }}>{hint}</span>
+      </div>
+    ))}
+  </div>;
 }
 
 export function RxSheet({ day, rx, species, weightKg, onClose }: { day: PatientDay; rx?: Prescription; species?: string; weightKg?: number | null; onClose: () => void }) {

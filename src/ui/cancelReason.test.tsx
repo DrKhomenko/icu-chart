@@ -177,9 +177,16 @@ it.each(cases)('ручная отмена $reason ($kind): сетка, печа�
   expect(form.find('Да, отменить')).toBeUndefined();
   for (const l of Object.values(label)) {
     const b = form.button(l);
-    expect(b.props.className).toBe('btn danger');
+    expect(b.props.className).toBe('btn sec');
     expect(b.props.style?.minWidth).toBeGreaterThanOrEqual(44);
     expect(b.props.style?.minHeight).toBeGreaterThanOrEqual(44);
+    const group = form.all().find(e => e.type === 'div' && Array.isArray(e.props.children) && e.props.children.some((c: ReactNode) => isValidElement(c) && c.type === 'button' && (c.props as El['props']).onClick === b.props.onClick));
+    expect(group).toBeTruthy();
+    const children = (group!.props.children as ReactNode[]);
+    expect(children).toHaveLength(2);
+    expect(text(children[0])).toBe(l);
+    expect(text(children[1])).toBe(l === label.entered_in_error ? 'как будто не назначали' : 'пропущенные дозы останутся видны');
+    expect((children[1] as unknown as El).props.className).toBe('muted small');
   }
   await form.button(label[reason]).props.onClick();
   expect(close).toHaveBeenCalledTimes(1);
@@ -193,7 +200,9 @@ it.each(cases)('ручная отмена $reason ($kind): сетка, печа�
   expect(g.cell(18)).toContain(kind === 'proc' ? '1 мл' : 'dot done');
   expect(p.cells[6].kind).toBe('done');
   if (reason === 'discontinued') {
-    expect(g.cell(19)).toContain('dot overdue');
+    expect(g.cell(19)).toContain('class="dose-discontinued"');
+    expect(g.cell(19)).not.toContain('overdue');
+    expect(g.cell(19)).not.toContain('⏱');
     expect(g.html).toContain('отменено в 20:00');
     expect(p.cells[7].kind).toBe('overdue');
     expect(JSON.stringify(p)).toContain('отменено в 20:00');
@@ -271,7 +280,12 @@ it.each(['discharged', 'died'] as const)('отмена исходом (%s) со�
   expect(printed(ui, a).cells.map((c, i) => c.kind === 'overdue' ? i : -1).filter(i => i >= 0)).toEqual([6, 7, 8]);
   expect(grid(ui, legacy).html).not.toContain('dot overdue');
   expect(grid(ui, stopped).html).toContain('отменено в 20:00');
-  expect(grid(ui, stopped).html.match(/dot overdue/g)).toHaveLength(2);
+  const stoppedHtml = grid(ui, stopped).html;
+  expect(stoppedHtml.match(/class="dose-discontinued"/g)).toHaveLength(2);
+  expect(stoppedHtml).not.toContain('overdue');
+  expect(stoppedHtml).not.toContain('⏱');
+  expect(grid(ui, a).html.match(/⏱/g)).toHaveLength(3);
+  expect(grid(ui, a).html).not.toContain('dose-discontinued');
   expect(printed(ui, a).sub).not.toContain('отменено в');
 });
 
@@ -331,10 +345,25 @@ it.each([
     expect(serverLogs.map(x => x.data.newValue)).toEqual(['discontinued']);
     vi.setSystemTime(now);
     const ui = await screen();
-    expect(grid(ui, stored).cell(19)).toContain('dot overdue');
+    expect(grid(ui, stored).cell(19)).toContain('class="dose-discontinued"');
+    expect(grid(ui, stored).cell(19)).not.toContain('⏱');
     expect(printed(ui, stored).cells[7].kind).toBe('overdue');
     expect(db.verno).toBe(6);
   } finally {
     B.close(); await B.delete();
   }
+});
+
+it('неотменённое назначение сохраняет вид просрочки', async () => {
+  const active = base({ id: 'active', drug: 'Активный тестовый' });
+  const stopped = base();
+  await db.prescriptions.bulkAdd([active, stopped]);
+  await cancel(stopped, day, 'ТТ', at('20:00'), 'discontinued');
+  vi.setSystemTime(now);
+  const ui = await screen();
+  expect(grid(ui, stopped).cell(19)).toContain('class="dose-discontinued"');
+  expect(grid(ui, stopped).cell(19)).not.toContain('⏱');
+  expect(grid(ui, active).cell(19)).toContain('dot overdue');
+  expect(grid(ui, active).cell(19)).toContain('⏱');
+  expect(grid(ui, active).html).not.toContain('dose-discontinued');
 });
