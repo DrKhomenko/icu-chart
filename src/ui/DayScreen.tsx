@@ -1,3 +1,4 @@
+import { futureTimeText } from '../core/futureTime';
 import { EnoteExportSheet } from './EnoteExportSheet';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { labCellText } from '../core/print';
@@ -438,7 +439,9 @@ function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen, infViews, 
                 <button key={i} className={nc(i, kindx === 'cri' ? 'criband' : '')} disabled={kindx === 'cri' || (kindx !== 'prn' && !planned && st === 'none')} onClick={() => setOpen({ t: 'mark', task: t })} title={discontinuedDose(rx, day.closedAt, st) ? stoppedNote(rx, day.closedAt) : inactiveDose(rx, day.closedAt, st) ? 'Карта закрыта исходом — доза не дана' : undefined} aria-label={`${rx.drug} ${hourLabel(i)}`}>
                   {inactiveDose(rx, day.closedAt, st) ? <span className="dose-discontinued">отм.</span> : <Dot st={st} />}
                   {m && <span className="sub">{m.authorInitials}</span>}
-                  {m && st === 'done' && <span className="sub">{hhmm(m.time)}</span>}
+                  {m && st === 'done' && (futureTimeText(m, now.getTime())
+                    ? <span className="sub future-time-note">время в будущем<span>{futureTimeText(m, now.getTime()).split(' · ')[1]}</span></span>
+                    : <span className="sub">{hhmm(m.time)}</span>)}
                   {m && m.lateEntry && <span className="sub late-note">{lateEntryText(m).split(' · ').map((x, k) => <span key={k}>{x}</span>)}</span>}
                 </button>
               );
@@ -470,7 +473,9 @@ function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen, infViews, 
                 <button key={i} className={nc(i, ml != null ? 'txt' : '')} disabled={kindx !== 'prn' && !planned && st === 'none'} onClick={() => setOpen({ t: 'mark', task: t })} title={discontinuedDose(rx, day.closedAt, st) ? stoppedNote(rx, day.closedAt) : inactiveDose(rx, day.closedAt, st) ? 'Карта закрыта исходом — доза не дана' : undefined} aria-label={`${rx.drug} ${hourLabel(i)}`}>
                   {ml != null ? <span>{formatProcMl(ml)}</span> : inactiveDose(rx, day.closedAt, st) ? <span className="dose-discontinued">отм.</span> : <Dot st={st} />}
                   {m && <span className="sub">{m.authorInitials}</span>}
-                  {m && st === 'done' && <span className="sub">{hhmm(m.time)}</span>}
+                  {m && st === 'done' && (futureTimeText(m, now.getTime())
+                    ? <span className="sub future-time-note">время в будущем<span>{futureTimeText(m, now.getTime()).split(' · ')[1]}</span></span>
+                    : <span className="sub">{hhmm(m.time)}</span>)}
                   {m && m.lateEntry && <span className="sub late-note">{lateEntryText(m).split(' · ').map((x, k) => <span key={k}>{x}</span>)}</span>}
                 </button>
               );

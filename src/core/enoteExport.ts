@@ -1,3 +1,4 @@
+import { blockedForBilling } from './futureTime';
 // Выписка суток (12:00–11:00) для вставки в E-note: собирается из той же модели, что и PDF листа, — без новых расчётов.
 import { HOURS } from './day';
 import type { PrintCell, PrintGridRow, PrintSheetModel } from './print';
@@ -77,8 +78,9 @@ export function buildEnoteBillingSummary(rxs: Prescription[], m: Pick<PrintSheet
     const k = `${e.patientDayId}|${e.rowId}|${e.slot}`; const b = latest.get(k);
     if (!b || e.createdAt > b.createdAt) latest.set(k, e);
   }
-  for (const e of latest.values()) if (e.status === 'done') given.add(e.rowId);
-  const lines = rxs.filter(r => !r.ownerSupply && !isProcedure(r) && (!r.cancelledAt || given.has(r.id))).map(r => '— ' + r.drug + ([r.route, r.frequency].filter(Boolean).length ? ' (' + [r.route, r.frequency].filter(Boolean).join(', ') + ')' : '') + (r.billed ? ' — списан' : ''));
+  for (const e of latest.values()) if (e.status === 'done' && !blockedForBilling(e, events)) given.add(e.rowId);
+  const held = new Set([...latest.values()].filter(e => blockedForBilling(e, events) && !given.has(e.rowId)).map(e => e.rowId));
+  const lines = rxs.filter(r => !r.ownerSupply && !isProcedure(r) && (!r.cancelledAt || given.has(r.id)) && !held.has(r.id)).map(r => '— ' + r.drug + ([r.route, r.frequency].filter(Boolean).length ? ' (' + [r.route, r.frequency].filter(Boolean).join(', ') + ')' : '') + (r.billed ? ' — списан' : ''));
   for (const i of m.infusions) lines.push('— ' + i.solution + (i.mlText ? ' — ' + i.mlText : ''));
   return lines.length ? 'К списанию:\n' + lines.join('\n') : '';
 }

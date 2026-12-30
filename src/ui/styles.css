@@ -875,3 +875,6 @@ input[type=checkbox],input[type=radio]{accent-color:var(--brand)}
   input.patient-search:focus-visible{outline:2px solid var(--brand);outline-offset:1px}
 }
 :root:not(.dark) :is(.tag.st,.anes-ro-badge){color:color-mix(in srgb,var(--brand) 80%,var(--txt))}
+
+.gc .sub.future-time-note{white-space:normal;overflow-wrap:anywhere;line-height:1.15;font-weight:700;color:var(--txt);background:color-mix(in srgb,var(--amber) 25%,var(--card));border:1px solid var(--amber);border-radius:3px;padding:1px}
+.future-time-note>span{display:block}

@@ -34,7 +34,8 @@ function cellClass(c: PrintCell): string {
 
 function CellView(p: { c: PrintCell }) {
   const inner = CellBody(p);
-  return p.c.late ? <>{inner}<span className="b plate">{p.c.late}</span></> : inner;
+  const late = p.c.late ? <>{inner}<span className="b plate">{p.c.late}</span></> : inner;
+  return p.c.future ? <>{late}<span className="b pfuture">{p.c.future}</span></> : late;
 }
 function CellBody({ c }: { c: PrintCell }) {
   const late = c.late ? <span className="b plate">{c.late}</span> : null;

@@ -1,3 +1,4 @@
+import { futureTimeText } from './futureTime';
 // Печатный лист суток ОРИТ: модель, клетки сетки и разбивка на страницы A4 альбом.
 // Номер «стр. N из M» ставится своей вёрсткой: в Safari / Chrome @page { @bottom-* } не даёт «из M».
 import { statusNotes } from './statusNotes';
@@ -77,6 +78,8 @@ export interface PrintCell {
   carried: boolean;
   /** «внесено позже · ЧЧ:ММ · инициалы», если сохранено больше чем через 1 ч после измерения. */
   late?: string;
+  /** Время введения позже текущего момента. */
+  future?: string;
   /** Мелкая строка курсивом (разовые: «назначено 14:00»). */
   note?: string;
   /** Разовое «не выполнено»: значок заметки ✎. */
@@ -315,6 +318,11 @@ function rxCell(e: MarkEvent | undefined, planned: boolean, st: string, slot: nu
   return { text: '', kind: 'empty', bang: false, night, third, oor: false, carried: false };
 }
 
+function futureCell(c: PrintCell, e: MarkEvent | undefined, now: Date): PrintCell {
+  const warning = futureTimeText(e, now.getTime());
+  return warning ? { ...c, sub: warning.split(' · ')[1], future: 'время в будущем' } : c;
+}
+
 function discontinuedCell(c: PrintCell, discontinued: boolean): PrintCell {
   return discontinued ? { ...c, text: 'отм.', kind: 'discontinued', bang: false } : c;
 }
@@ -452,7 +460,7 @@ export function buildPrintSheet(input: {
       const st = planned.includes(i) && !(e && e.status !== 'void')
         ? stateOf({ kind: 'rx', rowId: rx.id, slot: i }, day, rxs, events, now, defaultWindow)
         : 'none';
-      return discontinuedCell(rxCell(e, planned.includes(i), st, i), inactiveDose(rx, day.closedAt, st));
+      return futureCell(discontinuedCell(rxCell(e, planned.includes(i), st, i), inactiveDose(rx, day.closedAt, st)), e, now);
     });
     const cnt = courseCounterText(rx, day.date, startDateOf(rx, day.date));
     const last = isMultiDayCourse(rx) && isLastCourseDay(rx, day.date, startDateOf(rx, day.date));
@@ -479,7 +487,7 @@ export function buildPrintSheet(input: {
         const st = planned.includes(i) && !(e && e.status !== 'void')
           ? stateOf({ kind: 'rx', rowId: rx.id, slot: i }, day, rxs, events, now, defaultWindow)
           : 'none';
-        const c = discontinuedCell(rxCell(e, planned.includes(i), st, i), inactiveDose(rx, day.closedAt, st));
+        const c = futureCell(discontinuedCell(rxCell(e, planned.includes(i), st, i), inactiveDose(rx, day.closedAt, st)), e, now);
         if (e && e.status === 'done' && e.value && String(e.value).trim() && String(e.value).trim() !== '✓') {
           return { ...c, text: String(e.value).trim() };
         }

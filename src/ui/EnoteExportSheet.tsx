@@ -1,3 +1,4 @@
+import { blockedForBilling, futureTimeText, isLatestFuture } from '../core/futureTime';
 import { useState } from 'react';
 import type { InfEvent, MarkEvent, Outcome, Prescription } from '../db/db';
 import { useInitials } from './common';
@@ -169,6 +170,12 @@ function HalfDayDraft({ date, now, model, rxs, events, infEvents, prevEvents, pr
       {group === 'syringes' && !d.syringeEdited?.[name] && auto[name] > 0 && <small className="muted">по умолчанию</small>}</label>);
   return (
     <div className="hd">
+      {shiftEvents.filter(e => blockedForBilling(e, shiftEvents, now.getTime()) && isLatestFuture(e, shiftEvents)).map(e => (
+        <div className="banner" role="alert" key={e.id}>
+          <b>{shiftRxs.find(r => r.id === e.rowId)?.drug ?? 'Введение'}: {futureTimeText(e, now.getTime())}</b>
+          <div>Не включено в списание до подтверждения в окне отметки.</div>
+        </div>
+      ))}
       <div className="seg" style={{ marginBottom: 10 }}>
         {SHIFT_BTNS.map(([h, title]) => <button key={h} type="button" className={half === h ? 'on' : ''} onClick={() => { setHalf(h); setText(null); onMsg(''); }}>{title}</button>)}
       </div>

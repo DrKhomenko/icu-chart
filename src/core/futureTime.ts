@@ -1,0 +1,33 @@
+import type { MarkEvent } from '../db/db';
+import { clinicClock, hhmm } from './day';
+import { clockNowMs } from './clock';
+import { futureMark } from './validate';
+
+export const TIME_ACK = 'time_ack';
+
+/** Отдельное подтверждение не меняет исходную отметку введения. */
+export function futureTimeConfirmed(e: MarkEvent, events: readonly MarkEvent[]): MarkEvent | undefined {
+  return events.find(a => a.kind === TIME_ACK && a.status !== 'void' && a.rowId === e.id && a.note === e.time);
+}
+
+export function isFutureTime(e: MarkEvent, now = clockNowMs()): boolean {
+  return e.kind === 'rx' && e.status === 'done' && futureMark(Date.parse(e.time), now);
+}
+
+export function futureTimeText(e: MarkEvent | null | undefined, now = clockNowMs()): string {
+  if (!e || !isFutureTime(e, now)) return '';
+  const c = clinicClock(new Date(e.time));
+  const p = (n: number) => String(n).padStart(2, '0');
+  return 'время в будущем · ' + p(c.getDate()) + '.' + p(c.getMonth() + 1) + '.' + c.getFullYear() + ' ' + hhmm(e.time);
+}
+
+export function blockedForBilling(e: MarkEvent, events: readonly MarkEvent[], now = clockNowMs()): boolean {
+  return isFutureTime(e, now) && !futureTimeConfirmed(e, events);
+}
+
+/** Действующая последняя отметка клетки. */
+export function isLatestFuture(e: MarkEvent, events: readonly MarkEvent[]): boolean {
+  const last = events.filter(x => x.kind === 'rx' && x.patientDayId === e.patientDayId && x.rowId === e.rowId && x.slot === e.slot)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+  return last?.id === e.id;
+}

@@ -1,3 +1,4 @@
+import { TIME_ACK, futureTimeConfirmed } from '../core/futureTime';
 import Dexie, { type Table } from 'dexie';
 import { afterCancellation, FUTURE_MARK_ERR, futureMark } from '../core/validate';
 import type { MonValue } from '../core/carry';
@@ -127,7 +128,7 @@ export interface InfEvent extends Stamp {
   solution: string; additives: string; rate: string; rateUnit: string; auto?: boolean;
   authorInitials: string; createdAt: string; deviceId: string; voidedAt?: string; voidedBy?: string;
 }
-export type EventKind = 'rx' | 'mon' | 'weight' | 'lab' | 'scale' | 'order' | 'anesthesia' | 'catheter' | 'fluid' | 'note' | 'change_ack';
+export type EventKind = 'rx' | 'mon' | 'weight' | 'lab' | 'scale' | 'order' | 'anesthesia' | 'catheter' | 'fluid' | 'note' | 'change_ack' | 'time_ack';
 /** Отметка — только добавление, ничего не перезаписывается (готово к синхронизации нескольких устройств). */
 export interface MarkEvent extends Stamp {
   id: string; patientDayId: string; kind: EventKind; rowId: string; slot: number; time: string;
@@ -1108,6 +1109,23 @@ export async function addEvent(e: Omit<MarkEvent, 'id' | 'createdAt' | 'deviceId
 }
 
 /** Сохранить один параметр мониторинга в клетке (slot) без переноса прошлых значений и без касания соседних параметров. */
+/** Подтверждение для списания: отдельное событие, исходная отметка остаётся как была. */
+export async function confirmFutureTime(e: MarkEvent, by: string): Promise<void> {
+  if (!by.trim()) throw new Error('Выберите инициалы');
+  await db.transaction('rw', db.events, async () => {
+    const cur = await db.events.get(e.id);
+    if (!cur || cur.kind !== 'rx' || cur.status !== 'done' || cur.time !== e.time)
+      throw new Error('Отметка изменилась — откройте её заново');
+    const events = await db.events.where('patientDayId').equals(cur.patientDayId).toArray();
+    const last = events.filter(x => x.kind === 'rx' && x.rowId === cur.rowId && x.slot === cur.slot).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+    if (last?.id !== cur.id) throw new Error('Отметка изменилась — откройте её заново');
+    if (futureTimeConfirmed(cur, events)) return;
+    const at = nowIso();
+    await db.events.add({ id: uuid(), patientDayId: cur.patientDayId, kind: TIME_ACK, rowId: cur.id, slot: cur.slot, time: at,
+      value: null, status: 'done', note: cur.time, authorInitials: by, createdAt: at, deviceId: deviceId() });
+  });
+}
+
 export async function saveSingleMon(input: {
   day: PatientDay;
   rowId: string;

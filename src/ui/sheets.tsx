@@ -1,3 +1,4 @@
+import { futureTimeText, futureTimeConfirmed } from '../core/futureTime';
 import { DraftCancelledError } from '../db/failedWrites';
 import { formatProcMarkValue, formatProcMl, isProcedure, PROCEDURE_PRESETS, procTotalMl } from '../core/procedures';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -6,7 +7,7 @@ import { applyReference, latestNorms, setLastRoute } from '../db/db';
 import { CRT_OPTIONS, rxLine, doseWithUnit, formatMucosa, infusionMlPerHour, INFUSION_UNITS, initialRoute, isPmNo, isPmYes, parseMucosa, PM_NO, PM_YES, showPm, visibleRoutes } from '../core/lists';
 import { FREQ_KIND_LABEL, freqByLabel, freqMaxSlots, freqSlots, tapHour, type Freq } from '../core/freq';
 import { flagsFor, groupLabel, groupOf, NORM_GROUPS, defaultGroup, type NormGroup } from '../core/norms';
-import { addEvent, addStatusNote, voidStatusNote, db, nowIso, saveSingleMon, updateWithLog, uuid, deviceId, voidSingleMon, voidMonSlot, type CancelReason, type MarkEvent, type Patient, type PatientDay, type Prescription } from '../db/db';
+import { confirmFutureTime, addEvent, addStatusNote, voidStatusNote, db, nowIso, saveSingleMon, updateWithLog, uuid, deviceId, voidSingleMon, voidMonSlot, type CancelReason, type MarkEvent, type Patient, type PatientDay, type Prescription } from '../db/db';
 import { calcDiuresisMlKgH, formatUrineValue, parseUrine, prevUrineSlot } from '../core/urine';
 import { applyCourseEdit, rxsOnDay, cancelCourseFrom, confirmRxByDoctor, ensureCoursesForPatient, setRxBilled } from '../db/courseApply';
 import { COURSE_MAX, COURSE_PRESETS, courseCounterText, isMultiDayCourse, parseCourseInput, slotsToClockHours } from '../core/course';
@@ -1242,6 +1243,21 @@ export function MarkSheet({ day, task, rxs, events, weightKg, now, win, onClose,
         <div className="muted small">Назначил: {rx.prescribedBy} · вес дня: {weightKg ? `${String(weightKg).replace('.', ',')} кг` : 'не внесён'}</div>
         {prescribed?.ok && !discontinued && <div style={{ marginTop: 6 }}>К введению: <b>{prescribed.text}</b></div>}
         {prescribed && !prescribed.ok && <div className="muted small" style={{ marginTop: 6 }}>{prescribed.reason}</div>}</div>}
+      {last && futureTimeText(last) && <div className="banner" role="alert" style={{ margin: '10px 0 0' }}>
+        <b>{futureTimeText(last)}</b>
+        {futureTimeConfirmed(last, events)
+          ? <div>Подтверждено для списания · {futureTimeConfirmed(last, events)!.authorInitials}</div>
+          : <>
+            <div>Пока не учитывается как введённая доза при списании.</div>
+            <button type="button" className="btn sec" disabled={!me} onClick={async () => {
+              if (!me || saving.current) return;
+              saving.current = true;
+              try { await confirmFutureTime(last, me); onClose(); }
+              catch (er) { setErr(er instanceof Error ? er.message : String(er)); }
+              finally { saving.current = false; }
+            }}>Подтвердить для списания</button>
+          </>}
+      </div>}
       {rx.awaitingDoctorConfirm && !rx.cancelledAt ? <>
         <div className="rx-confirm-box" style={{ marginTop: 12 }}>
           <div><b>Назначение ждёт подтверждения врача</b><div className="muted small">Перенесено с прошлого дня. Отметить выполнение нельзя, пока врач не подтвердит.</div></div>

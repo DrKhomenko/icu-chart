@@ -388,3 +388,55 @@ it.each([
   await flush();
   expect((await db.events.toArray()).map(e => e.time)).toEqual([clinic(c.saved).toISOString()]);
 });
+
+import { toRemote as futureToRemote } from '../sync/core';
+import { givenMarks as futureGivenMarks, halfRange as futureHalfRange } from '../core/halfDayBilling';
+import { buildEnoteBillingSummary as futureBillingSummary } from '../core/enoteExport';
+
+it.each([undefined, 'proc'] as const)('синхронизированное будущее введение видно с датой и не списывается без подтверждения (%s)', async kind => {
+  vi.setSystemTime(new Date(at('21:20')));
+  const r = base({ entryKind: kind, slots: [9, 10], cancelledAt: at('21:19'), cancelledBy: 'ТТ' });
+  await db.prescriptions.add(r);
+  const make = (id: string, slot: number, time: string): MarkEvent => ({
+    id, patientDayId: day.id, kind: 'rx', rowId: r.id, slot, time, value: '1 мл', status: 'done',
+    authorInitials: 'ДД', createdAt: at('21:19'), updatedAt: at('21:19'), deviceId: 'other',
+  });
+  // Для проверки границы списания второе введение относится к той же ночной смене.
+  const incoming = [make('future', 9, at('21:00', '2026-12-31')), make('near', 10, at('21:25'))];
+  const remote = [make('future', 9, at('21:00', '2026-12-31')), incoming[1]].map(e => futureToRemote('events', e as unknown as import('../sync/core').Row));
+  await syncOnce({ push: async () => [], pull: async () => remote } as SyncClient, null);
+  const before = await db.events.toArray();
+  expect(before.map(e => e.id).sort()).toEqual(['future', 'near']);
+
+  const ui = await screen();
+  const g = grid(ui, r);
+  expect(g.cell(21)).toContain('время в будущем');
+  expect(g.cell(21)).toContain('31.12');
+  expect(g.cell(22)).not.toContain('время в будущем');
+  const sheet = await markSheet(r, 9);
+  expect(sheet.html()).toContain('время в будущем');
+  expect(sheet.html()).toContain('31.12');
+
+  const { from } = futureHalfRange('2026-12-30', 1);
+  const to = new Date(at('23:00', '2026-12-31'));
+  const billed = async () => futureGivenMarks([r], await db.events.toArray(), from, to).map(x => x.ev.id);
+  if (!kind) expect(await billed()).toEqual(['near']);
+  await sheet.button('Подтвердить для списания').props.onClick();
+  await flush();
+  const after = await db.events.toArray();
+  expect(after.filter(e => e.kind === 'rx')).toEqual(before.filter(e => e.kind === 'rx'));
+  if (!kind) expect(await billed()).toEqual(['near', 'future']);
+});
+
+it('списание учитывает только подтверждённые будущие введения', async () => {
+  vi.setSystemTime(new Date(at('21:20')));
+  const r = base({ cancelledAt: at('21:19') });
+  const e: MarkEvent = { id: 'f', patientDayId: day.id, kind: 'rx', rowId: r.id, slot: 9, time: at('21:26'), value: '1 мл', status: 'done', authorInitials: 'ДД', createdAt: at('21:19'), deviceId: 'other' };
+  const { from, to } = futureHalfRange('2026-12-30', 1);
+  expect(futureGivenMarks([r], [e], from, to)).toEqual([]);
+  expect(futureBillingSummary([r], { infusions: [] }, [e])).toBe('');
+  expect(futureGivenMarks([r], [{ ...e, time: at('21:25') }], from, to)).toHaveLength(1);
+  vi.setSystemTime(new Date(at('21:21')));
+  expect(futureGivenMarks([r], [e], from, to)).toHaveLength(1);
+  expect((await db.events.toArray())).toEqual([]);
+});
