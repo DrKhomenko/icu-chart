@@ -153,3 +153,4 @@
 .plate{color:#666!important;font-size:6pt;font-weight:400;font-style:normal}
 .print-grid td .b.pfuture{font-size:6.5pt;font-weight:700;color:#000;white-space:normal;overflow-wrap:anywhere;line-height:1.05}
 @media print { .print-page .print-severity-critical{font-weight:900;color:#000} }
+@media print { .app-update { display: none !important; } }

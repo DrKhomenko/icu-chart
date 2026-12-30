@@ -57,6 +57,7 @@ export function useSheetDraft(ref: RefObject<HTMLElement | null>, title: string,
     root.addEventListener('click', onClick, true);
     const onHide = () => capture();
     window.addEventListener('pagehide', onHide);
+    window.addEventListener('icu:flush-drafts', onHide);
     return () => {
       alive = false;
       window.clearTimeout(baseTimer); window.clearTimeout(deb);
@@ -64,6 +65,7 @@ export function useSheetDraft(ref: RefObject<HTMLElement | null>, title: string,
       root.removeEventListener('change', later, true);
       root.removeEventListener('click', onClick, true);
       window.removeEventListener('pagehide', onHide);
+      window.removeEventListener('icu:flush-drafts', onHide);
       if (saved) removeDraft(key);
     };
   }, [ref, title, enabled]);
