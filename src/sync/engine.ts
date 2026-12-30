@@ -77,7 +77,7 @@ function differs(sent: RemoteRow, stored: RemoteRow): boolean {
 }
 
 /** Применить одну строку с сервера внутри уже открытой транзакции синхронизации. Конфликт: локальная версия уходит в журнал правок. */
-async function applyRow(d: IcuDbType, r: RemoteRow): Promise<{ pulled: number; conflict: number }> {
+async function applyRow(d: IcuDbType, r: RemoteRow, conflictLogs: Set<string>): Promise<{ pulled: number; conflict: number }> {
   const table = tbl(d, r.tbl);
   const local = await table.get(r.id);
   const sent = (await d.syncSent.get(keyOf(r.tbl, r.id)))?.ms;
@@ -90,7 +90,9 @@ async function applyRow(d: IcuDbType, r: RemoteRow): Promise<{ pulled: number; c
     if (dec === 'conflict') {
       conflict = 1;
       const at = nowIso();
-      await tbl(d, 'edits').put({ id: uuid(), entity: r.tbl, entityId: r.id, patientDayId: String((local as Row).patientDayId ?? ''), field: '*', oldValue: conflictSnapshot(local as Row), newValue: JSON.stringify(r.data),
+      const logId = uuid();
+      conflictLogs.add(logId);
+      await tbl(d, 'edits').put({ id: logId, entity: r.tbl, entityId: r.id, patientDayId: String((local as Row).patientDayId ?? ''), field: '*', oldValue: conflictSnapshot(local as Row), newValue: JSON.stringify(r.data),
         authorInitials: 'синхронизация', at, deviceId: deviceId(), updatedAt: at, reason: 'Конфликт: на другом устройстве правка позже — взята она, локальная версия сохранена здесь' } as Row);
     }
     pulled = 1;
@@ -107,6 +109,7 @@ async function applyRow(d: IcuDbType, r: RemoteRow): Promise<{ pulled: number; c
 /** Один проход: отправить всё неотправленное, затем забрать новое с сервера. Ничего не удаляется. Одна плохая запись не блокирует остальные. */
 export async function syncOnce(client: SyncClient, cursor: string | null, d: IcuDbType = defaultDb, cursorId: string | null = null, onPage?: (cursor: string, cursorId: string | null) => Promise<void>): Promise<SyncResult> {
   let pushed = 0, pulled = 0, received = 0, conflicts = 0;
+  const conflictLogs = new Set<string>();
   const failed: SyncFail[] = [];
   const pending = await pendingRows(d);
   const allReady: { t: SyncTable; row: Row; remote: RemoteRow; bytes: number }[] = [];
@@ -195,7 +198,7 @@ export async function syncOnce(client: SyncClient, cursor: string | null, d: Icu
       markRaw();
       markRemoteSync();
       let p = 0, c = 0;
-      for (const r of list) { const x = await applyRow(d, r); p += x.pulled; c += x.conflict; }
+      for (const r of list) { const x = await applyRow(d, r, conflictLogs); p += x.pulled; c += x.conflict; }
       return { p, c };
     });
     try { const x = await applyTx(good); pulled += x.p; conflicts += x.c; }
@@ -213,6 +216,40 @@ export async function syncOnce(client: SyncClient, cursor: string | null, d: Icu
     if (rows.length < PAGE || !lastAt || (lastAt === since && last.id === afterId)) break;
     since = lastAt;
     afterId = last.id ?? null;
+  }
+  // Журнал новых конфликтов отправляем в этом же проходе. При ошибке он остаётся в очереди.
+  if (conflictLogs.size) {
+    const logs = (await tbl(d, 'edits').bulkGet([...conflictLogs])).filter((r): r is Row => !!r);
+    let batch: typeof allReady = [], bytes = 0;
+    const send = async () => {
+      if (!batch.length) return;
+      try {
+        const r = await pushIsolating(client, batch);
+        failed.push(...r.failed);
+        const bad = new Set([...r.rejected, ...r.failed.map(x => x.key)]);
+        for (const c of batch) {
+          const key = keyOf(c.t, c.row.id);
+          const res = r.results.get(key);
+          if (res && (res.status === 'rejected' || (res.status === 'duplicate' && res.stored && differs(c.remote, res.stored)))) bad.add(key);
+        }
+        const ok = batch.filter(c => !bad.has(keyOf(c.t, c.row.id)));
+        if (ok.length) await d.syncSent.bulkPut(ok.map(c => ({ key: keyOf(c.t, c.row.id), ms: stampMs(c.row) })));
+        pushed += ok.length;
+        for (const key of r.rejected) if (!failed.some(x => x.key === key)) failed.push({ key, error: 'Сервер отклонил запись журнала конфликтов', step: 'push' });
+      } catch (e) {
+        throw e instanceof SyncStepError || e instanceof SyncHttpError ? e : new SyncStepError('push', e);
+      }
+      batch = []; bytes = 0;
+    };
+    for (const row of logs) {
+      const p = prepare('edits', row);
+      if ('fail' in p) { failed.push(p.fail); continue; }
+      const size = JSON.stringify(p.ok).length;
+      if (batch.length && (batch.length >= BATCH || bytes + size > MAX_BATCH_BYTES)) await send();
+      batch.push({ t: 'edits', row, remote: p.ok, bytes: size });
+      bytes += size;
+    }
+    await send();
   }
   return { pushed, pulled, received, conflicts, failed, cursor: newest, cursorId: newestId ?? null };
 }

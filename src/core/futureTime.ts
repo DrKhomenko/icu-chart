@@ -5,9 +5,30 @@ import { futureMark } from './validate';
 
 export const TIME_ACK = 'time_ack';
 
+/** Отмена подтверждения — отдельное событие со списком отменённых подтверждений. */
+export function timeAckCancelledIds(events: readonly MarkEvent[]): Set<string> {
+  const out = new Set<string>();
+  for (const a of events) {
+    if (a.kind !== TIME_ACK || a.status !== 'void' || typeof a.value !== 'string') continue;
+    try {
+      const ids: unknown = JSON.parse(a.value);
+      if (Array.isArray(ids)) for (const id of ids) if (typeof id === 'string') out.add(id);
+    } catch { /* оставляем запись как есть */ }
+  }
+  return out;
+}
+
+/** Активные подтверждения, включая ранее созданные на разных устройствах дубли. */
+export function activeTimeAcks(e: MarkEvent, events: readonly MarkEvent[]): MarkEvent[] {
+  const matches = events.filter(a => a.kind === TIME_ACK && a.status !== 'void' && a.rowId === e.id && a.note === e.time);
+  if (!matches.length) return [];
+  const cancelled = timeAckCancelledIds(events);
+  return matches.filter(a => !cancelled.has(a.id));
+}
+
 /** Отдельное подтверждение не меняет исходную отметку введения. */
 export function futureTimeConfirmed(e: MarkEvent, events: readonly MarkEvent[]): MarkEvent | undefined {
-  return events.find(a => a.kind === TIME_ACK && a.status !== 'void' && a.rowId === e.id && a.note === e.time);
+  return activeTimeAcks(e, events)[0];
 }
 
 export function isFutureTime(e: MarkEvent, now = clockNowMs()): boolean {

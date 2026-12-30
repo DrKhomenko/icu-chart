@@ -219,6 +219,8 @@ describe('обмен между двумя устройствами через �
     const log = (await A.edits.toArray()).find(e => e.field === '*')!;
     expect(log.oldValue).toContain('Раннее с A');
     expect(log.reason).toMatch(/Конфликт/);
+    expect(s.rows.get('edits:' + log.id)?.data.id).toBe(log.id);
+    expect((await pendingRows(A)).map(p => p.row.id)).not.toContain(log.id);
   });
 
   it('старые записи без updatedAt уходят на сервер; ошибка сервера не теряет данные и очередь остаётся', async () => {
@@ -243,7 +245,7 @@ describe('обмен между двумя устройствами через �
     vi.setSystemTime(new Date('2026-11-27T09:00:00.000Z'));   // часы устройства A отстают
     await A.patients.add(mkPatient('p1', 'Локальная', 'devA'));
     const r = await syncOnce(s.client, null, A);
-    expect(r.pushed).toBe(0);
+    expect(r.pushed).toBe(1); // отправлен только журнал конфликта
     expect((await A.patients.get('p1'))!.name).toBe('С сервера');   // пришла серверная, локальная версия в журнале
     expect(r.conflicts).toBe(1);
     expect(s.rows.get('patients:p1')!.data.name).toBe('С сервера');
@@ -485,7 +487,7 @@ describe('три устройства: сдвиг часов и восстано
     const r = await syncOnce(s.client, '2026-11-27T01:00:00.000Z', A);
     expect((await A.patients.get('p1'))!.name).toBe('Серверная');
     expect(r.conflicts).toBe(1);
-    expect((await pendingRows(A)).map(p => p.t)).toEqual(['edits']); // остаётся отправить только журнал конфликта
+    expect((await pendingRows(A)).map(p => p.t)).toEqual([]); // журнал конфликта отправлен в том же проходе
     expect((await A.edits.toArray()).some(e => e.oldValue.includes('Локальная'))).toBe(true);
   });
 

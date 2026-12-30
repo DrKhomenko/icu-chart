@@ -1,4 +1,4 @@
-import { TIME_ACK, futureTimeConfirmed } from '../core/futureTime';
+import { TIME_ACK, activeTimeAcks, futureTimeConfirmed } from '../core/futureTime';
 import Dexie, { type Table } from 'dexie';
 import { afterCancellation, FUTURE_MARK_ERR, futureMark } from '../core/validate';
 import type { MonValue } from '../core/carry';
@@ -1121,8 +1121,30 @@ export async function confirmFutureTime(e: MarkEvent, by: string): Promise<void>
     if (last?.id !== cur.id) throw new Error('Отметка изменилась — откройте её заново');
     if (futureTimeConfirmed(cur, events)) return;
     const at = nowIso();
-    await db.events.add({ id: uuid(), patientDayId: cur.patientDayId, kind: TIME_ACK, rowId: cur.id, slot: cur.slot, time: at,
+    // Одинаковый номер цикла подтверждения на разных устройствах даёт одно и то же событие.
+    const generation = events.filter(x => x.kind === TIME_ACK && x.rowId === cur.id).length;
+    const id = 'time_ack:' + cur.id + ':' + cur.time + ':' + generation;
+    await db.events.add({ id, patientDayId: cur.patientDayId, kind: TIME_ACK, rowId: cur.id, slot: cur.slot, time: at,
       value: null, status: 'done', note: cur.time, authorInitials: by, createdAt: at, deviceId: deviceId() });
+  });
+}
+
+/** Отменить только подтверждение: добавляется новое событие, прежние записи сохраняются. */
+export async function cancelFutureTimeConfirmation(e: MarkEvent, by: string): Promise<void> {
+  if (!by.trim()) throw new Error('Выберите инициалы');
+  await db.transaction('rw', db.events, async () => {
+    const cur = await db.events.get(e.id);
+    if (!cur || cur.kind !== 'rx' || cur.status !== 'done' || cur.time !== e.time)
+      throw new Error('Отметка изменилась — откройте её заново');
+    const events = await db.events.where('patientDayId').equals(cur.patientDayId).toArray();
+    const last = events.filter(x => x.kind === 'rx' && x.rowId === cur.rowId && x.slot === cur.slot).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+    if (last?.id !== cur.id) throw new Error('Отметка изменилась — откройте её заново');
+    const active = activeTimeAcks(cur, events);
+    if (!active.length) return;
+    const at = nowIso();
+    await db.events.add({ id: uuid(), patientDayId: cur.patientDayId, kind: TIME_ACK, rowId: cur.id, slot: cur.slot, time: at,
+      value: JSON.stringify(active.map(a => a.id)), status: 'void', note: cur.time, reason: 'Подтверждение будущего времени отменено',
+      authorInitials: by, createdAt: at, deviceId: deviceId() });
   });
 }
 

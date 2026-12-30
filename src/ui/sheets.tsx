@@ -7,7 +7,7 @@ import { applyReference, latestNorms, setLastRoute } from '../db/db';
 import { CRT_OPTIONS, rxLine, doseWithUnit, formatMucosa, infusionMlPerHour, INFUSION_UNITS, initialRoute, isPmNo, isPmYes, parseMucosa, PM_NO, PM_YES, showPm, visibleRoutes } from '../core/lists';
 import { FREQ_KIND_LABEL, freqByLabel, freqMaxSlots, freqSlots, tapHour, type Freq } from '../core/freq';
 import { flagsFor, groupLabel, groupOf, NORM_GROUPS, defaultGroup, type NormGroup } from '../core/norms';
-import { confirmFutureTime, addEvent, addStatusNote, voidStatusNote, db, nowIso, saveSingleMon, updateWithLog, uuid, deviceId, voidSingleMon, voidMonSlot, type CancelReason, type MarkEvent, type Patient, type PatientDay, type Prescription } from '../db/db';
+import { cancelFutureTimeConfirmation, confirmFutureTime, addEvent, addStatusNote, voidStatusNote, db, nowIso, saveSingleMon, updateWithLog, uuid, deviceId, voidSingleMon, voidMonSlot, type CancelReason, type MarkEvent, type Patient, type PatientDay, type Prescription } from '../db/db';
 import { calcDiuresisMlKgH, formatUrineValue, parseUrine, prevUrineSlot } from '../core/urine';
 import { applyCourseEdit, askManualBilling, rxsOnDay, cancelCourseFrom, confirmRxByDoctor, ensureCoursesForPatient, setRxBilled } from '../db/courseApply';
 import { COURSE_MAX, COURSE_PRESETS, courseCounterText, isMultiDayCourse, parseCourseInput, slotsToClockHours } from '../core/course';
@@ -1255,7 +1255,15 @@ export function MarkSheet({ day, task, rxs, events, weightKg, now, win, onClose,
       {last && futureTimeText(last) && <div className="banner" role="alert" style={{ margin: '10px 0 0' }}>
         <b>{futureTimeText(last)}</b>
         {futureTimeConfirmed(last, events)
-          ? <div>Подтверждено для списания · {futureTimeConfirmed(last, events)!.authorInitials}</div>
+          ? <div>Подтверждено для списания · {futureTimeConfirmed(last, events)!.authorInitials}
+            <div style={{ marginTop: 8 }}><button type="button" className="btn sec" disabled={!me} onClick={async () => {
+              if (!me || saving.current) return;
+              saving.current = true;
+              try { await cancelFutureTimeConfirmation(last, me); onClose(); }
+              catch (er) { setErr(er instanceof Error ? er.message : String(er)); }
+              finally { saving.current = false; }
+            }}>Отменить подтверждение</button></div>
+          </div>
           : <>
             <div>Пока не учитывается как введённая доза при списании.</div>
             <button type="button" className="btn sec" disabled={!me} onClick={async () => {
