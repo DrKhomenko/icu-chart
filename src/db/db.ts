@@ -149,7 +149,7 @@ export interface Photo extends Stamp {
   id: string; patientId: string; patientDayId: string; scope: 'patient' | 'row'; caption: string; slot: number; time: string;
   authorInitials: string; thumb: string; full: string; createdAt: string; deviceId: string; voidedAt?: string; voidedBy?: string;
 }
-export interface EditLog extends Stamp { reason?: string; id: string; entity: string; entityId: string; patientDayId: string; field: string; oldValue: string; newValue: string; authorInitials: string; at: string; deviceId: string }
+export interface EditLog extends Stamp { labOcr?: import('../core/labOcrLog').LabOcrLog; reason?: string; id: string; entity: string; entityId: string; patientDayId: string; field: string; oldValue: string; newValue: string; authorInitials: string; at: string; deviceId: string }
 
 /** Справочник препаратов / путей: каждая правка — новая версия целиком. */
 export type RefKind = 'drugs' | 'routes' | 'freqs' | 'staff' | 'mucosa' | 'stool' | 'vomit' | 'mental';

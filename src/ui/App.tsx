@@ -9,6 +9,7 @@ import { ApprovedOffer, ReferenceSheet } from './ReferenceSheet';
 import { APPROVED_FILE, approvedText } from '../core/approved';
 import { ListsSheet } from './ListsSheet';
 import { AuditSheet } from './AuditSheet';
+import { LabOcrLogSheet } from './LabOcrLogSheet';
 import { BackupSection } from './BackupSection';
 import { BackupBanner } from './BackupBanner';
 import { SyncIndicator, SyncSection } from './SyncSection';
@@ -49,7 +50,7 @@ export function App() {
   const [dayId, setDayId] = useState<string | null>(() => sessionStorage.getItem('icu.open'));
   const [home, setHome] = useState<'list' | 'board' | 'handover' | 'plan'>('list');
   const [me] = useInitials();
-  const [sheet, setSheet] = useState<'' | 'me' | 'settings' | 'norms' | 'ref' | 'lists' | 'approved' | 'audit'>('');
+  const [sheet, setSheet] = useState<'' | 'me' | 'settings' | 'norms' | 'ref' | 'lists' | 'approved' | 'audit' | 'ocrlog'>('');
   const [theme, setTheme] = useState(() => localStorage.getItem('icu.theme') || 'light');
   const [win, setWin] = useState(() => String(getDefaultWindow() ?? ''));
   useEffect(() => { applyTheme(theme); localStorage.setItem('icu.theme', theme); }, [theme]);
@@ -92,6 +93,7 @@ export function App() {
       {sheet === 'approved' && <ApprovedOffer onClose={() => setSheet('')} />}
       {sheet === 'lists' && <ListsSheet onClose={() => setSheet('')} />}
       {sheet === 'norms' && <NormsSheet onClose={() => setSheet('')} />}
+      {sheet === 'ocrlog' && <LabOcrLogSheet onClose={() => setSheet('settings')} />}
       {sheet === 'audit' && <AuditSheet onOpen={id => { setSheet(''); setDayId(id); }} onClose={() => setSheet('')} />}
       {sheet === 'settings' && (
         <Sheet title="Настройки" onClose={() => setSheet('')}>
@@ -103,6 +105,7 @@ export function App() {
             <button className="btn sec" onClick={() => setSheet('lists')}>Справочники: препараты, пути, сотрудники…</button>
             <button className="btn sec" onClick={() => setSheet('ref')}>Справочники: импорт / экспорт…</button>
             <button className="btn sec" onClick={() => setSheet('audit')}>Проверка данных</button>
+            <button className="btn sec" style={{ minHeight: 44, minWidth: 44 }} onClick={() => setSheet('ocrlog')}>Журнал распознавания анализов</button>
             <button className="btn sec" onClick={() => {
               const url = URL.createObjectURL(new Blob([approvedText()], { type: 'application/json' }));
               const a = document.createElement('a'); a.href = url; a.download = APPROVED_FILE; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000);

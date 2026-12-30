@@ -1,6 +1,7 @@
 // Единая форма внесения анализов в ОРИТ, выровненная 1-в-1 со справочником E-note.
 // ОАК и БХ поддерживают заполнение с фото (OCR) прямо в поля бланка без «придуманных» показателей.
 import { useRef, useState } from 'react';
+import { useLabOcrLog } from './labOcrLog';
 import { clockNow } from '../core/clock';
 import { hourLabel } from '../core/day';
 import { mergeLabCell, parseLabText, stampToIso, type LabPanel } from '../core/lab';
@@ -45,6 +46,7 @@ export function LabFormSheet({
   onSaved: () => void;
 }) {
   const [me] = useInitials();
+  const ocrLog = useLabOcrLog(day);
   const [kind, setKind] = useState<LabKind>(initialKind);
   const [taken, setTaken] = useState(localNow());
   const [values, setValues] = useState<Record<string, FieldState>>({});
@@ -71,6 +73,7 @@ export function LabFormSheet({
 
   const switchKind = (next: LabKind) => {
     if (next === kind) return;
+    ocrLog.cancelAll();
     setKind(next);
     setValues({});
     setUnparsed([]);
@@ -108,14 +111,17 @@ export function LabFormSheet({
     if (!f) return;
     setOcrErr('');
     setOcrBusy('Открываю фото…');
+    const attempt = ocrLog.start(kind);
     try {
       const text = await recognizeFile(
         f,
         (d, t) => setOcrBusy(`Читаю строки: ${d} из ${t}`),
         s => setOcrBusy(s === 'load' ? 'Загружаю модели распознавания…' : 'Читаю строки…'),
       );
+      ocrLog.result(attempt, text, kind === 'oak' ? OAK_FIELDS : BIOCHEM_FIELDS);
       applyOcrText(text);
     } catch (e) {
+      ocrLog.fail(attempt, e);
       setOcrErr(labOcrErrorText(e));
     } finally {
       setOcrBusy('');
@@ -160,6 +166,7 @@ export function LabFormSheet({
         note,
         pending: kind === 'external' ? extPending : undefined,
       });
+      ocrLog.attach(panel);
       const merged = mergeLabCell(cur && cur.status !== 'void' ? cur : undefined, panel);
       await addEvent({
         patientDayId: day.id,
@@ -172,6 +179,7 @@ export function LabFormSheet({
         status: 'done',
         authorInitials: me,
       });
+      ocrLog.saved(panel);
       onSaved();
     } catch (e) {
       setOcrErr(labOcrErrorText(e));

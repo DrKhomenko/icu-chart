@@ -28,6 +28,8 @@ export interface EnoteLabItem {
 export type EnoteLabKindHint = 'oak' | 'biochem' | 'ionca' | 'urine' | 'pcr' | 'fluoro' | 'external' | 'other';
 
 export interface EnoteLabsPayload {
+  attemptId?: string;
+  attemptIds?: string[];
   name: string;
   code: string;
   owner: string;
@@ -122,6 +124,8 @@ export function buildEnoteLabsPayload(panel: LabPanel, meta: EnoteLabMeta): Enot
   })).filter(it => it.code.length > 0);
 
   return {
+    ...(panel.attemptId ? { attemptId: panel.attemptId } : {}),
+    ...(panel.attemptIds?.length ? { attemptIds: panel.attemptIds } : {}),
     name: meta.name,
     code: meta.code ?? '',
     owner: meta.owner ?? '',
