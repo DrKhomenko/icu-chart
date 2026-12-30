@@ -1,3 +1,4 @@
+import { BrandLoginLogo } from './brand';
 import { clockNowMs } from '../core/clock';
 import { Component, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { db, reportStorageError } from '../db/db';
@@ -209,7 +210,8 @@ export function SyncSection() {
         {s.lastOkAt ? `Последняя успешная: ${fmt(s.lastOkAt)}${s.lastPushed != null ? ` (отправлено ${s.lastPushed})` : ''}` : 'Успешной синхронизации ещё не было'}
         {s.lastAttemptAt && s.lastAttemptAt !== s.lastOkAt ? ` · последняя попытка: ${fmt(s.lastAttemptAt)}` : ''}
       </div>
-      {!stored ? null : !signedIn ? <>
+      {!stored ? null : !signedIn ? <div className="brand-login">
+        <BrandLoginLogo />
         <div className="muted small" style={{ margin: '8px 0' }}>Войдите почтой и паролем клиники. Они вводятся только здесь, пароль не сохраняется.</div>
         <div className="qe">
           <div className="field"><label>Почта</label><input type="email" value={email} autoComplete="username" autoCapitalize="none" onChange={e => setEmail(e.target.value)} /></div>
@@ -222,7 +224,7 @@ export function SyncSection() {
           </details>
           <button className="btn pri" disabled={busy || !email.trim() || !password} onClick={() => void doSignIn()}>{busy ? 'Вхожу…' : 'Войти и включить'}</button>
         </div>
-      </> : <>
+      </div> : <>
         <div className="actions">
           <button className="btn pri" disabled={busy || running} onClick={() => void doNow()}>{busy || running ? 'Синхронизирую…' : 'Синхронизировать сейчас'}</button>
         </div>

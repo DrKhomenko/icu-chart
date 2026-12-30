@@ -3,7 +3,7 @@ import { buildPrintSheet, hourHeadLabels, paginatePrintSheet, type PrintBlock, t
 import './print.css';
 import { LabBlank } from './LabBlank';
 
-const MARK = `${import.meta.env.BASE_URL}brand/mark-flat.svg`;
+const MARK = `${import.meta.env.BASE_URL}brand/mark.svg`;
 
 export function buildPages(input: {
   day: PatientDay;

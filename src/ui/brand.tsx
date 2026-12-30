@@ -25,6 +25,15 @@ export function BrandLogo() {
   );
 }
 
+/** Цветной логотип на экране входа. */
+export function BrandLoginLogo() {
+  return (
+    <div className="brand-login-logo">
+      <img src={base + 'brand/logo-full.svg'} alt={ALT} />
+    </div>
+  );
+}
+
 /** Низ Настроек: «О программе», логотип по центру ≥240 px и версия модуля. */
 export function BrandAbout() {
   return (

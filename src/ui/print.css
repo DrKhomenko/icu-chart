@@ -6,10 +6,10 @@
 @media print {
   :root, :root.dark {
     --bg: #fff; --card: #fff; --txt: #000; --mut: #222; --line: #000; --line2: #444;
-    --field: #fff; --blue: #000; --red: #000; color-scheme: light;
+    --field: #fff; --blue: #000; --brand: #000; --brand-fg: #fff; --red: #000; color-scheme: light;
   }
   html, body, #root { background: #fff !important; color: #000 !important; }
-  .no-print { display: none !important; }
+  .no-print, .backupbar { display: none !important; }
   .print-root { display: block !important; background: #fff; color: #000; }
   .print-page { page-break-after: always; break-after: page; }
   .print-page:last-child { page-break-after: auto; break-after: auto; }
@@ -41,7 +41,7 @@
   gap: 8px;
   min-height: 11mm;
   max-height: 12mm;
-  border-bottom: 0.5pt solid #000;
+  border-bottom: 2px solid #000;
   padding-bottom: 2mm;
   margin-bottom: 2mm;
   font-size: 10pt;
@@ -50,7 +50,8 @@
   color: #000;
   background: #fff;
 }
-.print-strip img { height: 9mm; width: auto; display: block; flex: none; }
+.print-strip, .print-strip * { color: #000; }
+.print-strip img { height: 9mm; width: auto; display: block; flex: none; filter: grayscale(1) brightness(0); }
 .print-strip .clinic { white-space: nowrap; margin-right: 4px; }
 .print-strip .bits { font-weight: 500; flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 0 10px; align-items: baseline; }
 .print-strip .bits span { white-space: nowrap; }

@@ -1,0 +1,15 @@
+/* Общие фирменные токены МИС: ОРИТ и Наркоз */
+:root{
+  --brand:#037A87;
+  --brand-fg:#ffffff;
+  --brand-accent:#048F9E;
+  --brand-purple:#542A68;
+  --oor-text:color-mix(in srgb,#e8730c 55%,var(--txt));
+  --green-text:color-mix(in srgb,#1f9d55 55%,var(--txt));
+}
+:root.dark{
+  --brand:#2BB0BF;
+  --brand-fg:#0b1416;
+  --oor-text:#ff9a3d;
+  --green-text:#30d158;
+}

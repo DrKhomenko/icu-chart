@@ -24,7 +24,7 @@ import './print.css';
 import { changeAlerts, changeBadge, type ChangeAlert } from '../core/changeAlerts';
 import { SoundToggle, useChangeAlertData, useRemoteChangeChime } from './changeAlerts';
 
-const MARK = `${import.meta.env.BASE_URL}brand/mark-flat.svg`;
+const MARK = `${import.meta.env.BASE_URL}brand/mark.svg`;
 
 function useBoardRows(now: Date) {
   const syncTick = useLiveQuery(() => db.kv.get('syncTick'), []);
