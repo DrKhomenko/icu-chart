@@ -2,7 +2,7 @@
 import type { InfEvent, MarkEvent, PatientDay, Prescription } from '../db/db';
 import approved from '../reference/approved-2026-12-22-v2.json';
 import { isEmptyValue } from './carry';
-import { rxSlots, stateOf } from './compute';
+import { dayTime, rxSlots, stateOf } from './compute';
 import { dayKeyFor, dayStart, hhmm, slotStart } from './day';
 import { NAME_VARIANTS, normalizeDrugName, TRADE_SYNONYMS } from './formulary';
 import { formatProcMl, isProcedure, procTotalMl } from './procedures';
@@ -180,7 +180,7 @@ export function buildSummary(input: {
   }
 
   const labs: SummaryLab[] = liveOrders(events).filter(o => o.type === 'labs').map(o => ({
-    key: 'o:' + o.id, time: hm(o.plannedAt), label: orderLabel(o), state: orderState(o, now, win),
+    key: 'o:' + o.id, time: hm(o.plannedAt), label: orderLabel(o), state: orderState(o, dayTime(day, now), win),
     ...(o.doneAt ? { actual: hm(o.doneAt) } : {}), orderId: o.id, slot: o.slot,
   }));
   for (const e of latestCells(events, 'lab')) {

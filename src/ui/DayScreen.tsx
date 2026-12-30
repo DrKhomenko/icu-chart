@@ -8,7 +8,7 @@ import { ensureCoursesOnDay, rxsOnDay, setRxBilled } from '../db/courseApply';
 import { courseCounterText, isLastCourseDay, isMultiDayCourse, weightChanged } from '../core/course';
 import { DAY_START_HOUR, catheterDay, catheterPlaceLabel, dayStart, ymd, hhmm, hourLabel, isNightSlot, isThirdHour, minutesIntoDay, ruDate, ruDateShort, SLOTS, slotIndexOf, dayDisplayStart, visibleSlots, hourRowOffset } from '../core/day';
 import { crtShort, mucosaColor, parseMucosa, rxParts, showPm, type Mucosa, type RxLike } from '../core/lists';
-import { monSlots, rowFreqLabel, rxSlots, stateOf, discontinuedDose, inactiveDose, stoppedNote, withCancelReasons, type Task } from '../core/compute';
+import { dayTime, monSlots, rowFreqLabel, rxSlots, stateOf, discontinuedDose, inactiveDose, stoppedNote, withCancelReasons, type Task } from '../core/compute';
 import { urineCellDisplay } from '../core/urine';
 import { MON_ROWS } from '../core/rows';
 import { feedBanInSlot, FEED_MON_ROW, legacyFeedingOther, withLegacyFeeding } from '../core/feeding';
@@ -549,7 +549,7 @@ function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen, infViews, 
         <div className="gr" data-row="lab:labs"><button className="gl" disabled={locked} onClick={() => setOpen({ t: 'orderNew', slot: nowSlot ?? 0, type: 'labs' })} aria-label="Анализы — назначить забор"><span className="n">Анализы</span><span className="s">название — назначить забор · час — запись</span></button>
           {slots.map(i => {
             const e = monLatest.get(`lab|labs|${i}`);
-            const pk = pickForCell(orders.filter(o => o.type === 'labs' && o.slot === i), now, win);
+            const pk = pickForCell(orders.filter(o => o.type === 'labs' && o.slot === i), dayTime(day, now), win);
             return <button key={i} className={nc(i, 'txt')} onClick={() => setOpen({ t: 'lab', slot: i })} title={e && e.status !== 'void' ? String(e.value ?? '') : undefined}>
               {e && e.status !== 'void' ? labCellText(e) : ''}
               {pk && <OrderCell o={pk.o} st={pk.st} more={pk.more} />}
@@ -564,7 +564,7 @@ function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen, infViews, 
           <div className="gr" key={t.id} data-row={`order:${t.id}`}>
             <div className="gl"><span className="n">{t.rowLabel}</span><span className="s">касание — отметить</span></div>
             {slots.map(i => {
-              const pk = pickForCell(orders.filter(o => o.type === t.id && o.slot === i), now, win);
+              const pk = pickForCell(orders.filter(o => o.type === t.id && o.slot === i), dayTime(day, now), win);
               return <button key={i} className={nc(i, 'ordc')} onClick={() => setOpen(pk ? { t: 'order', id: pk.o.id } : { t: 'orderNew', slot: i, type: t.id })} aria-label={`${t.label} ${hourLabel(i)}`}>
                 {pk && <OrderCell o={pk.o} st={pk.st} more={pk.more} />}
               </button>;
@@ -600,7 +600,7 @@ function Sheets(p: { catheters: CatheterView[]; anesEvents: MarkEvent[]; outcome
     case 'proc': return <ProcSheet day={p.day} rx={open.rx} onClose={close} />;
     case 'anesStart': return <AnesStartSheet day={p.day} patient={p.patient} events={p.events} onClose={close} />;
     case 'anes': return <AnesSheet key={open.id} day={p.day} events={p.anesEvents} anesId={open.id} onClose={close} />;
-    case 'hour': return <HourMenu key={open.slot} slot={open.slot} events={p.events} now={p.now} win={p.win} onClose={close} onQuick={() => setOpen({ t: 'quick', slot: open.slot })} onOrder={() => setOpen({ t: 'orderNew', slot: open.slot })} onPain={() => setOpen({ t: 'pain', slot: open.slot })} onMind={() => setOpen({ t: 'scale', scaleId: CONSCIOUSNESS_SCALE_ID })} onOpenOrder={id => setOpen({ t: 'order', id })} />;
+    case 'hour': return <HourMenu key={open.slot} slot={open.slot} events={p.events} now={dayTime(p.day, p.now)} win={p.win} onClose={close} onQuick={() => setOpen({ t: 'quick', slot: open.slot })} onOrder={() => setOpen({ t: 'orderNew', slot: open.slot })} onPain={() => setOpen({ t: 'pain', slot: open.slot })} onMind={() => setOpen({ t: 'scale', scaleId: CONSCIOUSNESS_SCALE_ID })} onOpenOrder={id => setOpen({ t: 'order', id })} />;
     case 'orderNew': return <OrderPlaceSheet key={`${open.slot}${open.type ?? ''}`} day={p.day} slot={open.slot} type={open.type} onClose={close} />;
     case 'order': return <OrderSheet key={open.id} day={p.day} orderId={open.id} events={p.events} now={p.now} win={p.win} onOpen={id => setOpen({ t: 'order', id })} onClose={close} />;
     case 'quick': return <QuickEntry key={open.slot} species={p.patient?.species} weightKg={p.weightKg} day={p.day} slot={open.slot} events={p.events} feedEvents={p.feedEvents} onClose={close} onSlot={s => setOpen({ t: 'quick', slot: s })} />;
@@ -687,7 +687,7 @@ function InfLane({ v, day, now, weightKg, win, rateOrders, nc, slots, setOpen }:
       {slots.map(i => {
         const plan = planBySlot.get(i);
         if (!plan) return <div key={i} className={nc(i)} />;
-        const st = orderState(plan, now, win);
+        const st = orderState(plan, dayTime(day, now), win);
         return (
           <div key={i} className={nc(i, 'inf-plan-cell')}>
             <button

@@ -2,7 +2,7 @@
 // окно «скоро» — 2 часа; просрочки и пропуски — по текущему листу суток (12:00–11:00).
 import { noteLine, statusNotes } from './statusNotes';
 import type { MarkEvent, Patient, PatientDay, Prescription } from '../db/db';
-import { monSlots, overdueSplit, rxSlots, stateOf } from './compute';
+import { dayTime, monSlots, overdueSplit, rxSlots, stateOf } from './compute';
 import { hm, liveOrders, orderTypeOf, overdueOrders } from './orders';
 import { courseCounterText, startDateOf } from './course';
 import { hhmm, slotStart } from './day';
@@ -129,7 +129,7 @@ export function overdueListOf(
       if (st === 'overdue') out.push({ label: row.label, time: hhmm(slotStart(day.date, slot)) });
     }
   }
-  for (const o of overdueOrders(events, now, defaultWindow)) out.push({ label: orderTypeOf(o.type).label, time: hm(o.plannedAt) });
+  for (const o of overdueOrders(events, dayTime(day, now), defaultWindow)) out.push({ label: orderTypeOf(o.type).label, time: hm(o.plannedAt) });
   return out;
 }
 

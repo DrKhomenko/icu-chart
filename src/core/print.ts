@@ -4,7 +4,7 @@ import { statusNotes } from './statusNotes';
 import { lateEntryText } from '../db/db';
 import type { EditLog, InfEvent, MarkEvent, Outcome, Patient, PatientDay, Prescription } from '../db/db';
 import { ageText } from './age';
-import { overdueCount, monSlots, rowFreqLabel, rxSlots, stateOf, inactiveDose, stoppedNote } from './compute';
+import { dayTime, overdueCount, monSlots, rowFreqLabel, rxSlots, stateOf, inactiveDose, stoppedNote } from './compute';
 import { urineCellDisplay } from './urine';
 import { courseCounterText, isLastCourseDay, isMultiDayCourse, startDateOf, weightChanged } from './course';
 import { catheterPlaceLabel, hhmm, hourLabel, HOURS, isNightSlot, isThirdHour, nextDayKey, ruDateShort, SLOTS } from './day';
@@ -438,7 +438,7 @@ export function buildPrintSheet(input: {
     const types = [...ORDER_TYPES.filter(t => ords.some(o => o.type === t.id)), ...[...new Set(ords.map(o => o.type))].filter(id => !ORDER_TYPES.some(t => t.id === id)).map(orderTypeOf)];
     if (types.length) gridRows.push({ id: 'sec-ord', kind: 'section', label: 'Разовые назначения', cells: emptyCells() });
     for (const t of types) {
-      const cells = Array.from({ length: SLOTS }, (_, i) => orderPrintCell(ords.filter(o => o.type === t.id && o.slot === i), i, now, defaultWindow));
+      const cells = Array.from({ length: SLOTS }, (_, i) => orderPrintCell(ords.filter(o => o.type === t.id && o.slot === i), i, dayTime(day, now), defaultWindow));
       gridRows.push({ id: `ord-${t.id}`, kind: 'order', label: t.rowLabel, cells });
     }
   }

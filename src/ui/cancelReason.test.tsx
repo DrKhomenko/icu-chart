@@ -414,9 +414,9 @@ it.each(kinds)('1: отмена врачом в 21:10 — «пора» и «пр
 
   await recordOutcome(day.patientId, day.id, { kind: 'discharged', time: at('21:30'), authorInitials: 'ТТ', doctor: 'ТТ', ownerConsent: true });
   ui = await screen();
-  expect(grid(ui, active).cell(21)).toContain('dot overdue');
+  expect(grid(ui, active).cell(21)).toContain('dose-discontinued');
+  expect(grid(ui, active).cell(21)).not.toContain('dot overdue');
   expect(grid(ui, active).cell(19)).toContain('dot overdue');
-  expect(grid(ui, active).html).not.toContain('dose-discontinued');
 });
 
 it.each(kinds.flatMap(kind => [7, 9].map(slot => ({ kind, slot }))))('2: окно отменённой дозы ($kind, слот $slot) отмечает только после ввода времени', async ({ kind, slot }) => {
@@ -489,7 +489,7 @@ it.each(kinds)('3: печать показывает отменённые вра
   await recordOutcome(day.patientId, day.id, { kind: 'discharged', time: at('21:30'), authorInitials: 'ТТ', doctor: 'ТТ', ownerConsent: true });
   const ui = await screen();
   expect(printed(ui, active).cells[7]).toMatchObject({ kind: 'overdue', bang: true });
-  expect(printed(ui, active).cells[9]).toMatchObject({ kind: 'overdue', bang: true });
+  expect(printed(ui, active).cells[9]).toMatchObject({ kind: 'discontinued', text: 'отм.', bang: false });
   expect(printed(ui, r).cells[9]).toMatchObject({ text: 'отм.', bang: false });
 });
 

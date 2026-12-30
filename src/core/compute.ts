@@ -68,7 +68,11 @@ export function rowFreqLabel(f: RowFreq | undefined): { full: string; short: str
 }
 export interface Task { kind: 'rx' | 'mon'; rowId: string; slot: number }
 
+/** Закрытая карта показывает состояние на момент исхода; прежние отметки и просрочки сохраняются. */
+export const dayTime = (day: PatientDay, now: Date): Date => day.closedAt ? new Date(day.closedAt) : now;
+
 export function stateOf(task: Task, day: PatientDay, rxs: Prescription[], events: MarkEvent[], now: Date, defaultWindow: number | null): CellState {
+  now = dayTime(day, now);
   const marks = events.filter(e => e.kind === task.kind && e.rowId === task.rowId && e.slot === task.slot);
   let planned: boolean; let windowMin: number | null = defaultWindow;
   if (task.kind === 'rx') {
@@ -93,14 +97,14 @@ export function allTasks(day: PatientDay, rxs: Prescription[]): Task[] {
   return out;
 }
 export function overdueCount(day: PatientDay, rxs: Prescription[], events: MarkEvent[], now: Date, defaultWindow: number | null): number {
-  return allTasks(day, rxs).filter(t => stateOf(t, day, rxs, events, now, defaultWindow) === 'overdue').length + overdueOrders(events, now, defaultWindow).length;
+  return allTasks(day, rxs).filter(t => stateOf(t, day, rxs, events, now, defaultWindow) === 'overdue').length + overdueOrders(events, dayTime(day, now), defaultWindow).length;
 }
 /** Просрочки по видам: назначения и замеры. */
 export function overdueSplit(day: PatientDay, rxs: Prescription[], events: MarkEvent[], now: Date, defaultWindow: number | null): { rx: number; mon: number; ord?: number } {
   const out: { rx: number; mon: number; ord?: number } = { rx: 0, mon: 0 };
   for (const t of allTasks(day, rxs)) if (stateOf(t, day, rxs, events, now, defaultWindow) === 'overdue') out[t.kind]++;
   // Разовые назначения (переоценка, анализы): ключ появляется только если они есть и просрочены.
-  const ord = overdueOrders(events, now, defaultWindow).length;
+  const ord = overdueOrders(events, dayTime(day, now), defaultWindow).length;
   if (ord) out.ord = ord;
   return out;
 }

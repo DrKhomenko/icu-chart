@@ -1,3 +1,4 @@
+import { dayTime } from '../core/compute';
 // Разовые назначения: меню часа, окно «Назначить», окно назначения (выполнить / не выполнено / отменить) и клетка сетки.
 import { useState } from 'react';
 import { hourLabel, slotStart } from '../core/day';
@@ -110,7 +111,7 @@ export function OrderSheet({ day, orderId, events, now, win, onOpen, onClose }: 
   const [cReason, setCReason] = useState('');
   const [err, setErr] = useState('');
   if (!o) return <Sheet title="Назначение" onClose={onClose}><div className="empty">Не найдено</div></Sheet>;
-  const st = orderState(o, now, win);
+  const st = orderState(o, dayTime(day, now), win);
   const type = orderTypeOf(o.type);
   const siblings = all.filter(x => x.status !== 'cancelled' && x.slot === o.slot && x.type === o.type && x.id !== o.id);
   const run = async (f: () => Promise<unknown>) => { try { await f(); setErr(''); setCancelling(false); setReason(''); } catch (e) { setErr(e instanceof Error ? e.message : String(e)); } };

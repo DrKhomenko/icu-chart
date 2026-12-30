@@ -343,3 +343,30 @@ it.each((['discharged', 'died'] as const).flatMap(outcome => kinds.map(kind => (
     const m = await markSheet(r, 9);
     expect(m.html()).not.toMatch(/>пора</);
   });
+
+it.each((['discharged', 'died'] as const).flatMap(outcome => [null, 30].map(windowMin => ({ outcome, windowMin }))))(
+  'закрытая карта ($outcome, окно $windowMin): состояние доз на момент closedAt', async ({ outcome, windowMin }) => {
+    const r = base({ slots: [8, 9], windowMin });
+    const p = base({ id: 'proc1', entryKind: 'proc', drug: 'Тестовая манипуляция', slots: [9], windowMin });
+    await db.prescriptions.bulkAdd([r, p]);
+    // Закрытие в 21:10: доза 20:00 уже просрочена, дозы 21:00 ещё в окне.
+    vi.setSystemTime(new Date(at('21:20')));
+    await recordOutcome(day.patientId, day.id, { kind: outcome, time: at('21:10'), authorInitials: 'ТТ', doctor: 'ТТ', ownerConsent: true });
+    const d = (await db.days.get(day.id))!;
+    const rxs = await db.prescriptions.toArray();
+    const before = overdueSplit(d, rxs, [], new Date(), null);
+    expect(before.rx).toBe(1);
+    const beforeCount = overdueCount(d, rxs, [], new Date(), null);
+    for (const t of ['21:20', '22:05', '23:59']) {
+      vi.setSystemTime(new Date(at(t)));
+      const ui = await screen();
+      for (const x of [r, p]) {
+        expect(grid(ui, x).cell(21)).toContain('dose-discontinued');
+        expect(printed(ui, x).cells[9]).toMatchObject({ kind: 'discontinued', text: 'отм.', bang: false });
+      }
+      expect(grid(ui, r).cell(20)).toContain('dot overdue');
+      expect(printed(ui, r).cells[8].kind).toBe('overdue');
+      expect(overdueSplit(d, rxs, [], new Date(), null)).toEqual(before);
+      expect(overdueCount(d, rxs, [], new Date(), null)).toBe(beforeCount);
+    }
+  });

@@ -146,8 +146,8 @@ describe('исход: карта, назначения, журнал', () => {
     expect(s.day.closedAt).toBe(out.time);
     expect(s.rxs[0].cancelledAt).toBe(out.time); expect(s.rxs[0].cancelledBy).toBe('АК');
     expect(out.cancelledRxIds).toEqual([s.rxs[0].id]);
-    // назначения 12:00, 13:00, 14:00 раньше 14:30 остаются просроченными, 15:00–17:00 отменены
-    expect(overdueSplit(s.day, s.rxs, s.events, now, null)).toEqual({ rx: 3, mon: 3 });
+    // в 14:30 просрочены только 12:00 и 13:00; 14:00 в окне и после закрытия не становится просрочкой, 15:00–17:00 отменены
+    expect(overdueSplit(s.day, s.rxs, s.events, now, null)).toEqual({ rx: 2, mon: 2 });
     expect(monSlots(s.day, rowId)).toEqual([0, 1, 2]);
     expect((await activeOutcomeFor(day.patientId))?.id).toBe(out.id);
   });

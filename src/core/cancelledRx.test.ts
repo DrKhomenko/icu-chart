@@ -55,7 +55,11 @@ it('назначение, отменённое исходом, сохраняе�
   const closed = { ...day, closedAt: at('19:17') };
   const r = rx({ cancelledAt: at('19:17') });
   expect(rxSlots(r, closed.date, closed.closedAt)).toEqual([7]);
-  expect(stateOf({ kind: 'rx', rowId: r.id, slot: 7 }, closed, [r], [], now, null)).toBe('overdue');
+  // При закрытии в 19:17 доза 19:00 ещё не была просрочена.
+  expect(stateOf({ kind: 'rx', rowId: r.id, slot: 7 }, closed, [r], [], now, null)).toBe('due');
+  const later = { ...day, closedAt: at('20:10') };
+  const lr = rx({ cancelledAt: at('20:10') });
+  expect(stateOf({ kind: 'rx', rowId: lr.id, slot: 7 }, later, [lr], [], now, null)).toBe('overdue');
   // Ручная отмена до исхода по-прежнему без слотов.
   const manual = rx({ cancelledAt: at('19:10') });
   expect(rxSlots(manual, closed.date, closed.closedAt)).toEqual([]);
