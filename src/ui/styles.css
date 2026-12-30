@@ -122,9 +122,10 @@ input,textarea,select{font:inherit;font-size:16px;color:inherit;background:none;
 /* тяжесть пациента: светофор */
 :root{--sev-yellow:#e0a800;--sev-green:#2fa866}
 .pcard{border-left:7px solid var(--line2)}
-.pcard.sev-red{border-left-color:var(--sev-critical);background:color-mix(in srgb,var(--sev-critical) 10%,var(--card))}
-.pcard.sev-yellow{border-left-color:var(--amber);background:color-mix(in srgb,var(--amber) 12%,var(--card))}
-.pcard.sev-green{border-left-color:var(--sev-green);background:color-mix(in srgb,var(--sev-green) 9%,var(--card))}
+.pcard.sev-red{border-left:10px solid var(--sev-critical);background:color-mix(in srgb,var(--sev-critical) 14%,var(--card));--mut:#4b5563;--critical-text:#4b5563}
+.pcard.sev-yellow{border-left-color:var(--amber);background:color-mix(in srgb,var(--amber) 10%,var(--card))}
+.pcard.sev-green{border-left-color:var(--sev-green);background:color-mix(in srgb,var(--sev-green) 6%,var(--card))}
+:root.dark .pcard.sev-red{background:color-mix(in srgb,var(--sev-critical) 22%,var(--card));--mut:#e5e7eb;--critical-text:#e5e7eb}
 .sevbtn{min-height:36px;padding:0 12px;border-radius:18px;font-size:14px;font-weight:600;border:1.5px solid var(--line2);background:var(--card);display:inline-flex;align-items:center;gap:8px}
 .sevbtn:before{content:'';width:12px;height:12px;border-radius:50%;background:var(--line2)}
 .sevbtn.sev-red,.sev-critical-label{color:var(--sev-critical)}.sevbtn.sev-red:before,.sev-legend-dot{background:var(--sev-critical)}
@@ -880,3 +881,9 @@ input[type=checkbox],input[type=radio]{accent-color:var(--brand)}
 .future-time-note>span{display:block}
 
 .app-update{position:fixed;top:0;left:0;right:0;z-index:110;display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;padding:calc(env(safe-area-inset-top) + 8px) 16px 8px;background:color-mix(in srgb,var(--amber) 18%,var(--card));color:var(--txt);border-bottom:1px solid var(--amber);font-size:15px;font-weight:600}
+
+:root .pcard.sev-red :is(.muted,.link,a:not(.btn.pri),.tag:not(.sev-critical-label,.feedban-tag,.out,.course-tag)){color:var(--critical-text)}
+.pcard.sev-red :is(.tag.sev-critical-label,.sevbtn.sev-red){background:var(--sev-critical);border-color:var(--sev-critical);color:#fff}
+.pcard.sev-red .sevbtn.sev-red:before{background:#fff}
+/* В тёмной теме белый текст на светло-красном #ff453a даёт только 3.41:1. */
+:root.dark .pcard.sev-red :is(.tag.sev-critical-label,.sevbtn.sev-red){background:#c4161c;border-color:#c4161c}
