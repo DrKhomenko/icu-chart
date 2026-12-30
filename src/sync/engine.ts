@@ -1,6 +1,6 @@
 import type { Table } from 'dexie';
 import { db as defaultDb, markRaw, markRemoteSync, nowIso, uuid, deviceId, type IcuDbType } from '../db/db';
-import { SYNC_TABLES, cursorBack, decideMerge, stampOf, fromRemote, keyOf, normalizeRemote, remoteVersion, stampMs, toRemote, isoOf, isNetworkError, isStorageError, storageErrorDetail, needsRelogin, SyncHttpError, SyncStepError, type Row, type SyncTable, type RemoteRow, type PushResult } from './core';
+import { SYNC_TABLES, cursorBack, decideMerge, serverSeenUnchanged, stampOf, fromRemote, keyOf, normalizeRemote, remoteVersion, stampMs, toRemote, isoOf, isNetworkError, isStorageError, storageErrorDetail, needsRelogin, SyncHttpError, SyncStepError, type Row, type SyncTable, type RemoteRow, type PushResult } from './core';
 import type { SyncClient } from './client';
 
 export interface SyncFail { key: string; error: string; step: 'push' | 'apply' }
@@ -95,7 +95,11 @@ async function applyRow(d: IcuDbType, r: RemoteRow): Promise<{ pulled: number; c
     }
     pulled = 1;
   }
-  if (dec !== 'keepLocal') await d.syncSent.put({ key: keyOf(r.tbl, r.id), ms: Date.parse(r.updated_at) || 0 });
+  if (dec !== 'keepLocal') {
+    // Очередь ОРИТ определяется исходным временем локальной записи: эхо своей сдвинутой записи не должно снова ставить её в очередь.
+    const own = dec === 'same' && local?.serverUpdatedAt && serverSeenUnchanged(local);
+    await d.syncSent.put({ key: keyOf(r.tbl, r.id), ms: own ? stampMs(local!) : Date.parse(r.updated_at) || 0 });
+  }
   else if (local && sent === stampMs(local)) await d.syncSent.delete(keyOf(r.tbl, r.id)); // на сервере старая версия — отправить локальную повторно
   return { pulled, conflict };
 }

@@ -1,9 +1,9 @@
 import 'fake-indexeddb/auto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { IcuDb } from '../db/db';
-import { syncOnce } from './engine';
+import { pendingRows, syncOnce } from './engine';
 import { icuClient, type SyncClient } from './client';
-import { toRemote } from './core';
+import { decideMerge, normalizeRemote, remoteVersion, toRemote } from './core';
 
 // Настоящий сервер icu-sync 1.5.2 (7b98205) в памяти, вымышленные данные.
 const SRV = '/workspace/icu-sync-server/src/';
@@ -86,5 +86,101 @@ describe('icu-sync 1.5.2: ответ push с results', () => {
     expect(local.serverUpdatedAt).toBeUndefined();
     expect(await d.syncSent.get('prescriptions:rx-skew-4')).toBeTruthy();
     expect(toRemote('prescriptions', local).data.serverUpdatedAt).toBeUndefined();
+  });
+});
+
+describe('icu-sync 1.5.2: rejected, правка во время pull и перезагрузка', () => {
+  async function setup(name: string) {
+    now = NOW + 400000;
+    const d = new IcuDb(name);
+    const id = name;
+    const t = at(400000 + 2 * H);
+    await putRx(d, id, t);
+    const win = store.push([{ tbl: 'prescriptions', id, data: { id, value: 'Победившая правка', deviceId: 'other' }, updated_at: at(400000 + 2 * H + 1000), device_id: 'other' }]);
+    expect(win.results[0]).toMatchObject({ status: 'stored', effective_updated_at: at(400000) });
+    const client = icuClient(base, 'test');
+    const statuses: string[] = [];
+    const tracked: SyncClient = {
+      push: async rows => {
+        const r = await client.push(rows);
+        for (const x of r.results ?? []) if (x.id === id) statuses.push(x.status + ' ' + x.effective_updated_at);
+        return r;
+      },
+      pull: o => client.pull(o),
+    };
+    return { d, id, t, key: 'prescriptions:' + id, tracked, statuses };
+  }
+
+  it('rejected: две правки получили одно серверное время — проигравший берёт серверную версию и сохраняет свою в истории', async () => {
+    const { d, id, key, tracked, statuses } = await setup('rejected-icu');
+    // Курсор уже после записи победителя: обычный pull её не вернёт.
+    let checked = false;
+    const client: SyncClient = {
+      push: tracked.push,
+      pull: async o => {
+        if (!checked) {
+          checked = true;
+          expect(await val(d, id)).toMatchObject({ value: 'A', serverWins: true });
+          expect((await pendingRows(d)).map(p => p.row.id)).toContain(id);
+        }
+        return tracked.pull(o);
+      },
+    };
+    const res = await syncOnce(client, at(400000 + 10 * H), d);
+    const serverRow = store.pull({ limit: 1000 }).find((r: any) => r.id === id);
+    expect(statuses).toEqual(['rejected ' + at(400000)]);
+    expect(await val(d, id)).toMatchObject({ value: 'Победившая правка', deviceId: serverRow.device_id, updatedAt: serverRow.updated_at });
+    expect((await d.syncSent.get(key))?.ms).toBe(Date.parse(serverRow.updated_at));
+    expect(res.conflicts).toBe(1);
+    const history = (await d.edits.toArray() as any[]).filter(e => e.entityId === id);
+    expect(history).toHaveLength(1);
+    expect(JSON.parse(history[0].oldValue).value).toBe('A');
+  });
+
+  it('правка во время pull, между получением и применением, не затирается serverWins', async () => {
+    const { d, id, tracked } = await setup('pull-edit-icu');
+    let edited = false;
+    const client: SyncClient = {
+      push: tracked.push,
+      pull: async o => {
+        const rows = await tracked.pull(o);
+        if (!edited && rows.some(r => r.id === id)) {
+          edited = true;
+          expect(await val(d, id)).toMatchObject({ serverWins: true });
+          await d.prescriptions.update(id, { value: 'правка во время pull', updatedAt: at(400000 + 3 * H) } as never);
+        }
+        return rows;
+      },
+    };
+    await syncOnce(client, null, d);
+    expect(edited).toBe(true);
+    expect(await val(d, id)).toMatchObject({ value: 'правка во время pull' });
+    expect((await pendingRows(d)).map(p => p.row.id)).toContain(id);
+    expect((await d.edits.toArray() as any[]).filter(e => e.entityId === id)).toHaveLength(0);
+    await syncOnce(tracked, null, d);
+    expect(store.pull({ limit: 1000 }).find((r: any) => r.id === id).data.value).toBe('правка во время pull');
+    expect(await val(d, id)).toMatchObject({ value: 'правка во время pull' });
+    expect((await pendingRows(d)).map(p => p.row.id)).not.toContain(id);
+  });
+
+  it('перезагрузка посреди очереди: после повторного открытия базы serverWins сохранён и срабатывает', async () => {
+    const name = 'reload-icu';
+    const { d, id, t, tracked } = await setup(name);
+    await expect(syncOnce({ push: tracked.push, pull: async () => { throw new TypeError('Failed to fetch'); } }, null, d)).rejects.toThrow();
+    d.close();
+
+    const reopened = new IcuDb(name);
+    await reopened.open();
+    const local = await val(reopened, id);
+    expect(local).toMatchObject({ value: 'A', updatedAt: t, serverWins: true });
+    expect((await pendingRows(reopened)).map(p => p.row.id)).toContain(id);
+    const serverRow = normalizeRemote(store.pull({ limit: 1000 }).find((r: any) => r.id === id))!;
+    // Сохранённая отметка сама приводит к применению серверной версии.
+    expect(decideMerge(local, remoteVersion(serverRow), undefined)).toBe('conflict');
+    await syncOnce(tracked, null, reopened);
+    expect(await val(reopened, id)).toMatchObject({ value: 'Победившая правка', deviceId: 'other', serverWins: false });
+    expect((await pendingRows(reopened)).map(p => p.row.id)).not.toContain(id);
+    expect((await reopened.edits.toArray() as any[]).filter(e => e.entityId === id)).toHaveLength(1);
+    reopened.close();
   });
 });
