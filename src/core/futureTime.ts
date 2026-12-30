@@ -49,3 +49,9 @@ export function futureWarningFor(rxs: readonly { id: string; drug: string }[], e
     .map(e => byId.get(e.rowId) + ' — ' + futureTimeText(e, now).split(' · ')[1] + ' ' + e.authorInitials);
   return futureWarningLine(items);
 }
+
+/** Какие именно неподтверждённые отметки разрешил списать пользователь. */
+export function futureBillingApproval(rxId: string, events: readonly MarkEvent[], now = clockNowMs()): string {
+  return events.filter(e => e.rowId === rxId && blockedForBilling(e, events, now) && isLatestFuture(e, events))
+    .map(e => e.id + '@' + e.time).sort().join('|');
+}

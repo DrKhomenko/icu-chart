@@ -6,6 +6,7 @@ import {
 } from '../core/course';
 import { DEFAULT_FREQS, freqMaxSlots, type Freq } from '../core/freq';
 import { currentOutcome } from '../core/outcome';
+import { futureBillingApproval, futureWarningFor } from '../core/futureTime';
 import { db, deviceId, nowIso, uuid, type CancelReason, type EditLog, type PatientDay, type Prescription } from './db';
 
 function log(entityId: string, dayId: string, field: string, oldValue: string, newValue: string, author: string): EditLog {
@@ -230,18 +231,34 @@ export async function cancelCourseFrom(rx: Prescription, day: PatientDay, author
 }
 
 /** Отметить или снять списание препарата клиники только за эти сутки (на следующие сутки не переносится). */
-export async function setRxBilled(rx: Prescription, dayId: string, billed: boolean, author: string): Promise<void> {
+export async function setRxBilled(rx: Prescription, dayId: string, billed: boolean, author: string, approvedFuture = ''): Promise<void> {
   if (!author.trim()) throw new Error('Выберите инициалы');
-  await db.transaction('rw', db.prescriptions, db.edits, async () => {
+  await db.transaction('rw', db.prescriptions, db.edits, db.events, async () => {
     const cur = await db.prescriptions.get(rx.id);
     if (!cur) return;
     if (billed && cur.ownerSupply) throw new Error('Свой препарат не списывается');
     if (billed && cur.cancelledAt) throw new Error('Отменённое назначение не списывается');
     if (!!cur.billed === billed) return;
+    if (billed) {
+      const events = await db.events.where('patientDayId').anyOf([...new Set([dayId, cur.patientDayId])]).toArray();
+      const approval = futureBillingApproval(cur.id, events);
+      if (approval && approval !== approvedFuture)
+        throw new Error(futureWarningFor([cur], events) + '. Списание требует подтверждения.');
+    }
     const at = billed ? nowIso() : null;
     await db.prescriptions.update(cur.id, { billed, billedAt: at, billedBy: billed ? author : null });
     await db.edits.add(log(cur.id, dayId, 'списан', cur.billed ? 'да' : 'нет', billed ? 'да' : 'нет', author));
   });
+}
+
+/** Спросить пользователя до ручного списания. null — пользователь отказался. */
+export async function askManualBilling(rx: Prescription, dayId: string): Promise<string | null> {
+  const current = (await db.prescriptions.get(rx.id)) ?? rx;
+  const events = await db.events.where('patientDayId').anyOf([...new Set([dayId, current.patientDayId])]).toArray();
+  const approval = futureBillingApproval(current.id, events);
+  if (!approval) return '';
+  const warning = futureWarningFor([current], events);
+  return window.confirm(warning + '\nВсё равно списать препарат за эти сутки?') ? approval : null;
 }
 
 /** Подтвердить врачом перенесённое назначение (снимает янтарную рамку и разблокирует выполнение). */

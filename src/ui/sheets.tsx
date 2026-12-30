@@ -1,4 +1,4 @@
-import { blockedForBilling, futureTimeText, futureTimeConfirmed } from '../core/futureTime';
+import { blockedForBilling, futureTimeText, futureTimeConfirmed, futureWarningFor } from '../core/futureTime';
 import { DraftCancelledError } from '../db/failedWrites';
 import { formatProcMarkValue, formatProcMl, isProcedure, PROCEDURE_PRESETS, procTotalMl } from '../core/procedures';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -9,7 +9,7 @@ import { FREQ_KIND_LABEL, freqByLabel, freqMaxSlots, freqSlots, tapHour, type Fr
 import { flagsFor, groupLabel, groupOf, NORM_GROUPS, defaultGroup, type NormGroup } from '../core/norms';
 import { confirmFutureTime, addEvent, addStatusNote, voidStatusNote, db, nowIso, saveSingleMon, updateWithLog, uuid, deviceId, voidSingleMon, voidMonSlot, type CancelReason, type MarkEvent, type Patient, type PatientDay, type Prescription } from '../db/db';
 import { calcDiuresisMlKgH, formatUrineValue, parseUrine, prevUrineSlot } from '../core/urine';
-import { applyCourseEdit, rxsOnDay, cancelCourseFrom, confirmRxByDoctor, ensureCoursesForPatient, setRxBilled } from '../db/courseApply';
+import { applyCourseEdit, askManualBilling, rxsOnDay, cancelCourseFrom, confirmRxByDoctor, ensureCoursesForPatient, setRxBilled } from '../db/courseApply';
 import { COURSE_MAX, COURSE_PRESETS, courseCounterText, isMultiDayCourse, parseCourseInput, slotsToClockHours } from '../core/course';
 import { clinicNear, clinicLocale, HOURS, hhmm, hourLabel, SLOTS, slotStart, slotsEvery, slotIndexOf } from '../core/day';
 import { MON_ROWS, MON_ROW_BY_ID, SPECIES, STATUSES } from '../core/rows';
@@ -337,6 +337,8 @@ export function RxSheet({ day, rx, species, weightKg, onClose }: { day: PatientD
   const unitForKind = (u: string) => !u ? '' : kind === 'cri' ? (/\/(ч|мин|сут)$/.test(u) ? u : u + '/ч') : u.replace(/\/(ч|мин|сут)$/, '');
   const [ownerSupply, setOwnerSupply] = useState(!!rx?.ownerSupply);
   const [billed, setBilled] = useState(!!rx?.billed && !rx?.ownerSupply);
+  const billingEvents = useLiveQuery(() => rx ? db.events.where('patientDayId').anyOf([...new Set([day.id, rx.patientDayId])]).toArray() : Promise.resolve([] as MarkEvent[]), [rx?.id, day.id], [] as MarkEvent[]);
+  const billingWarning = rx ? futureWarningFor([rx], billingEvents ?? []) : '';
   const [requireDoctorConfirm, setRequireDoctorConfirm] = useState(!!rx?.courseRequireDoctorConfirm);
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [moreRoutes, setMoreRoutes] = useState(false);
@@ -352,6 +354,12 @@ export function RxSheet({ day, rx, species, weightKg, onClose }: { day: PatientD
   const pickFreq = (fr: Freq, hour: number | null) => { setKind(fr.kind); setF(x => ({ ...x, frequency: fr.label })); setSlots(freqSlots(fr, hour)); };
   const toggle = (i: number) => setSlots(slots.includes(i) ? slots.filter(x => x !== i) : [...slots, i].sort((a, b) => a - b));
   const save = async () => {
+    let billingApproval = '';
+    if (rx && !ownerSupply && billed && !rx.billed) {
+      const approval = await askManualBilling(rx, day.id);
+      if (approval === null) return;
+      billingApproval = approval;
+    }
     setLastRoute(f.route);
     const tab = isTabletUnit(f.concUnit);
     // Таблетки: мг и число таблеток вместо мг/кг; остальные препараты — как раньше.
@@ -382,7 +390,7 @@ export function RxSheet({ day, rx, species, weightKg, onClose }: { day: PatientD
         courseDate: rx.courseDate ?? day.date,
       };
       await applyCourseEdit(rx, day, { ...data, ownerSupply, ...editCourse }, me, freqs);
-      if (!ownerSupply && billed !== !!rx.billed) await setRxBilled(rx, day.id, billed, me);
+      if (!ownerSupply && billed !== !!rx.billed) await setRxBilled(rx, day.id, billed, me, billingApproval);
       if (isMulti) await ensureCoursesForPatient(day.patientId, freqs);
     } else {
       const rec: Prescription = {
@@ -610,6 +618,7 @@ export function RxSheet({ day, rx, species, weightKg, onClose }: { day: PatientD
           <span><b>Списан (за эти сутки)</b><small className="muted">{rx.billed && rx.billedAt ? `Списан · ${hhmm(rx.billedAt)} · ${rx.billedBy ?? ''}` : 'Только за эти сутки — на следующий день списание начинается заново.'}</small></span>
         </label>
       )}
+      {rx && !rx.cancelledAt && !ownerSupply && billingWarning && <div className="banner" role="alert"><b>{billingWarning}</b><div>Ручное списание потребует подтверждения.</div></div>}
       <MeLine />
       <div className="actions sticky-actions">
         {rx && !rx.cancelledAt && (confirmCancel

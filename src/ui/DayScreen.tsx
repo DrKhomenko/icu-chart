@@ -1,11 +1,11 @@
-import { blockedForBilling, futureTimeText } from '../core/futureTime';
+import { blockedForBilling, futureTimeText, futureWarningFor } from '../core/futureTime';
 import { EnoteExportSheet } from './EnoteExportSheet';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { labCellText } from '../core/print';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { CANCEL_REASON_LABEL, addInfEvent, db, getDefaultWindow, livePhotos, lateEntryText, updateWithLog, type MarkEvent, type Outcome, type Patient, type PatientDay, type Photo, type PlannedInfusion, type Prescription } from '../db/db';
 import { isPlannedPatient, normalizePhoneHref } from '../core/patientMeta';
-import { ensureCoursesOnDay, rxsOnDay, setRxBilled } from '../db/courseApply';
+import { askManualBilling, ensureCoursesOnDay, rxsOnDay, setRxBilled } from '../db/courseApply';
 import { courseCounterText, isLastCourseDay, isMultiDayCourse, weightChanged } from '../core/course';
 import { clinicAt, clinicLocale, clinicClock, DAY_START_HOUR, catheterDay, catheterPlaceLabel, dayStart, ymd, hhmm, hourLabel, isNightSlot, isThirdHour, minutesIntoDay, ruDate, ruDateShort, SLOTS, slotIndexOf, dayDisplayStart, visibleSlots, hourRowOffset } from '../core/day';
 import { crtShort, mucosaColor, parseMucosa, rxParts, showPm, type Mucosa, type RxLike } from '../core/lists';
@@ -250,7 +250,7 @@ export function DayScreen({ dayId, onBack, onOpen, topRight, target }: { dayId: 
         </div>
 
         <div className="blocks">
-          <BillingCard day={day} rxs={rxs} locked={locked} setOpen={setOpen} />
+          <BillingCard day={day} rxs={rxs} events={events} now={now} locked={locked} setOpen={setOpen} />
           <InfusionsCard day={day} views={infViews} events={events} now={now} weightKg={w ? Number(w.value) : null} locked={locked} setOpen={setOpen} />
           <FluidsCard day={day} events={events} now={now} locked={locked} setOpen={setOpen} />
           <button className="card" style={{ textAlign: 'left' }} onClick={() => setOpen({ t: 'diet' })}>
@@ -731,17 +731,26 @@ function InfLane({ v, day, now, weightKg, win, rateOrders, nc, slots, setOpen }:
 }
 
 /** Карточка «Списания»: препараты клиники за эти сутки с переключением «Списан» в одно касание; «Свой» вынесен отдельно. */
-function BillingCard({ day, rxs, locked, setOpen }: { day: PatientDay; rxs: Prescription[]; locked: boolean; setOpen: (o: Open) => void }) {
+function BillingCard({ day, rxs, events, now, locked, setOpen }: { day: PatientDay; rxs: Prescription[]; events: MarkEvent[]; now: Date; locked: boolean; setOpen: (o: Open) => void }) {
   const [me] = useInitials();
   const [collapsed, setCollapsed] = useState(false);
   const clinicRxs = rxs.filter(r => !r.cancelledAt && !r.ownerSupply && !isProcedure(r));
   const ownerRxs = rxs.filter(r => !r.cancelledAt && !!r.ownerSupply && !isProcedure(r));
   if (clinicRxs.length === 0 && ownerRxs.length === 0) return null;
   const billedCount = clinicRxs.filter(r => r.billed).length;
+  const [error, setError] = useState('');
+  const busy = useRef(false);
   const toggle = async (rx: Prescription) => {
-    if (locked) return;
+    if (locked || busy.current) return;
     if (!me) { setOpen({ t: 'rx', rx }); return; }
-    await setRxBilled(rx, day.id, !rx.billed, me);
+    busy.current = true;
+    setError('');
+    try {
+      const approval = !rx.billed ? await askManualBilling(rx, day.id) : '';
+      if (approval === null) return;
+      await setRxBilled(rx, day.id, !rx.billed, me, approval);
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
+    finally { busy.current = false; }
   };
   return (
     <div className="card" style={{ textAlign: 'left' }}>
@@ -749,6 +758,7 @@ function BillingCard({ day, rxs, locked, setOpen }: { day: PatientDay; rxs: Pres
         <span>Списания{clinicRxs.length > 0 ? <small className="muted" style={{ marginLeft: 8, textTransform: 'none', letterSpacing: 0 }}>списано {billedCount} из {clinicRxs.length}</small> : null}</span>
         <button className="link" type="button" onClick={() => setCollapsed(c => !c)}>{collapsed ? 'Показать' : 'Скрыть'}</button>
       </div>
+      {error && <div className="err" role="alert">{error}</div>}
       {!collapsed && <>
         {clinicRxs.length === 0 && <div className="muted small">Препаратов клиники к списанию нет.</div>}
         {clinicRxs.map(rx => (
@@ -759,6 +769,7 @@ function BillingCard({ day, rxs, locked, setOpen }: { day: PatientDay; rxs: Pres
                 {[rx.route, rx.frequency].filter(Boolean).join(' · ')}
                 {rx.billed && rx.billedAt ? ` · списан ${hhmm(rx.billedAt)}${rx.billedBy ? ' ' + rx.billedBy : ''}` : ''}
               </small>
+              {futureWarningFor([rx], events.filter(e => e.patientDayId === day.id || e.patientDayId === rx.patientDayId), now.getTime()) && <small role="alert" style={{ display: 'block', fontWeight: 700 }}>{futureWarningFor([rx], events.filter(e => e.patientDayId === day.id || e.patientDayId === rx.patientDayId), now.getTime())}</small>}
             </button>
             <button type="button" className={`bill-btn ${rx.billed ? 'on' : ''}`} disabled={locked} onClick={() => toggle(rx)}>
               {rx.billed ? '✓ Списан' : 'Списать'}
