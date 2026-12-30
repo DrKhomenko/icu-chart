@@ -10,7 +10,7 @@ import { overdueSplit, overdueText } from '../core/compute';
 import { SPECIES, STATUSES } from '../core/rows';
 import { currentOutcome, episodeFirst, isLethalOutcome, outcomeLabel } from '../core/outcome';
 import { validateBirth } from '../core/age';
-import { Field, InitialsPicker, Sheet, useInitials, useNow } from './common';
+import { Field, InitialsPicker, Sheet, useInitials, useNow, useSaveGuard } from './common';
 import { DaysSheet } from './DaysSheet';
 import { countsByDay, sortDaysNewest } from '../core/audit';
 import { BrandMark } from './brand';
@@ -29,6 +29,7 @@ import { changeAlerts, changeBadge } from '../core/changeAlerts';
 import { SoundToggle, useChangeAlertData, useRemoteChangeChime } from './changeAlerts';
 
 export function PatientList({ onOpen, onBoard, onPlan, topRight }: { onOpen: (id: string) => void; onBoard?: () => void; onPlan?: () => void; topRight: ReactNode }) {
+  const [saveBusy, saveBusyGuard] = useSaveGuard();
   const now = useNow();
   const [me] = useInitials();
   const syncTick = useLiveQuery(() => db.kv.get('syncTick'), []);
@@ -132,9 +133,9 @@ export function PatientList({ onOpen, onBoard, onPlan, topRight }: { onOpen: (id
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
                 <button className={`sevbtn sev-${severityOf(last) || 'none'}`} onClick={() => setSevDay(last!.id)}>{severityOf(last) ? `Тяжесть: ${severityLabel(severityOf(last)).toLowerCase()}` : 'Тяжесть: не задана'}</button>
                 {!hasW && <span className="pill amber">Нет веса на эти сутки</span>}
-                {last!.date < today && <button className="link" onClick={async () => { let k = last!.date; while (k < today) k = nextDayKey(k); onOpen((await createNextDay(last!, k)).id); }}>Новые сутки</button>}
+                {last!.date < today && <button className="link" disabled={saveBusy} onClick={saveBusyGuard(async () => { let k = last!.date; while (k < today) k = nextDayKey(k); onOpen((await createNextDay(last!, k)).id); })}>Новые сутки</button>}
                 {last!.date > today ? null : planned ? <button className="pill notice" onClick={() => onOpen(planned.id)}>План с 12:00 ›</button>
-                  : last!.date === today && <button className="link" onClick={async () => onOpen((await createNextDay(last!, plan)).id)}>План с 12:00</button>}
+                  : last!.date === today && <button className="link" disabled={saveBusy} onClick={saveBusyGuard(async () => onOpen((await createNextDay(last!, plan)).id))}>План с 12:00</button>}
                 {(() => { const href = normalizePhoneHref(p.ownerPhone); return href ? <a className="phone-chip" href={href} onClick={e => e.stopPropagation()}>📞 {p.ownerPhone}</a> : null; })()}
                 <button className="dayslink" onClick={() => setDaysOf(p.id)}>Все сутки ({days.length})</button>
               </div>
@@ -207,6 +208,7 @@ function NewPatient({ patients, days, outcomes, allCounts, onOpenExisting, onRea
   patients: Patient[]; days: PatientDay[]; outcomes: Outcome[]; allCounts: ReturnType<typeof countsByDay>;
   onOpenExisting: (dayId: string) => void; onReadmit: (patientId: string) => void; onClose: () => void; onCreated: (id: string) => void; now: Date;
 }) {
+  const [saveBusy, saveBusyGuard] = useSaveGuard();
   const [f, setF] = useState({ ownerName: '', ownerPhone: '', admissionStatus: 'active' as PatientAdmissionStatus, birthDate: '', ageYears: '', ageMonths: '', code: '', name: '', species: 'собака', ward: 'dogs' as WardId | '', date: dayKeyFor(now), hospitalDay: '1', doctor: '', status: '', problems: '' });
   const [photoFields, setPhotoFields] = useState<PhotoFieldMap>({});
   const [saving, setSaving] = useState(false);
@@ -285,7 +287,7 @@ function NewPatient({ patients, days, outcomes, allCounts, onOpenExisting, onRea
         </div>
       )}
       {be && <div className="err">{be}</div>}
-      <div className="actions sticky-actions"><button className="btn pri" disabled={!ok || saving} onClick={async () => {
+      <div className="actions sticky-actions"><button className="btn pri" disabled={!ok || saving || saveBusy} onClick={saveBusyGuard(async () => {
         if (saving) return;
         setSaving(true);
         try {
@@ -296,7 +298,7 @@ function NewPatient({ patients, days, outcomes, allCounts, onOpenExisting, onRea
         } finally {
           setSaving(false);
         }
-      }}>{saving ? 'Создаю…' : 'Создать лист'}</button></div>
+      })}>{saving ? 'Создаю…' : 'Создать лист'}</button></div>
     </Sheet>
   );
 }
@@ -335,6 +337,7 @@ export function SearchBox({ value, onChange, placeholder, className }: { value: 
 }
 
 function ReadmitSheet({ patient, onClose, onDone }: { patient: Patient; onClose: () => void; onDone: (dayId: string) => void }) {
+  const [saveBusy, saveBusyGuard] = useSaveGuard();
   const [me] = useInitials();
   const src = useLiveQuery(() => readmitSource(patient.id), [patient.id]);
   const [hospitalDay, setHospitalDay] = useState('1');
@@ -374,13 +377,13 @@ function ReadmitSheet({ patient, onClose, onDone }: { patient: Patient; onClose:
       ) : src && <div className="muted" style={{ marginTop: 10 }}>На прошлом листе не было активных назначений — новый лист начнётся с чистого листа.</div>}
       {!me && <div style={{ marginTop: 12 }}><div className="err" style={{ marginBottom: 8 }}>Сначала выберите, кто отмечает</div><InitialsPicker compact /></div>}
       {err && <div className="err" role="alert">{err}</div>}
-      <div className="actions sticky-actions"><button className="btn pri" disabled={!me || !src || busy} onClick={async () => {
+      <div className="actions sticky-actions"><button className="btn pri" disabled={!me || !src || busy || saveBusy} onClick={saveBusyGuard(async () => {
         setBusy(true); setErr('');
         try {
           const d = await readmitPatient(patient.id, me, { hospitalDay, ward: ward || undefined, copyRxIds: rxs.filter(r => !off.has(r.id)).map(r => r.id), copyInfIds: infs.filter(i => !off.has(i.infusionId)).map(i => i.infusionId) });
           onDone(d.id);
         } catch (e) { setErr(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
-      }}>{busy ? 'Создаю…' : chosen.length ? 'Вернуть в ОРИТ' : 'Вернуть с чистого листа'}</button></div>
+      })}>{busy ? 'Создаю…' : chosen.length ? 'Вернуть в ОРИТ' : 'Вернуть с чистого листа'}</button></div>
     </Sheet>
   );
 }

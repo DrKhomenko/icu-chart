@@ -12,13 +12,14 @@ import { applyScheduledInfusionRate, cancelInfusionRatePlans, cancelOrder, sched
 import { fromLocalInput, toLocalInput } from '../core/timeinput';
 import { infusionMlPerHour } from '../core/lists';
 import { drugDoseHint } from '../core/reference';
-import { Field, Sheet, StaffPick, useInitials, useRefList } from './common';
+import { Field, Sheet, StaffPick, useInitials, useRefList, useSaveGuard } from './common';
 import { MeLine, NeedInitials } from './sheets';
 
 const fmtDT = (iso: string | number) => { const d = new Date(iso); return `${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')} ${hhmm(d)}`; };
 
 /** Исход: запись (выписан / переведён / умер / эвтаназия) или, если он уже есть, — просмотр и отмена как исправление. */
 export function OutcomeSheet({ day, patient, outcome, onArchived, onClose }: { day: PatientDay; patient?: Patient; outcome: Outcome | null; onArchived?: () => void; onClose: () => void }) {
+  const [saving, guard] = useSaveGuard();
   const [me] = useInitials();
   const [kind, setKind] = useState<OutcomeKind | ''>('');
   const [time, setTime] = useState(() => toLocalInput(clockNow()));
@@ -91,7 +92,7 @@ export function OutcomeSheet({ day, patient, outcome, onArchived, onClose }: { d
       <div className="info" style={{ marginTop: 12 }}>После сохранения карта закроется для новых отметок. Назначения, не выполненные к времени исхода, отменятся (не будут просрочены). Пациент уйдёт из активного списка, фото пациента будут удалены, карта останется доступной для просмотра.</div>
       {err && <div className="err">{err}</div>}
       <MeLine />
-      <div className="actions"><button className="btn pri" disabled={!me || !kind || (kind === 'euthanized' && !consent)} onClick={save}>Записать исход</button></div>
+      <div className="actions"><button className="btn pri" disabled={!me || !kind || (kind === 'euthanized' && !consent) || saving} onClick={guard(save)}>Записать исход</button></div>
       <div className="dup-box">
         <div className="muted small" style={{ marginBottom: 8 }}>Ошибочный дубль карты</div>
         {recordCount === 0 ? (
@@ -143,6 +144,7 @@ export function OutcomeSheet({ day, patient, outcome, onArchived, onClose }: { d
 
 /** Инфузия: новая (start) или существующая — пауза/возобновление, изменить скорость/состав, запланировать скорость, остановить, отменить последнюю запись. */
 export function InfusionSheet({ day, infusionId, weightKg, locked, focusOrderId, prefill, onClose }: { day: PatientDay; infusionId: string | null; weightKg: number | null; locked: boolean; focusOrderId?: string; prefill?: PlannedInfusion; onClose: () => void }) {
+  const [saving, guard] = useSaveGuard();
   const [me] = useInitials();
   const events = useLiveQuery(() => db.infEvents.where('patientId').equals(day.patientId).toArray(), [day.patientId]) ?? [];
   const orderEvs = useLiveQuery(() => db.events.where('[patientDayId+kind]').equals([day.id, 'order']).toArray(), [day.id]) ?? [];
@@ -278,8 +280,8 @@ export function InfusionSheet({ day, infusionId, weightKg, locked, focusOrderId,
         {!locked && active && (
           <div className="actions" style={{ marginTop: 10 }}>
             {paused
-              ? <button className="btn pri full" disabled={!me} onClick={quickResume}>Возобновить · {lastRun ? rateText(lastRun) : ''}</button>
-              : <button className="btn sec full" disabled={!me} onClick={quickPause}>Пауза</button>}
+              ? <button className="btn pri full" disabled={!me || saving} onClick={guard(quickResume)}>Возобновить · {lastRun ? rateText(lastRun) : ''}</button>
+              : <button className="btn sec full" disabled={!me || saving} onClick={guard(quickPause)}>Пауза</button>}
           </div>
         )}
 
@@ -294,7 +296,7 @@ export function InfusionSheet({ day, infusionId, weightKg, locked, focusOrderId,
                 </div>
                 {!locked && active && (
                   <div className="inf-plan-btns">
-                    <button className="btn pri sm" disabled={!me} onClick={() => applyPlan(o)}>Применить</button>
+                    <button className="btn pri sm" disabled={!me || saving} onClick={guard(async () => { await applyPlan(o); })}>Применить</button>
                     <button className="btn sec sm" disabled={!me} onClick={() => cancelPlan(o)}>Отменить</button>
                   </div>
                 )}
@@ -342,7 +344,7 @@ export function InfusionSheet({ day, infusionId, weightKg, locked, focusOrderId,
             <div className="muted small" style={{ marginTop: 6 }}>В клетке этого часа появится метка «→ скорость», в нужный час придёт напоминание.</div>
             {err && <div className="err">{err}</div>}
             <MeLine />
-            <div className="actions"><button className="btn pri" disabled={!me} onClick={savePlan}>Запланировать скорость</button></div>
+            <div className="actions"><button className="btn pri" disabled={!me || saving} onClick={guard(savePlan)}>Запланировать скорость</button></div>
           </>
         ) : (
           <>
@@ -360,7 +362,7 @@ export function InfusionSheet({ day, infusionId, weightKg, locked, focusOrderId,
             </div>
             {err && err !== outsideDayText(win) && <div className="err">{err}</div>}
             <MeLine />
-            <div className="actions"><button className={`btn ${kind === 'stop' ? 'skip' : 'pri'}`} disabled={!me} onClick={save}>{kind === 'start' ? 'Начать инфузию' : kind === 'stop' ? 'Остановить' : 'Записать изменение'}</button></div>
+            <div className="actions"><button className={`btn ${kind === 'stop' ? 'skip' : 'pri'}`} disabled={!me || saving} onClick={guard(save)}>{kind === 'start' ? 'Начать инфузию' : kind === 'stop' ? 'Остановить' : 'Записать изменение'}</button></div>
           </>
         )}
       </>}

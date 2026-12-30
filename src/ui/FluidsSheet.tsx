@@ -13,7 +13,7 @@ import {
   type BccData, type BolusAcceptData, type BolusData, type CalcData, type ControlData, type DehydData, type FluidPlan, type FluidSpecies,
   type InfusionAssignData, type MaintFormula, type PerfData, type PerfResult, type ReassessData, type ShockStage,
 } from '../core/fluids';
-import { Field, Sheet, useInitials } from './common';
+import { Field, Sheet, useInitials, useSaveGuard } from './common';
 import { MeLine, NeedInitials } from './sheets';
 
 const STEPS = ['Оценка ОЦК', 'Дегидратация', 'Расчёт', 'Инфузия', 'Контроль'];
@@ -73,6 +73,7 @@ export function FluidsSheet({ day, patient, events, weightKg, locked, initialSte
 function BccStep({ sp, plan, weightKg, me, locked, save, recheck, setRecheck, goDehyd, setErr }: {
   sp: FluidSpecies; plan: FluidPlan | null; weightKg: number | null; me: string; locked: boolean; save: SaveFn; recheck: boolean; setRecheck: (v: boolean) => void; goDehyd: () => void; setErr: (s: string) => void;
 }) {
+  const [saving, guard] = useSaveGuard();
   const bcc = lastOf<BccData>(plan, 'bcc');
   const [picks, setPicks] = useState<Record<string, ShockStage[]>>({});
   const [t1, setT1] = useState<string[]>([]);
@@ -112,7 +113,7 @@ function BccStep({ sp, plan, weightKg, me, locked, save, recheck, setRecheck, go
         </div>
       </div>
       <MeLine />
-      <div className="actions"><button className="btn pri" disabled={!me || !stage} onClick={confirm}>Сохранить оценку ОЦК</button>
+      <div className="actions"><button className="btn pri" disabled={!me || !stage || saving} onClick={guard(confirm)}>Сохранить оценку ОЦК</button>
         {recheck && <button className="btn sec" onClick={() => setRecheck(false)}>Отмена</button>}</div>
     </>}
     {bcc && !recheck && !locked && <div className="actions"><button className="btn sec" onClick={() => setRecheck(true)}>Повторить оценку ОЦК</button></div>}
@@ -122,6 +123,7 @@ function BccStep({ sp, plan, weightKg, me, locked, save, recheck, setRecheck, go
 }
 
 function BolusBlock({ sp, plan, weightKg, me, locked, save, goDehyd, setErr }: { sp: FluidSpecies; plan: FluidPlan | null; weightKg: number | null; me: string; locked: boolean; save: SaveFn; goDehyd: () => void; setErr: (s: string) => void }) {
+  const [saving, guard] = useSaveGuard();
   const accept = lastOf<BolusAcceptData>(plan, 'bolusAccept');
   const boluses = plan?.steps.filter(s => s.op === 'bolus') ?? [];
   const lastBolus = boluses[boluses.length - 1];
@@ -158,7 +160,7 @@ function BolusBlock({ sp, plan, weightKg, me, locked, save, goDehyd, setErr }: {
       <Field label="Время начала" type="datetime-local" value={bStart} onChange={setBStart} wide />
     </div>
     <MeLine />
-    <div className="actions"><button className="btn pri" disabled={!me} onClick={doBolus}>Записать болюс</button></div>
+    <div className="actions"><button className="btn pri" disabled={!me || saving} onClick={guard(doBolus)}>Записать болюс</button></div>
   </div>;
   return <div style={{ marginTop: 14 }}>
     <div className="h" style={{ margin: '0 0 8px' }}><span>Болюс</span></div>
@@ -166,7 +168,7 @@ function BolusBlock({ sp, plan, weightKg, me, locked, save, goDehyd, setErr }: {
       <div>Рекомендация: изотонический кристаллоид <b>{BOLUS_TEXT[sp]}</b> за {BOLUS_MINUTES} мин{range ? <> = <b>{fmt(range[0])}–{fmt(range[1])} мл</b></> : ' · нужен вес дня'}</div>
       <div className="muted small">AAHA 2024, табл. 9, с. 142 · затем оценить перфузию, при необходимости повторить · проверьте и примите</div>
       {sp === 'cat' && <div className="muted small" style={{ marginTop: 4 }}>{CAT_OVERLOAD_NOTE}</div>}
-      {!locked && <div className="actions"><button className="btn pri" disabled={!me || !range} onClick={doAccept}>Принять</button><button className="btn sec" onClick={goDehyd}>Болюс не нужен → дегидратация</button></div>}
+      {!locked && <div className="actions"><button className="btn pri" disabled={!me || !range || saving} onClick={guard(doAccept)}>Принять</button><button className="btn sec" onClick={goDehyd}>Болюс не нужен → дегидратация</button></div>}
     </div>}
     {accept && <div className="muted small">Рекомендация принята {fmtDT(accept.data.acceptedAt)} · {accept.data.acceptedBy}: {fmt(accept.data.rangeMl[0])}–{fmt(accept.data.rangeMl[1])} мл (табл. 9, с. 142)</div>}
     {accept && sp === 'cat' && <div className="muted small">{CAT_OVERLOAD_NOTE}</div>}
@@ -182,7 +184,7 @@ function BolusBlock({ sp, plan, weightKg, me, locked, save, goDehyd, setErr }: {
       </div>
       <div className="fields" style={{ marginTop: 8 }}><Field label="Заметка (необязательно)" value={perfNote} onChange={setPerfNote} wide /></div>
       <MeLine />
-      <div className="actions"><button className="btn pri" disabled={!me || !perfRes} onClick={doPerf}>Сохранить переоценку</button></div>
+      <div className="actions"><button className="btn pri" disabled={!me || !perfRes || saving} onClick={guard(doPerf)}>Сохранить переоценку</button></div>
     </div>}
     {perf && <div className="info" style={{ marginTop: 10 }}>Перфузия после болюса: <b>{PERF_LABEL[(perf.data as PerfData).result]}</b> · {fmtDT(perf.time)} · {perf.by}
       {(perf.data as PerfData).result === 'normal'
@@ -195,6 +197,7 @@ function BolusBlock({ sp, plan, weightKg, me, locked, save, goDehyd, setErr }: {
 
 // ───────── Шаг 1 ─────────
 function DehydStep({ plan, me, locked, save, recheck, setRecheck, next, setErr }: { plan: FluidPlan | null; me: string; locked: boolean; save: SaveFn; recheck: boolean; setRecheck: (v: boolean) => void; next: () => void; setErr: (s: string) => void }) {
+  const [saving, guard] = useSaveGuard();
   const saved = lastOf<DehydData>(plan, 'dehyd');
   const [checked, setChecked] = useState<string[]>([]);
   const [pct, setPct] = useState('');
@@ -217,7 +220,7 @@ function DehydStep({ plan, me, locked, save, recheck, setRecheck, next, setErr }
         <div className="muted small">Впишите итоговый % и подтвердите · проверьте и примите</div>
       </div>
       <MeLine />
-      <div className="actions"><button className="btn pri" disabled={!me || num(pct) == null} onClick={confirm}>Подтвердить %</button>{recheck && <button className="btn sec" onClick={() => setRecheck(false)}>Отмена</button>}</div>
+      <div className="actions"><button className="btn pri" disabled={!me || num(pct) == null || saving} onClick={guard(confirm)}>Подтвердить %</button>{recheck && <button className="btn sec" onClick={() => setRecheck(false)}>Отмена</button>}</div>
     </>}
     {saved && !recheck && <div className="actions">{!locked && <button className="btn sec" onClick={() => setRecheck(true)}>Повторить оценку</button>}<button className="btn sec" onClick={next}>Далее: расчёт →</button></div>}
   </div>;
@@ -225,6 +228,7 @@ function DehydStep({ plan, me, locked, save, recheck, setRecheck, next, setErr }
 
 // ───────── Шаг 2 ─────────
 function CalcStep({ sp, plan, weightKg, locked, save, next, setErr, bcc, dehyd }: { sp: FluidSpecies; plan: FluidPlan | null; weightKg: number | null; locked: boolean; save: SaveFn; next: () => void; setErr: (s: string) => void; bcc: BccData | null; dehyd: DehydData | null }) {
+  const [saving, guard] = useSaveGuard();
   const saved = lastOf<CalcData>(plan, 'calc');
   const [hours, setHours] = useState<12 | 24 | null>(null);
   const [losses, setLosses] = useState('');
@@ -264,12 +268,13 @@ function CalcStep({ sp, plan, weightKg, locked, save, next, setErr, bcc, dehyd }
       <div style={{ fontSize: 26, marginTop: 6 }}>Итого <b>{fmt(res.totalMlH)} мл/ч</b></div>
     </> : <span className="muted">Итог появится, когда выбраны срок восполнения и формула{pct == null ? ', и подтверждён % дегидратации' : ''}{!weightKg ? ', и есть вес дня' : ''}.</span>}</div>
     {saved && <div className="muted small" style={{ marginTop: 6 }}>Сохранённый расчёт {fmtDT(saved.time)} · {saved.by}: {fmt(saved.data.result.totalMlH)} мл/ч</div>}
-    {!locked && <><MeLine /><div className="actions"><button className="btn pri" disabled={!res} onClick={doSave}>Сохранить расчёт</button></div></>}
+    {!locked && <><MeLine /><div className="actions"><button className="btn pri" disabled={!res || saving} onClick={guard(doSave)}>Сохранить расчёт</button></div></>}
   </div>;
 }
 
 // ───────── Шаг 3 ─────────
 function InfusionStep({ day, planId, plan, me, locked, next, setErr }: { day: PatientDay; planId: string; plan: FluidPlan | null; me: string; locked: boolean; next: () => void; setErr: (s: string) => void }) {
+  const [saving, guard] = useSaveGuard();
   const calc = lastOf<CalcData>(plan, 'calc');
   const assigned = plan?.steps.filter(s => s.op === 'infusion') ?? [];
   const calcMlH = calc ? Math.round(calc.data.result.totalMlH * 10) / 10 : null;
@@ -296,13 +301,14 @@ function InfusionStep({ day, planId, plan, me, locked, next, setErr }: { day: Pa
       </div>
       <div className="muted small" style={{ marginTop: 4 }}>Создаётся обычная инфузия листа ОРИТ.</div>
       <MeLine />
-      <div className="actions"><button className="btn pri" disabled={!me} onClick={doAssign}>Сохранить и назначить инфузию</button></div>
+      <div className="actions"><button className="btn pri" disabled={!me || saving} onClick={guard(doAssign)}>Сохранить и назначить инфузию</button></div>
     </>}
   </div>;
 }
 
 // ───────── Шаг 4 ─────────
 function ControlStep({ plan, me, locked, save, setErr, recheckBcc, recheckDehyd }: { plan: FluidPlan | null; me: string; locked: boolean; save: SaveFn; setErr: (s: string) => void; recheckBcc: () => void; recheckDehyd: () => void }) {
+  const [saving, guard] = useSaveGuard();
   const control = lastOf<ControlData>(plan, 'control');
   const reassess = plan?.steps.filter(s => s.op === 'reassess') ?? [];
   const lastRe = reassess[reassess.length - 1]?.data as ReassessData | undefined;
@@ -321,14 +327,14 @@ function ControlStep({ plan, me, locked, save, setErr, recheckBcc, recheckDehyd 
     <div className={'flsug ' + (dueIso ? '' : 'amber')}>
       <div>{dueIso ? <>Переоценка жидкостного статуса: <b>{fmtDT(dueIso)}</b></> : 'Время переоценки не задано · проверьте и укажите'}</div>
       {!locked && <div className="fields" style={{ marginTop: 6 }}><Field label={dueIso ? 'Изменить время переоценки' : 'Время переоценки'} type="datetime-local" value={due} onChange={setDue} wide /></div>}
-      {!locked && <div className="actions"><button className="btn pri" disabled={!me || !due} onClick={saveDue}>Сохранить время переоценки</button></div>}
+      {!locked && <div className="actions"><button className="btn pri" disabled={!me || !due || saving} onClick={guard(saveDue)}>Сохранить время переоценки</button></div>}
     </div>
     <div className="h" style={{ margin: '14px 0 6px' }}><span>Переоценка · показатели табл. 4, с. 137</span></div>
     <div className="fields">{MONITOR_PARAMS.map(p => <Field key={p.id} label={p.label} value={params[p.id] ?? ''} onChange={v => setParams(x => ({ ...x, [p.id]: v }))} />)}</div>
     <div className="fields" style={{ marginTop: 8 }}><Field label="Заметка (необязательно)" value={note} onChange={setNote} wide />
       <Field label="Следующая переоценка (необязательно)" type="datetime-local" value={nextDue} onChange={setNextDue} wide /></div>
     {!locked && <div className="actions"><button className="btn sec" onClick={recheckBcc}>Повторить оценку ОЦК</button><button className="btn sec" onClick={recheckDehyd}>Повторить оценку дегидратации</button></div>}
-    {!locked && <><MeLine /><div className="actions"><button className="btn pri" disabled={!me} onClick={saveRe}>Сохранить переоценку</button></div></>}
+    {!locked && <><MeLine /><div className="actions"><button className="btn pri" disabled={!me || saving} onClick={guard(saveRe)}>Сохранить переоценку</button></div></>}
     {reassess.length > 0 && <div className="fllog" style={{ marginTop: 10 }}>{reassess.flatMap(s => fluidStepLines(s).map((l, i) => <div key={s.id + i}>{l}</div>))}</div>}
   </div>;
 }

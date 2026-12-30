@@ -5,7 +5,7 @@ import type { CellState } from '../core/state';
 import type { MarkEvent, PatientDay } from '../db/db';
 import { cancelOrder, completeOrder, placeOrder, reopenOrder, skipOrder } from '../db/orders';
 import { buildOrders, hm, liveOrders, orderCellText, orderState, orderTypeOf, ORDER_TYPES, type OrderOp, type OrderView } from '../core/orders';
-import { Field, Sheet, useInitials } from './common';
+import { Field, Sheet, useInitials, useSaveGuard } from './common';
 import { MeLine, NeedInitials } from './sheets';
 
 export const ORDER_STATE_LABEL: Record<CellState, string> = {
@@ -70,6 +70,7 @@ export function HourMenu({ slot, events, now, win, onQuick, onOrder, onPain, onM
 
 /** «Назначить»: что, время внутри часа, необязательный комментарий. */
 export function OrderPlaceSheet({ day, slot, type, onClose }: { day: PatientDay; slot: number; type?: string; onClose: () => void }) {
+  const [saving, guard] = useSaveGuard();
   const [me] = useInitials();
   const [t, setT] = useState(type ?? '');
   const [time, setTime] = useState(hm(slotStart(day.date, slot)));
@@ -90,7 +91,7 @@ export function OrderPlaceSheet({ day, slot, type, onClose }: { day: PatientDay;
       <NeedInitials />
       {err && <div className="err">{err}</div>}
       <MeLine />
-      <div className="actions"><button className="btn pri" disabled={!me || !t} onClick={save}>Назначить</button></div>
+      <div className="actions"><button className="btn pri" disabled={!me || !t || saving} onClick={guard(save)}>Назначить</button></div>
     </Sheet>
   );
 }

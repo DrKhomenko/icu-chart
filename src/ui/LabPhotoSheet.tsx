@@ -3,7 +3,7 @@ import { useRef, useState } from 'react';
 import { addEvent, type MarkEvent, type PatientDay } from '../db/db';
 import { ANALYZERS, blankItem, labItemProblem, mergeLabCell, parseLabText, stampToIso, type LabAnalyzer, type LabItem, type LabPanel, type LabParse } from '../core/lab';
 import { hourLabel } from '../core/day';
-import { Field, Sheet, useInitials } from './common';
+import { Field, Sheet, useInitials, useSaveGuard } from './common';
 import { MeLine, NeedInitials } from './sheets';
 import { labOcrAvailable, labOcrErrorText, recognizeFile } from './labOcr';
 
@@ -15,6 +15,7 @@ type Step = { t: 'pick' } | { t: 'busy'; stage: string } | { t: 'review' };
 
 /** Анализы по фото или тексту бланка: распознать → проверить и поправить → «Подтвердить». До подтверждения ничего не пишется, фото не сохраняется. */
 export function LabPhotoSheet({ day, slot, cur, onClose, onSaved }: { day: PatientDay; slot: number; cur: MarkEvent | undefined; onClose: () => void; onSaved: () => void }) {
+  const [saveBusy, saveBusyGuard] = useSaveGuard();
   const [me] = useInitials();
   const [step, setStep] = useState<Step>({ t: 'pick' });
   const [err, setErr] = useState('');
@@ -122,7 +123,7 @@ export function LabPhotoSheet({ day, slot, cur, onClose, onSaved }: { day: Patie
         {err && <div className="err">{err}</div>}
         <MeLine />
         <div className="actions">
-          <button className="btn ok" disabled={bad || saving} onClick={confirm}>Подтвердить</button>
+          <button className="btn ok" disabled={bad || saving || saveBusy} onClick={saveBusyGuard(confirm)}>Подтвердить</button>
           <button className="btn sec" onClick={() => { setStep({ t: 'pick' }); setItems([]); }}>Другое фото</button>
         </div>
         {!items.length && <div className="muted small" style={{ marginTop: 8 }}>Нет ни одного показателя.</div>}

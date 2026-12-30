@@ -29,6 +29,19 @@ export function useNow(ms = 20000): Date {
 }
 
 const listeners = new Set<() => void>();
+/** Синхронная блокировка повторного сохранения, в том числе двух нажатий в одном кадре. */
+export function useSaveGuard() {
+  const busy = useRef(false);
+  const [saving, setSaving] = useState(false);
+  const guard = <A extends unknown[], R>(fn: (...args: A) => Promise<R>) => async (...args: A): Promise<R | undefined> => {
+    if (busy.current) return undefined;
+    busy.current = true; setSaving(true);
+    try { return await fn(...args); }
+    finally { busy.current = false; setSaving(false); }
+  };
+  return [saving, guard] as const;
+}
+
 export function useInitials(): [string, (s: string) => void] {
   const [v, setV] = useState(getCurrentInitials());
   useEffect(() => { const f = () => setV(getCurrentInitials()); listeners.add(f); return () => { listeners.delete(f); }; }, []);

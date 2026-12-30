@@ -8,7 +8,7 @@ import { FREQ_KIND_LABEL, freqByLabel, freqMaxSlots, freqSlots, tapHour, type Fr
 import { flagsFor, groupLabel, groupOf, NORM_GROUPS, defaultGroup, type NormGroup } from '../core/norms';
 import { addEvent, addStatusNote, voidStatusNote, db, nowIso, saveSingleMon, updateWithLog, uuid, deviceId, voidSingleMon, voidMonSlot, type MarkEvent, type Patient, type PatientDay, type Prescription } from '../db/db';
 import { calcDiuresisMlKgH, formatUrineValue, parseUrine, prevUrineSlot } from '../core/urine';
-import { applyCourseEdit, cancelCourseFrom, confirmRxByDoctor, ensureCoursesForPatient, setRxBilled } from '../db/courseApply';
+import { applyCourseEdit, rxsOnDay, cancelCourseFrom, confirmRxByDoctor, ensureCoursesForPatient, setRxBilled } from '../db/courseApply';
 import { COURSE_MAX, COURSE_PRESETS, courseCounterText, isMultiDayCourse, parseCourseInput, slotsToClockHours } from '../core/course';
 import { HOURS, hhmm, hourLabel, SLOTS, slotStart, slotsEvery, slotIndexOf } from '../core/day';
 import { MON_ROWS, MON_ROW_BY_ID, SPECIES, STATUSES } from '../core/rows';
@@ -23,10 +23,10 @@ import { FEED_LEGACY_ROW, hasLegacyFeeding, FEED_MON_ROW, FEED_OVERRIDE_NOTE, fe
 import { validateBirth } from '../core/age';
 import { drugDoseHint, type Drug } from '../core/reference';
 import { drugMatches, matchedSynonym } from '../core/drugAdded';
-import { isOffFormularyName, OFF_FORMULARY_LABEL } from '../core/formulary';
+import { isOffFormularyName, normalizeDrugName, OFF_FORMULARY_LABEL } from '../core/formulary';
 import { CONC_UNITS, FIXED_ML_UNIT, formatTabQty, isFixedMlUnit, isTabletUnit, parseTabQty, TAB_FRACTIONS, TABLET_UNIT, tabMg, tabMismatch } from '../core/tablets';
 import { doseUnitForConc, doseUnitOf, doseVolume, formatMl, givenVolume, rxVolume, prescribedMarkDose, fractionalDoseInput, MARK_FRACTIONS, unitFitsConc, type Volume } from '../core/volume';
-import { Field, InitialsPicker, Sheet, StaffPick, Toast, useInitials, useRefList } from './common';
+import { Field, InitialsPicker, Sheet, StaffPick, Toast, useInitials, useRefList, useSaveGuard } from './common';
 import { Dot, RxLine } from './DayScreen';
 import { LabFormSheet } from './LabFormSheet';
 import { LAB_KINDS, type LabKind } from '../core/labCatalog';
@@ -64,6 +64,7 @@ export function MeLine() { const [me] = useInitials(); return me ? <div classNam
 
 /** Лента заметок по состоянию: «+ Заметка» добавляет запись, прошлые не стираются. Старый «Комментарий смены» показывается сверху. */
 export function ShiftCommentCard({ day }: { day: Pick<PatientDay, 'id' | 'date' | 'handoverNote'> }) {
+  const [saving, guard] = useSaveGuard();
   const [me] = useInitials();
   const events = useLiveQuery(() => db.events.where('[patientDayId+kind]').equals([day.id, 'note']).toArray(), [day.id]) ?? [];
   const notes = statusNotes(events);
@@ -118,7 +119,7 @@ export function ShiftCommentCard({ day }: { day: Pick<PatientDay, 'id' | 'date' 
         <textarea rows={3} value={note} autoFocus placeholder="Состояние пациента" aria-label="Новая заметка" onChange={e => { setNote(e.target.value); setErr(''); }} />
         {interim ? <div className="muted small" style={{ marginTop: 6 }}>{interim}</div> : null}
         <div className="actions" style={{ marginTop: 8 }}>
-          <button type="button" className="btn" disabled={!me || !note.trim()} onClick={() => void save()}>Добавить</button>
+          <button type="button" className="btn" disabled={!me || !note.trim() || saving} onClick={guard(save)}>Добавить</button>
           <button type="button" className="btn sec" onClick={dictate}>{listening ? 'Остановить' : 'Надиктовать'}</button>
           <button type="button" className="btn sec" onClick={() => { handle.current?.stop(); setListening(false); setOpen(false); setNote(''); }}>Отмена</button>
         </div>
@@ -242,6 +243,7 @@ export function HeaderSheet({ day, patient, onClose }: { day: PatientDay; patien
 }
 
 export function WeightSheet({ day, onClose }: { day: PatientDay; onClose: () => void }) {
+  const [saving, guard] = useSaveGuard();
   const [me] = useInitials(); const [v, setV] = useState(''); const [err, setErr] = useState('');
   const save = async () => {
     const r = parseWeight(v); if (!r.ok) { setErr(r.error); return; }
@@ -257,7 +259,7 @@ export function WeightSheet({ day, onClose }: { day: PatientDay; onClose: () => 
       {err && <div className="err">{err}</div>}
       <div className="muted small" style={{ marginTop: 8 }}>Запишется с текущим временем и инициалами. 0 кг не принимается.</div>
       <MeLine />
-      <div className="actions"><button className="btn pri" onClick={save}>Сохранить вес</button></div>
+      <div className="actions"><button className="btn pri" disabled={saving} onClick={guard(save)}>Сохранить вес</button></div>
     </Sheet>
   );
 }
@@ -308,6 +310,7 @@ export function FreqSheet({ day, rowId, onClose }: { day: PatientDay; rowId: str
 }
 
 export function RxSheet({ day, rx, species, weightKg, onClose }: { day: PatientDay; rx?: Prescription; species?: string; weightKg?: number | null; onClose: () => void }) {
+  const [saving, guard] = useSaveGuard();
   const [me] = useInitials();
   const routes = useRefList('routes'); const drugs = useRefList('drugs'); const freqs: readonly Freq[] = useRefList('freqs');
   const routeTouched = useRef(!!rx);
@@ -328,6 +331,7 @@ export function RxSheet({ day, rx, species, weightKg, onClose }: { day: PatientD
   const [requireDoctorConfirm, setRequireDoctorConfirm] = useState(!!rx?.courseRequireDoctorConfirm);
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [moreRoutes, setMoreRoutes] = useState(false);
+  const [duplicate, setDuplicate] = useState<{ resolve: (yes: boolean) => void } | null>(null);
   const [addedToRef, setAddedToRef] = useState('');
   const [drugFocus, setDrugFocus] = useState(false);
   const s = (k: keyof typeof f) => (v: string) => setF({ ...f, [k]: v });
@@ -384,6 +388,21 @@ export function RxSheet({ day, rx, species, weightKg, onClose }: { day: PatientD
         delete rec.courseLen; delete rec.courseUntilCancel; delete rec.courseOriginId; delete rec.courseStartDate; delete rec.courseDate;
         delete rec.courseFirstHour; delete rec.courseCustomHours; delete rec.weightKgAtStart; delete rec.courseRequireDoctorConfirm;
       }
+      const [allRxs, allDays] = await Promise.all([db.prescriptions.toArray(), db.days.toArray()]);
+      const dose = (v: string | undefined) => {
+        const x = (v ?? '').trim();
+        const n = Number(x.replace(',', '.'));
+        return x && Number.isFinite(n) ? String(n) : x;
+      };
+      const same = rxsOnDay(day, allRxs, allDays).some(r =>
+        !r.cancelledAt && !isProcedure(r) &&
+        new Date(rec.createdAt).getTime() - new Date(r.createdAt).getTime() <= 60000 &&
+        normalizeDrugName(r.drug) === normalizeDrugName(rec.drug) &&
+        r.route.trim().toLowerCase() === rec.route.trim().toLowerCase() &&
+        dose(r.doseMgKg) === dose(rec.doseMgKg) && dose(r.doseMg) === dose(rec.doseMg) && dose(r.tabQty) === dose(rec.tabQty) &&
+        (!rec.doseMgKg.trim() || doseUnitOf(r, pickedDrugNow) === doseUnitOf(rec, pickedDrugNow)) &&
+        isFixedMlUnit(r.concUnit) === isFixedMlUnit(rec.concUnit) && isTabletUnit(r.concUnit) === isTabletUnit(rec.concUnit));
+      if (same && !await new Promise<boolean>(resolve => setDuplicate({ resolve }))) return;
       await db.prescriptions.add(rec);
       await db.edits.add({ id: uuid(), entity: 'назначение', entityId: rec.id, patientDayId: day.id, field: 'создано', oldValue: '', newValue: rec.drug, authorInitials: me, at: nowIso(), deviceId: deviceId() });
       if (isMultiDayCourse(rec)) await ensureCoursesForPatient(day.patientId, freqs);
@@ -587,7 +606,14 @@ export function RxSheet({ day, rx, species, weightKg, onClose }: { day: PatientD
         {rx && !rx.cancelledAt && (confirmCancel
           ? <button className="btn danger" disabled={!me} onClick={cancelRx}>Точно отменить</button>
           : <button className="btn danger" onClick={() => setConfirmCancel(true)}>{rx && isMultiDayCourse(rx) ? "Отменить с этих суток" : "Отменить назначение"}</button>)}
-        {!rx?.cancelledAt && <button className="btn pri" disabled={!ok} onClick={save}>Сохранить</button>}
+        {duplicate && <div className="info" role="alert" style={{ flexBasis: '100%' }}>
+          <div style={{ marginBottom: 8 }}>Уже назначено. Добавить ещё одно?</div>
+          <div className="actions" style={{ marginTop: 0 }}>
+            <button type="button" className="btn pri" onClick={() => { setDuplicate(null); duplicate.resolve(true); }}>Добавить</button>
+            <button type="button" className="btn sec" onClick={() => { setDuplicate(null); duplicate.resolve(false); }}>Отмена</button>
+          </div>
+        </div>}
+        {!rx?.cancelledAt && <button className="btn pri" disabled={!ok || saving} onClick={guard(save)}>Сохранить</button>}
       </div>
     </Sheet>
   );
@@ -650,6 +676,7 @@ function UrineInput({ value, onChange, slot, weightKg, events, autoFocus }: {
 export function MonCellSheet({ day, rowId, slot, events, feedEvents, species, weightKg, onClose, onFreq }: {
   day: PatientDay; rowId: string; slot: number; events: MarkEvent[]; feedEvents?: MarkEvent[]; species?: string; weightKg?: number | null; onClose: () => void; onFreq: () => void;
 }) {
+  const [saving, guard] = useSaveGuard();
   const [me] = useInitials();
   const row = MON_ROW_BY_ID[rowId];
   const mucosaList = useRefList('mucosa'); const stoolL = useRefList('stool'); const vomitL = useRefList('vomit'); const mentalL = useRefList('mental');
@@ -748,15 +775,15 @@ export function MonCellSheet({ day, rowId, slot, events, feedEvents, species, we
       {feed && <div style={{ marginTop: 12 }}>
         {slotBan ? <div className="info">{feedBanLabel(slotBan, day.date)} · {slotBan.authorInitials}{typeof slotBan.note === 'string' && slotBan.note ? ` · ${slotBan.note}` : ''}</div>
           : <><Field label="Причина запрета (необязательно)" value={reason} onChange={setReason} placeholder="например, подготовка к анестезии" wide />
-            <div className="actions"><button className="btn sec" disabled={!me} onClick={startBan}>Запрет на кормление с {hourLabel(slot)}:00</button></div></>}
+            <div className="actions"><button className="btn sec" disabled={!me || saving} onClick={guard(startBan)}>Запрет на кормление с {hourLabel(slot)}:00</button></div></>}
         {activeBan && <div className="actions"><button className="btn sec" disabled={!me} onClick={stopBan}>Снять запрет на кормление</button></div>}
         {askOverride && slotBan && <div className="info" style={{ marginTop: 8 }}>Кормление запрещено с {hhmm(slotBan.time)}. Всё равно отметить? В записи останутся ваши инициалы и время.
-          <div className="actions"><button className="btn pri" disabled={!me} onClick={save}>Всё равно отметить</button><button className="btn sec" onClick={() => setAskOverride(false)}>Отмена</button></div></div>}
+          <div className="actions"><button className="btn pri" disabled={!me || saving} onClick={guard(save)}>Всё равно отметить</button><button className="btn sec" onClick={() => setAskOverride(false)}>Отмена</button></div></div>}
       </div>}
       <MeLine />
       <div className="actions">
         {existing && <button className="btn sec" disabled={!me} onClick={remove}>Убрать запись</button>}
-        <button className="btn pri" disabled={!me || (isEmptyValue(val) && !existing)} onClick={save}>Сохранить</button>
+        <button className="btn pri" disabled={!me || (isEmptyValue(val) && !existing) || saving} onClick={guard(save)}>Сохранить</button>
       </div>
     </Sheet>
   );
@@ -765,6 +792,7 @@ export function MonCellSheet({ day, rowId, slot, events, feedEvents, species, we
 type Draft = Record<string, MonValue | undefined>;
 
 export function ProcSheet({ day, rx, onClose }: { day: PatientDay; rx?: Prescription; onClose: () => void }) {
+  const [saving, guard] = useSaveGuard();
   const [me] = useInitials();
   const freqs: readonly Freq[] = useRefList('freqs');
   const initCourse: number | 'until' | 'other' = rx?.courseUntilCancel ? 'until' : (rx?.courseLen && !(COURSE_PRESETS as readonly number[]).includes(rx.courseLen) ? 'other' : (rx?.courseLen ?? 1));
@@ -881,7 +909,7 @@ export function ProcSheet({ day, rx, onClose }: { day: PatientDay; rx?: Prescrip
         {rx && !rx.cancelledAt && (confirmCancel
           ? <><button className="btn danger" onClick={cancelProc}>Да, отменить</button><button className="btn" onClick={() => setConfirmCancel(false)}>Не отменять</button></>
           : <button className="btn danger" onClick={() => setConfirmCancel(true)}>Отменить</button>)}
-        <button className="btn pri" disabled={!ok} onClick={save}>{rx ? 'Сохранить' : 'Добавить'}</button>
+        <button className="btn pri" disabled={!ok || saving} onClick={guard(save)}>{rx ? 'Сохранить' : 'Добавить'}</button>
       </div>
     </Sheet>
   );
@@ -1233,6 +1261,7 @@ export function MarkSheet({ day, task, rxs, events, weightKg, now, win, onClose,
 }
 
 export function LabSheet({ day, slot, events, onClose }: { day: PatientDay; slot: number; events: MarkEvent[]; onClose: () => void }) {
+  const [saving, guard] = useSaveGuard();
   const [me] = useInitials();
   const cur = events.filter(e => e.kind === 'lab' && e.slot === slot).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
   const [v, setV] = useState(cur && cur.status !== 'void' ? String(cur.value ?? '') : '');
@@ -1269,7 +1298,7 @@ export function LabSheet({ day, slot, events, onClose }: { day: PatientDay; slot
       {panels.length > 0 && <div className="labsaved">{panels.map((p, i) => <div key={i} className="lb-sheet-block"><LabBlank m={buildLabBlank(p, { patientName: patient?.name, species: patient?.species, age: ageText(patient, day.date), fallbackTime: cur?.time })} /><div style={{ marginTop: 8, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}><button type="button" className="btn sec" style={{ minHeight: 44 }} disabled={sendingIdx === i} onClick={() => { setSendingIdx(i); const payload = buildEnoteLabsPayload(p, { name: patient?.name ?? '', code: patient?.code, owner: patient?.ownerName, date: day.date }); sendEnoteLabs(payload, m => setEnoteMsg(prev => ({ ...prev, [i]: m })), () => setSendingIdx(null)); }}>Передать в E-note</button>{enoteMsg[i] && <span className="muted small" role="status">{enoteMsg[i]}</span>}</div></div>)}</div>}
       <Field label="Быстрая текстовая заметка (если без бланка)" value={v} onChange={setV} />
       <MeLine />
-      <div className="actions"><button className="btn pri" style={{ minHeight: 44 }} disabled={!me} onClick={save}>Сохранить</button></div>
+      <div className="actions"><button className="btn pri" style={{ minHeight: 44 }} disabled={!me || saving} onClick={guard(save)}>Сохранить</button></div>
     </Sheet>
   );
 }

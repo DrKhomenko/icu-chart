@@ -22,7 +22,7 @@ import {
   type LabKind,
 } from '../core/labCatalog';
 import { addEvent, type MarkEvent, type PatientDay } from '../db/db';
-import { Field, Sheet, useInitials } from './common';
+import { Field, Sheet, useInitials, useSaveGuard } from './common';
 import { labOcrAvailable, labOcrErrorText, recognizeFile } from './labOcr';
 import { MeLine, NeedInitials } from './sheets';
 
@@ -45,6 +45,7 @@ export function LabFormSheet({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const [saveBusy, saveBusyGuard] = useSaveGuard();
   const [me] = useInitials();
   const ocrLog = useLabOcrLog(day);
   const [kind, setKind] = useState<LabKind>(initialKind);
@@ -487,7 +488,7 @@ export function LabFormSheet({
 
       <MeLine />
       <div className="actions">
-        <button type="button" className="btn ok" style={{ minHeight: 44 }} disabled={!canSave || saving} onClick={save}>
+        <button type="button" className="btn ok" style={{ minHeight: 44 }} disabled={!canSave || saving || saveBusy} onClick={saveBusyGuard(save)}>
           Сохранить
         </button>
       </div>

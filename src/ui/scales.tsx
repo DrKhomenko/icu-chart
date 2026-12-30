@@ -9,7 +9,7 @@ import {
   type ScaleAnswer, type ScaleAssessment, type ScaleDef,
 } from '../core/scales';
 import { STOOL_SCALE_ID, stoolOptions } from '../core/stoolScore';
-import { Sheet, useInitials } from './common';
+import { Sheet, useInitials, useSaveGuard } from './common';
 import { NeedInitials } from './sheets';
 import { StoolPicker } from './stool';
 
@@ -114,6 +114,7 @@ function ResultBlock({ scale, a, species }: { scale: ScaleDef; a: ScaleAssessmen
 export function ScaleSheet({ day, species, scaleId, existing, locked, onClose }: {
   day: PatientDay; species?: string; scaleId?: string; existing?: MarkEvent; locked: boolean; onClose: () => void;
 }) {
+  const [saving, guard] = useSaveGuard();
   const [me] = useInitials();
   const scale = scaleById(existing?.rowId || scaleId || '');
   if (!scale) return null;
@@ -263,7 +264,7 @@ export function ScaleSheet({ day, species, scaleId, existing, locked, onClose }:
         {existing && existing.status !== 'void' && !locked && (confirmVoid
           ? <button className="btn danger" disabled={!me} onClick={() => void voidIt()}>Точно отменить оценку</button>
           : <button className="btn danger" onClick={() => setConfirmVoid(true)}>Отменить оценку</button>)}
-        {!readonly && <button className="btn pri" disabled={!ok} onClick={() => void save()}>Сохранить оценку</button>}
+        {!readonly && <button className="btn pri" disabled={!ok || saving} onClick={guard(save)}>Сохранить оценку</button>}
       </div>
     </Sheet>
   );

@@ -5,7 +5,7 @@ import { dayStart, slotIndexOf, slotStart } from '../core/day';
 import { painScalesFor } from '../core/scales';
 import { painScoreError, painShort, quickPainAssessment, painScoreText } from '../core/pain';
 import { activeCatheters, CATH_SITES, catheterError, catheterLine, normSize, type CathSide, type CatheterView } from '../core/catheter';
-import { Field, Sheet, useInitials } from './common';
+import { Field, Sheet, useInitials, useSaveGuard } from './common';
 import { MeLine, NeedInitials } from './sheets';
 
 const p2 = (n: number) => String(n).padStart(2, '0');
@@ -19,6 +19,7 @@ export function timeInDay(dayKey: string, t: string): Date | null {
 }
 
 export function PainQuickSheet({ day, species, slot, now, onClose, onDetailed }: { day: PatientDay; species?: string; slot?: number; now: Date; onClose: () => void; onDetailed: (scaleId: string) => void }) {
+  const [saving, guard] = useSaveGuard();
   const [me] = useInitials();
   const scales = useMemo(() => { const s = painScalesFor(species); return s.length ? s : painScalesFor(undefined); }, [species]);
   const [scaleId, setScaleId] = useState(scales[0]?.id ?? '');
@@ -52,12 +53,13 @@ export function PainQuickSheet({ day, species, slot, now, onClose, onDetailed }:
       {!at && <div className="err">Время в формате ЧЧ:ММ</div>}
       {scale && <div className="w" style={{ marginTop: 8 }}><button type="button" className="link" onClick={() => onDetailed(scale.id)}>Оценить по пунктам шкалы</button></div>}
       <MeLine />
-      <div className="actions"><button className="btn pri" disabled={!me || !!err || !at} onClick={save}>{scale && !err ? 'Записать ' + painScoreText(scale.id, Number(score), scale.totalMax) : 'Записать'}</button></div>
+      <div className="actions"><button className="btn pri" disabled={!me || !!err || !at || saving} onClick={guard(save)}>{scale && !err ? 'Записать ' + painScoreText(scale.id, Number(score), scale.totalMax) : 'Записать'}</button></div>
     </Sheet>
   );
 }
 
 export function CatheterSheet({ day, catheters, now, onClose }: { day: PatientDay; catheters: CatheterView[]; now: Date; onClose: () => void }) {
+  const [saving, guard] = useSaveGuard();
   const [me] = useInitials();
   const active = activeCatheters(catheters, now);
   const [mode, setMode] = useState<'new' | 'replace'>(active.length ? 'replace' : 'new');
@@ -96,12 +98,13 @@ export function CatheterSheet({ day, catheters, now, onClose }: { day: PatientDa
       </div>
       {tried && err && <div className="err">{err}</div>}
       <MeLine />
-      <div className="actions"><button className="btn pri" disabled={!me} onClick={save}>Записать катетер</button></div>
+      <div className="actions"><button className="btn pri" disabled={!me || saving} onClick={guard(save)}>Записать катетер</button></div>
     </Sheet>
   );
 }
 
 export function CatheterRemoveSheet({ day, cath, now, onClose }: { day: PatientDay; cath: CatheterView; now: Date; onClose: () => void }) {
+  const [saving, guard] = useSaveGuard();
   const [me] = useInitials();
   const [at, setAt] = useState(localDT(now));
   const [reason, setReason] = useState('');
@@ -124,7 +127,7 @@ export function CatheterRemoveSheet({ day, cath, now, onClose }: { day: PatientD
       </div>
       {!isNaN(+new Date(at)) && new Date(at) < new Date(cath.placedAt) && <div className="err">Снятие раньше постановки</div>}
       <MeLine />
-      <div className="actions"><button className="btn pri" disabled={!ok} onClick={save}>Отметить снятие</button></div>
+      <div className="actions"><button className="btn pri" disabled={!ok || saving} onClick={guard(save)}>Отметить снятие</button></div>
     </Sheet>
   );
 }

@@ -7,7 +7,7 @@ import { cancelAnesthesia, applyReturn, fixAnesthesia, patientSnapshot, planAnes
 import { buildAnesthesias, STATE_LABEL, type AnesView } from '../core/anesthesia';
 import { anesthesiaBase, caseUrlPdf, openCaseUrl, startUrl, type ReturnImport } from '../core/anesLink';
 import { hhmm, ruDate } from '../core/day';
-import { Field, Sheet, useInitials } from './common';
+import { Field, Sheet, useInitials, useSaveGuard } from './common';
 import { MeLine, NeedInitials } from './sheets';
 
 function normTime(x: string): string { const d = x.replace(/\D/g, '').slice(0, 4); return d.length > 2 ? `${d.slice(0, d.length - 2)}:${d.slice(-2)}` : d; }
@@ -26,6 +26,7 @@ const Row = ({ k, v, warn }: { k: string; v: string; warn?: boolean }) => <div c
 
 /** Начать: показывает, что именно уйдёт в наркозную карту. Ничего не записывается, пока врач не нажмёт «Открыть наркозную карту». */
 export function AnesStartSheet({ day, patient, events, onClose }: { day: PatientDay; patient: Patient | undefined; events: MarkEvent[]; onClose: () => void }) {
+  const [saveBusy, saveBusyGuard] = useSaveGuard();
   const [me] = useInitials();
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
@@ -54,7 +55,7 @@ export function AnesStartSheet({ day, patient, events, onClose }: { day: Patient
       <NeedInitials />
       {err && <div className="err">{err}</div>}
       <MeLine />
-      <div className="actions"><button className="btn pri" disabled={!me || busy} onClick={run}>Открыть наркозную карту</button></div>
+      <div className="actions"><button className="btn pri" disabled={!me || busy || saveBusy} onClick={saveBusyGuard(run)}>Открыть наркозную карту</button></div>
       <div className="muted small" style={{ marginTop: 10 }}>Если карта не открылась как приложение: откройте иконку «Наркоз» — запрос появится в списке «Из ОРИТ» (нужна синхронизация на обоих приложениях).</div>
     </Sheet>
   );
@@ -128,6 +129,7 @@ export function AnesSheet({ day, events, anesId, onClose }: { day: PatientDay; e
 
 /** Возврат по ссылке из наркозной карты: сначала показываем, что будет записано; запись — только по кнопке. */
 export function AnesReturnSheet({ r, onClose }: { r: ReturnImport; onClose: () => void }) {
+  const [saving, guard] = useSaveGuard();
   const [me] = useInitials();
   const [err, setErr] = useState('');
   const day = useLiveQuery(() => db.days.get(r.day), [r.day]);
@@ -144,7 +146,7 @@ export function AnesReturnSheet({ r, onClose }: { r: ReturnImport; onClose: () =
       {day === undefined ? null : !day && <div className="banner neutral">Лист этого пациента не найден на этом устройстве. Дождитесь синхронизации и откройте ссылку ещё раз.</div>}
       <NeedInitials />{err && <div className="err">{err}</div>}<MeLine />
       <div className="actions">
-        <button className="btn pri" disabled={!me || !day} onClick={async () => { try { await applyReturn(r, me); onClose(); } catch (e) { setErr(e instanceof Error ? e.message : String(e)); } }}>Записать в лист</button>
+        <button className="btn pri" disabled={!me || !day || saving} onClick={guard(async () => { try { await applyReturn(r, me); onClose(); } catch (e) { setErr(e instanceof Error ? e.message : String(e)); } })}>Записать в лист</button>
         <button className="btn sec" onClick={onClose}>Не записывать</button>
       </div>
     </Sheet>

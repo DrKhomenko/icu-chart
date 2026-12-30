@@ -11,7 +11,7 @@ import { isEmptyValue, type MonValue } from '../core/carry';
 import { calcMap, makeBp } from '../core/vitals';
 import { eventSummary, scoreAssessment, type ScaleAssessment } from '../core/scales';
 import { answersForVoiceTotal, checkFieldsLabel, confirmFieldsLabel, parseVoice, voiceScaleDef, voiceScalesForSpecies, VOICE_ROWS, type VoiceResult, type VoiceScale } from '../core/voice';
-import { Field, Sheet, useInitials, useRefList } from './common';
+import { Field, Sheet, useInitials, useRefList, useSaveGuard } from './common';
 import { MeLine, NeedInitials } from './sheets';
 import { speechAvailable, startSpeech, type SpeechHandle } from './speech';
 
@@ -85,6 +85,7 @@ function useOverflowHint(ref: RefObject<HTMLDivElement | null>, on: boolean) {
 
 /** Голосовой ввод осмотра / переоценки: речь → поля → сверка → «Подтвердить». Прошлые значения не переносятся, ничего не пишется без подтверждения. */
 export function VoiceSheet({ day, slot, events, feedEvents, species, onClose, onBack }: { day: PatientDay; slot: number; events: MarkEvent[]; feedEvents?: MarkEvent[]; species?: string; onClose: () => void; onBack: () => void }) {
+  const [saveBusy, saveBusyGuard] = useSaveGuard();
   const [me] = useInitials();
   const norms = useLiveQuery(() => latestNorms(), []);
   const mucosaList = useRefList('mucosa'); const stoolL = useRefList('stool'); const vomitL = useRefList('vomit'); const mentalL = useRefList('mental');
@@ -375,9 +376,9 @@ export function VoiceSheet({ day, slot, events, feedEvents, species, onClose, on
           <MeLine />
           {!toSave.length && !scalesToSave.length && <div className="muted small">Нет ни одного значения для записи.</div>}
           {askOverride && slotBan && <div className="info" style={{ marginTop: 8 }}>Кормление запрещено с {hhmm(slotBan.time)}. Всё равно отметить? В записи останутся ваши инициалы и время.
-            <div className="actions"><button className="btn pri" disabled={!me} onClick={confirm}>Всё равно отметить</button><button className="btn sec" onClick={() => setAskOverride(false)}>Отмена</button></div></div>}
+            <div className="actions"><button className="btn pri" disabled={!me || saveBusy} onClick={saveBusyGuard(confirm)}>Всё равно отметить</button><button className="btn sec" onClick={() => setAskOverride(false)}>Отмена</button></div></div>}
           <div className="actions">
-            <button className="btn ok" disabled={!canConfirm} onClick={confirm}>{confirmFieldsLabel(toSave.length + scalesToSave.length)}</button>
+            <button className="btn ok" disabled={!canConfirm || saveBusy} onClick={saveBusyGuard(confirm)}>{confirmFieldsLabel(toSave.length + scalesToSave.length)}</button>
             {doubtful.length > 0 && <button type="button" className="vcheck" onClick={scrollFirst}>{checkFieldsLabel(doubtful.length)}</button>}
             <button className="btn sec" onClick={() => setStep('input')}>Назад к тексту</button>
           </div>

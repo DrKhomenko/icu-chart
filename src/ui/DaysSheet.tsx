@@ -5,13 +5,14 @@ import { countsText, emptyCounts, neighbors, siblingsSameDate, sortDaysNewest, t
 import { countDayRecords } from '../core/duplicates';
 import { plural } from '../core/compute';
 import { dayDisplayStart, dayKeyFor, nextDayKey, ruDate } from '../core/day';
-import { InitialsPicker, Sheet, useInitials, useNow } from './common';
+import { InitialsPicker, Sheet, useInitials, useNow, useSaveGuard } from './common';
 
 /** Список всех суток пациента: дата, день стационара и сколько в листе отметок, назначений и инфузий. */
 export function DaysSheet({ patient, days, currentId, counts, locked, onOpen, onClose }: {
   patient?: Patient; days: PatientDay[]; currentId: string; counts: Record<string, DayCounts>; locked: boolean;
   onOpen: (id: string) => void; onClose: () => void;
 }) {
+  const [saving, guard] = useSaveGuard();
   const now = useNow();
   const [me] = useInitials();
   const [dupDayId, setDupDayId] = useState<string | null>(null);
@@ -143,7 +144,7 @@ export function DaysSheet({ patient, days, currentId, counts, locked, onOpen, on
           )}
         </div>
       )}
-      {canCreate && <div className="actions"><button className="btn pri" onClick={() => void makeNext()}>Новые сутки</button></div>}
+      {canCreate && <div className="actions"><button className="btn pri" disabled={saving} onClick={guard(async () => { await makeNext(); })}>Новые сутки</button></div>}
     </Sheet>
   );
 }

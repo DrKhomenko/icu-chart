@@ -3,7 +3,7 @@ import { useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { addPhoto, db, livePhotos, voidPhoto, type Patient, type PatientDay, type Photo } from '../db/db';
 import { hhmm, hourLabel, SLOTS } from '../core/day';
-import { Field, InitialsPicker, Sheet, useInitials } from './common';
+import { Field, InitialsPicker, Sheet, useInitials, useSaveGuard } from './common';
 import { compressImage } from './photo';
 
 const when = (p: Photo) => `${new Date(p.time).toLocaleDateString('ru-RU', { day: '2-digit', month: '2-digit' })} ${hhmm(p.time)} · ${p.authorInitials}`;
@@ -29,6 +29,7 @@ function Viewer({ photo, onClose, onDeleted }: { photo: Photo; onClose: () => vo
 /** Фото пациента (scope «patient») или фото строки/часа листа с подписью, например «Рана». */
 export function PhotoSheet({ day, patient, scope, slot: slot0, caption: caption0, nowSlot, onClose }:
   { day: PatientDay; patient?: Patient; scope: 'patient' | 'row'; slot?: number; caption?: string; nowSlot: number | null; onClose: () => void }) {
+  const [saving, guard] = useSaveGuard();
   const [me] = useInitials();
   const [caption, setCaption] = useState(caption0 ?? '');
   const [slot, setSlot] = useState(slot0 ?? nowSlot ?? 0);
@@ -70,7 +71,7 @@ export function PhotoSheet({ day, patient, scope, slot: slot0, caption: caption0
         <img src={pending.thumb} alt="Предпросмотр" className="prev" />
         <div className="banner" role="alert">Перед сохранением проверьте снимок: на нём не должно быть наклеек, бирок и документов с данными владельца (ФИО, телефон, адрес).</div>
         {scope === 'row' && !caption.trim() && <div className="err">Укажите подпись</div>}
-        <div className="actions"><button className="btn pri" disabled={!ok} onClick={save}>Данных владельца на фото нет — сохранить</button><button className="btn sec" onClick={() => setPending(null)}>Другое фото</button></div>
+        <div className="actions"><button className="btn pri" disabled={!ok || saving} onClick={guard(save)}>Данных владельца на фото нет — сохранить</button><button className="btn sec" onClick={() => setPending(null)}>Другое фото</button></div>
       </div>}
       <div className="muted small" style={{ marginTop: 10 }}>Снимок сжимается на этом устройстве (до 1280 px) синхронизируется между устройствами и автоматически удаляется при выписке.</div>
       {view && <Viewer photo={view} onClose={() => setView(null)} onDeleted={() => setView(null)} />}

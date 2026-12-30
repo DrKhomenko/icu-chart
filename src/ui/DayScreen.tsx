@@ -24,7 +24,7 @@ import { DayNav, DaysSheet } from './DaysSheet';
 import { ScaleListCard, ScalePickSheet, ScaleSheet } from './scales';
 import { countsByDay, type DayCounts } from '../core/audit';
 import { buildPages, DayPrintView } from './print';
-import { useInitials, useNow, useRefList } from './common';
+import { useInitials, useNow, useRefList, useSaveGuard } from './common';
 import { clockNow, clockNowMs } from '../core/clock';
 import { isOffFormularyName, OFF_FORMULARY_LABEL } from '../core/formulary';
 import { rxVolume } from '../core/volume';
@@ -290,6 +290,8 @@ function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen, infViews, 
   const [manualWindow, setManualWindow] = useState<{ dayId: string; start: number } | null>(null);
   const anchor = nowSlot ?? (now.getHours() - DAY_START_HOUR + 24) % 24;
   const [showAllHours, setShowAllHours] = useState(false);
+  const [expandedCancelled, setExpandedCancelled] = useState<{ dayId: string; rx?: boolean; proc?: boolean }>({ dayId: day.id });
+  const cancelledOpen = (k: 'rx' | 'proc') => expandedCancelled.dayId === day.id && !!expandedCancelled[k];
   useEffect(() => { setShowAllHours(false); }, [day.id]);
   // Короткий День 1: клетки до часа создания скрыты, но индексы клеток остаются настоящими 0..23.
   const partial = dayDisplayStart(day.date, day.startSlot);
@@ -397,6 +399,76 @@ function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen, infViews, 
   const freqShort = (id: string) => rowFreqLabel(day.rowFreq[id]).short;
   const drugRxs = rxs.filter(r => !isProcedure(r));
   const procRxs = rxs.filter(isProcedure);
+  const drugRows = drugRxs.map(rx => {
+          const last = isMultiDayCourse(rx) && isLastCourseDay(rx, day.date, day.date);
+          const cnt = courseCounterText(rx, day.date, day.date);
+          const wchg = weightChanged(rx, weightKg);
+          const awaiting = !!rx.awaitingDoctorConfirm && !rx.cancelledAt;
+          return (
+          <div className={`gr ${last ? 'course-last' : ''} ${awaiting ? 'rx-awaiting' : ''}`} key={rx.id} data-row={`rx:${rx.id}`} data-rxdrug={rx.drug}>
+            <button className={`gl ${rx.cancelledAt ? 'cx' : ''}`} onClick={() => setOpen({ t: 'rx', rx })}>
+              <span className="n">{rx.drug}</span>
+              {(rx.ownerSupply || (!rx.ownerSupply && rx.billed) || awaiting) && (
+                <span className="rx-badges">
+                  {rx.ownerSupply ? <span className="pill own">Свой</span> : null}
+                  {!rx.ownerSupply && rx.billed ? <span className="pill billed">Списан</span> : null}
+                  {awaiting ? <span className="pill amber">{rx.needsReview ?? 'Ждёт врача'}</span> : null}
+                </span>
+              )}
+              {isOffFormularyName(rx.drug, drugs, rx) ? <span className="pill neutral">{OFF_FORMULARY_LABEL}</span> : null}
+              {cnt ? <span className="tag course-tag">{cnt}{last ? ' · последние сутки' : ''}</span> : null}
+              <span className="s rxl"><RxLine rx={rx} volume={(() => { const v = rxVolume(rx, weightKg, drugs.find(d => d.name.toLowerCase() === rx.drug.trim().toLowerCase())); return v?.ok ? v.text : null; })()} /></span>
+              {wchg ? <span className="pill amber course-wt">вес изменился — проверьте дозу</span> : null}
+            </button>
+            {(rx.freqKind === 'prn' || rx.freqKind === 'cri') && <div className="bandlab"><span className={rx.freqKind === 'cri' ? 'cri' : ''}>{rx.freqKind === 'cri' ? 'CRI — см. инфузию' : 'по требованию'}</span></div>}
+            {slots.map(i => {
+              const planned = rxSlots(rx, day.date).includes(i);
+              const kindx = rx.freqKind;
+              const t: Task = { kind: 'rx', rowId: rx.id, slot: i };
+              const st = stateOf(t, day, rxs, events, now, win);
+              const m = st === 'done' || st === 'skipped' ? events.filter(e => e.kind === 'rx' && e.rowId === rx.id && e.slot === i).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] : null;
+              return (
+                <button key={i} className={nc(i, kindx === 'cri' ? 'criband' : '')} disabled={kindx === 'cri' || (kindx !== 'prn' && !planned && st === 'none')} onClick={() => setOpen({ t: 'mark', task: t })} aria-label={`${rx.drug} ${hourLabel(i)}`}>
+                  <Dot st={st} />
+                  {m && <span className="sub">{m.authorInitials}</span>}
+                  {m && st === 'done' && <span className="sub">{hhmm(m.time)}</span>}
+                  {m && m.lateEntry && <span className="sub late-note">{lateEntryText(m).split(' · ').map((x, k) => <span key={k}>{x}</span>)}</span>}
+                </button>
+              );
+            })}
+          </div>
+        );});
+  const procRows = procRxs.map(rx => {
+          const last = isMultiDayCourse(rx) && isLastCourseDay(rx, day.date, day.date);
+          const cnt = courseCounterText(rx, day.date, day.date);
+          const tot = rx.trackVolume ? procTotalMl(rx.id, events) : 0;
+          const sub = [rx.route, rx.frequency, tot > 0 ? `всего ${formatProcMl(tot)}` : ''].filter(Boolean).join(' · ');
+          return (
+          <div className={`gr ${last ? 'course-last' : ''}`} key={rx.id} data-row={`proc:${rx.id}`} data-rxdrug={rx.drug}>
+            <button className={`gl ${rx.cancelledAt ? 'cx' : ''}`} onClick={() => setOpen({ t: 'proc', rx })}>
+              <span className="n">{rx.drug}</span>
+              {cnt ? <span className="tag course-tag">{cnt}{last ? ' · последние сутки' : ''}</span> : null}
+              {sub ? <span className="s rxl">{sub}</span> : null}
+            </button>
+            {rx.freqKind === 'prn' && <div className="bandlab"><span>по требованию</span></div>}
+            {slots.map(i => {
+              const planned = rxSlots(rx, day.date).includes(i);
+              const kindx = rx.freqKind;
+              const t: Task = { kind: 'rx', rowId: rx.id, slot: i };
+              const st = stateOf(t, day, rxs, events, now, win);
+              const m = st === 'done' || st === 'skipped' ? events.filter(e => e.kind === 'rx' && e.rowId === rx.id && e.slot === i).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] : null;
+              const ml = m && st === 'done' ? parseProcVolumeMl(m.value) : null;
+              return (
+                <button key={i} className={nc(i, ml != null ? 'txt' : '')} disabled={kindx !== 'prn' && !planned && st === 'none'} onClick={() => setOpen({ t: 'mark', task: t })} aria-label={`${rx.drug} ${hourLabel(i)}`}>
+                  {ml != null ? <span>{formatProcMl(ml)}</span> : <Dot st={st} />}
+                  {m && <span className="sub">{m.authorInitials}</span>}
+                  {m && st === 'done' && <span className="sub">{hhmm(m.time)}</span>}
+                  {m && m.lateEntry && <span className="sub late-note">{lateEntryText(m).split(' · ').map((x, k) => <span key={k}>{x}</span>)}</span>}
+                </button>
+              );
+            })}
+          </div>
+        );});
   return (
     <div className="grid-window" data-window={gridWindow} style={slots.length < 6 ? { '--n': slots.length } as React.CSSProperties : undefined}>
       <div className="grid-window-bar">
@@ -445,77 +517,23 @@ function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen, infViews, 
         ))}
         <div className="gr sec"><div className="gl" style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>Назначения<button className="add" style={{ fontSize: 22, lineHeight: 1, padding: '0 6px' }} aria-label="Добавить назначение" onClick={() => setOpen({ t: 'rx' })}>+</button></div>{slots.map(i => <div key={i} className={nc(i)} style={{ minHeight: 34 }} />)}</div>
         {drugRxs.length === 0 && <div className="gr"><button className="gl" onClick={() => setOpen({ t: 'rx' })}><span className="n add">+ Назначение</span></button>{slots.map(i => <div key={i} className={nc(i)} />)}</div>}
-        {drugRxs.map(rx => {
-          const last = isMultiDayCourse(rx) && isLastCourseDay(rx, day.date, day.date);
-          const cnt = courseCounterText(rx, day.date, day.date);
-          const wchg = weightChanged(rx, weightKg);
-          const awaiting = !!rx.awaitingDoctorConfirm && !rx.cancelledAt;
-          return (
-          <div className={`gr ${last ? 'course-last' : ''} ${awaiting ? 'rx-awaiting' : ''}`} key={rx.id} data-row={`rx:${rx.id}`} data-rxdrug={rx.drug}>
-            <button className={`gl ${rx.cancelledAt ? 'cx' : ''}`} onClick={() => setOpen({ t: 'rx', rx })}>
-              <span className="n">{rx.drug}</span>
-              {(rx.ownerSupply || (!rx.ownerSupply && rx.billed) || awaiting) && (
-                <span className="rx-badges">
-                  {rx.ownerSupply ? <span className="pill own">Свой</span> : null}
-                  {!rx.ownerSupply && rx.billed ? <span className="pill billed">Списан</span> : null}
-                  {awaiting ? <span className="pill amber">{rx.needsReview ?? 'Ждёт врача'}</span> : null}
-                </span>
-              )}
-              {isOffFormularyName(rx.drug, drugs, rx) ? <span className="pill neutral">{OFF_FORMULARY_LABEL}</span> : null}
-              {cnt ? <span className="tag course-tag">{cnt}{last ? ' · последние сутки' : ''}</span> : null}
-              <span className="s rxl"><RxLine rx={rx} volume={(() => { const v = rxVolume(rx, weightKg, drugs.find(d => d.name.toLowerCase() === rx.drug.trim().toLowerCase())); return v?.ok ? v.text : null; })()} /></span>
-              {wchg ? <span className="pill amber course-wt">вес изменился — проверьте дозу</span> : null}
-            </button>
-            {(rx.freqKind === 'prn' || rx.freqKind === 'cri') && <div className="bandlab"><span className={rx.freqKind === 'cri' ? 'cri' : ''}>{rx.freqKind === 'cri' ? 'CRI — см. инфузию' : 'по требованию'}</span></div>}
-            {slots.map(i => {
-              const planned = rxSlots(rx, day.date).includes(i);
-              const kindx = rx.freqKind;
-              const t: Task = { kind: 'rx', rowId: rx.id, slot: i };
-              const st = stateOf(t, day, rxs, events, now, win);
-              const m = st === 'done' || st === 'skipped' ? events.filter(e => e.kind === 'rx' && e.rowId === rx.id && e.slot === i).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] : null;
-              return (
-                <button key={i} className={nc(i, kindx === 'cri' ? 'criband' : '')} disabled={kindx === 'cri' || (kindx !== 'prn' && !planned && st === 'none')} onClick={() => setOpen({ t: 'mark', task: t })} aria-label={`${rx.drug} ${hourLabel(i)}`}>
-                  <Dot st={st} />
-                  {m && <span className="sub">{m.authorInitials}</span>}
-                  {m && st === 'done' && <span className="sub">{hhmm(m.time)}</span>}
-                  {m && m.lateEntry && <span className="sub late-note">{lateEntryText(m).split(' · ').map((x, k) => <span key={k}>{x}</span>)}</span>}
-                </button>
-              );
-            })}
-          </div>
-        );})}
+        {drugRows.filter((_, j) => !drugRxs[j].cancelledAt)}
+        {drugRxs.some(rx => rx.cancelledAt) && <div className="gr">
+          <button type="button" className="gl muted" aria-expanded={cancelledOpen('rx')} onClick={() => setExpandedCancelled({ ...(expandedCancelled.dayId === day.id ? expandedCancelled : {}), dayId: day.id, rx: !cancelledOpen('rx') })}>
+            <span className="n">Отменено: {drugRxs.filter(rx => rx.cancelledAt).length}</span>
+          </button>
+          {slots.map(i => <div key={i} className={nc(i)} />)}
+        </div>}
+        {cancelledOpen('rx') && drugRows.filter((_, j) => drugRxs[j].cancelledAt)}
         <div className="gr sec"><div className="gl" style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>Манипуляции<button className="add" disabled={locked} style={{ fontSize: 22, lineHeight: 1, padding: '0 6px' }} aria-label="Добавить манипуляцию" onClick={() => setOpen({ t: 'proc' })}>+</button></div>{slots.map(i => <div key={i} className={nc(i)} style={{ minHeight: 34 }} />)}</div>
-        {procRxs.map(rx => {
-          const last = isMultiDayCourse(rx) && isLastCourseDay(rx, day.date, day.date);
-          const cnt = courseCounterText(rx, day.date, day.date);
-          const tot = rx.trackVolume ? procTotalMl(rx.id, events) : 0;
-          const sub = [rx.route, rx.frequency, tot > 0 ? `всего ${formatProcMl(tot)}` : ''].filter(Boolean).join(' · ');
-          return (
-          <div className={`gr ${last ? 'course-last' : ''}`} key={rx.id} data-row={`proc:${rx.id}`} data-rxdrug={rx.drug}>
-            <button className={`gl ${rx.cancelledAt ? 'cx' : ''}`} onClick={() => setOpen({ t: 'proc', rx })}>
-              <span className="n">{rx.drug}</span>
-              {cnt ? <span className="tag course-tag">{cnt}{last ? ' · последние сутки' : ''}</span> : null}
-              {sub ? <span className="s rxl">{sub}</span> : null}
-            </button>
-            {rx.freqKind === 'prn' && <div className="bandlab"><span>по требованию</span></div>}
-            {slots.map(i => {
-              const planned = rxSlots(rx, day.date).includes(i);
-              const kindx = rx.freqKind;
-              const t: Task = { kind: 'rx', rowId: rx.id, slot: i };
-              const st = stateOf(t, day, rxs, events, now, win);
-              const m = st === 'done' || st === 'skipped' ? events.filter(e => e.kind === 'rx' && e.rowId === rx.id && e.slot === i).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] : null;
-              const ml = m && st === 'done' ? parseProcVolumeMl(m.value) : null;
-              return (
-                <button key={i} className={nc(i, ml != null ? 'txt' : '')} disabled={kindx !== 'prn' && !planned && st === 'none'} onClick={() => setOpen({ t: 'mark', task: t })} aria-label={`${rx.drug} ${hourLabel(i)}`}>
-                  {ml != null ? <span>{formatProcMl(ml)}</span> : <Dot st={st} />}
-                  {m && <span className="sub">{m.authorInitials}</span>}
-                  {m && st === 'done' && <span className="sub">{hhmm(m.time)}</span>}
-                  {m && m.lateEntry && <span className="sub late-note">{lateEntryText(m).split(' · ').map((x, k) => <span key={k}>{x}</span>)}</span>}
-                </button>
-              );
-            })}
-          </div>
-        );})}
+        {procRows.filter((_, j) => !procRxs[j].cancelledAt)}
+        {procRxs.some(rx => rx.cancelledAt) && <div className="gr">
+          <button type="button" className="gl muted" aria-expanded={cancelledOpen('proc')} onClick={() => setExpandedCancelled({ ...(expandedCancelled.dayId === day.id ? expandedCancelled : {}), dayId: day.id, proc: !cancelledOpen('proc') })}>
+            <span className="n">Отменено: {procRxs.filter(rx => rx.cancelledAt).length}</span>
+          </button>
+          {slots.map(i => <div key={i} className={nc(i)} />)}
+        </div>}
+        {cancelledOpen('proc') && procRows.filter((_, j) => procRxs[j].cancelledAt)}
         <div className="gr sec"><div className="gl" style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>Инфузии<button className="add" disabled={locked} style={{ fontSize: 22, lineHeight: 1, padding: '0 6px' }} aria-label="Начать инфузию" onClick={() => setOpen({ t: 'inf', infusionId: null })}>+</button></div>{slots.map(i => <div key={i} className={nc(i)} style={{ minHeight: 34 }} />)}</div>
         {infViews.length === 0 && <div className="gr"><button className="gl" disabled={locked} onClick={() => setOpen({ t: 'inf', infusionId: null })}><span className="n add">+ Инфузия</span></button>{slots.map(i => <div key={i} className={nc(i)} />)}</div>}
         {(day.plannedInfusions ?? []).map(pi => <div className="gr" key={pi.id}><button className="gl" disabled={locked} onClick={() => setOpen({ t: 'inf', infusionId: null, prefill: pi })}><span className="n">{pi.solution || '—'}</span><span className={pi.needsReview ? 'pill amber' : 'pill notice'}>{pi.needsReview ?? 'перенесено'}</span></button>{slots.map(i => <div key={i} className={nc(i)} />)}</div>)}
@@ -746,6 +764,7 @@ function BillingCard({ day, rxs, locked, setOpen }: { day: PatientDay; rxs: Pres
 
 /** Карточка «Инфузии»: список, одно касание «Пауза / Возобновить», итог объёма за сутки по каждой и общий (для баланса жидкости). */
 function InfusionsCard({ day, views, events, now, weightKg, locked, setOpen }: { day: PatientDay; views: InfusionView[]; events: MarkEvent[]; now: Date; weightKg: number | null; locked: boolean; setOpen: (o: Open) => void }) {
+  const [saveBusy, saveBusyGuard] = useSaveGuard();
   const [me] = useInitials();
   const from = dayStart(day.date).getTime(), to = from + 24 * 3600000;
   const totals = views.map(v => infusionTotal(v, from, to, now.getTime(), weightKg));
@@ -795,7 +814,7 @@ function InfusionsCard({ day, views, events, now, weightKg, locked, setOpen }: {
               <b className="tot">{t.ml != null ? `${fmtMl(t.ml)} мл` : '—'}{t.needsWeight ? <small className="muted">нужен вес</small> : t.notVolume && t.ml == null ? <small className="muted">{cur.rateUnit}</small> : null}</b>
             </button>
             {!locked && v.stoppedMs == null && (
-              <button className={`inf-quick ${v.pausedMs != null ? 'resume' : ''}`} onClick={() => togglePause(v)}>
+              <button className={`inf-quick ${v.pausedMs != null ? 'resume' : ''}`} disabled={saveBusy} onClick={saveBusyGuard(async () => { await togglePause(v); })}>
                 {v.pausedMs != null ? 'Возобновить' : 'Пауза'}
               </button>
             )}

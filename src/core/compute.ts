@@ -6,9 +6,7 @@ import { MON_ROWS } from './rows';
 import { overdueOrders } from './orders';
 
 export function rxSlots(rx: Prescription, dayKey: string): number[] {
-  if (!rx.cancelledAt) return rx.slots;
-  const c = new Date(rx.cancelledAt).getTime();
-  return rx.slots.filter(s => slotStart(dayKey, s).getTime() < c);
+  return rx.cancelledAt ? [] : rx.slots;
 }
 export function monSlots(day: PatientDay, rowId: string): number[] {
   const f = day.rowFreq[rowId] ?? (rowId === 'appetite' ? day.rowFreq['feeding'] : undefined); // кратность убранной строки «Кормление»
