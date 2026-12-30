@@ -1,5 +1,5 @@
 import type { Table } from 'dexie';
-import { db as defaultDb, markRaw, nowIso, uuid, deviceId, type IcuDbType } from '../db/db';
+import { db as defaultDb, markRaw, markRemoteSync, nowIso, uuid, deviceId, type IcuDbType } from '../db/db';
 import { SYNC_TABLES, cursorBack, decideMerge, fromRemote, keyOf, normalizeRemote, remoteVersion, stampMs, toRemote, isNetworkError, isStorageError, storageErrorDetail, needsRelogin, SyncHttpError, SyncStepError, type Row, type SyncTable, type RemoteRow } from './core';
 import type { SyncClient } from './client';
 
@@ -146,6 +146,7 @@ export async function syncOnce(client: SyncClient, cursor: string | null, d: Icu
     }
     const applyTx = (list: RemoteRow[]) => d.transaction('rw', [...SYNC_TABLES.map(t => tbl(d, t)), d.syncSent], async () => {
       markRaw();
+      markRemoteSync();
       let p = 0, c = 0;
       for (const r of list) { const x = await applyRow(d, r); p += x.pulled; c += x.conflict; }
       return { p, c };

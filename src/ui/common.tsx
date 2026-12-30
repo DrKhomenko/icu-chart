@@ -2,6 +2,7 @@ import { activeStaff } from '../core/lists';
 import { clockNow, onClockChange } from '../core/clock';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { DraftBar, useBackGuard, useSheetDraft } from './draftUi';
+import { SheetDraftNotify, SheetWriteError } from './FailedWrites';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { getCurrentInitials, getInitialsList, REF_FALLBACK, refList, setCurrentInitials, setInitialsList, type RefKind, type RefMap } from '../db/db';
 
@@ -47,7 +48,9 @@ export function Sheet({ title, onClose, children, right, wide, className, draft 
       <div ref={ref} className={['sheet', wide ? 'wide' : '', className].filter(Boolean).join(' ')} role="dialog" aria-label={title} onClick={e => e.stopPropagation()}>
         <div className="sh"><h2>{title}</h2><div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>{right}<button className="link" onClick={onClose}>Закрыть</button></div></div>
         {d.offer && <DraftBar t={d.offer.t} pending onContinue={() => void d.cont()} onDelete={d.del} />}
+        <SheetDraftNotify />
         {children}
+        <SheetWriteError rootRef={ref} title={title} />
       </div>
     </div>
   );

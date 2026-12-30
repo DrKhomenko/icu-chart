@@ -833,3 +833,10 @@ input,select,textarea{font-size:16px}
   }
   :where(a[href]) { display:inline-flex; align-items:center; }
 }
+
+.failed-write-inline{position:sticky;bottom:0;z-index:5;margin-top:12px;padding:12px;border:1.5px solid var(--amber);border-radius:12px;background:var(--card);color:var(--txt);display:flex;flex-direction:column;gap:8px;font-size:16px}
+.failed-write-list{padding:14px;background:var(--card);color:var(--txt);border:1.5px solid var(--amber);border-radius:14px;font-size:16px}
+.failed-write-floating{position:fixed;z-index:60;left:50%;transform:translateX(-50%);bottom:calc(12px + env(safe-area-inset-bottom));width:min(560px,calc(100vw - 24px));max-height:50vh;overflow:auto;box-shadow:0 -4px 24px rgba(0,0,0,.25)}
+.failed-write-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.failed-write-list ul{list-style:none;margin:8px 0;padding:0}
+.failed-write-list li{padding:8px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}

@@ -3,7 +3,7 @@ import { PatientList } from './PatientList';
 import { DayScreen } from './DayScreen';
 import { BoardScreen, HandoverScreen, PlanScreen } from './board';
 import { Field, InitialsPicker, Sheet, useInitials } from './common';
-import { getDefaultWindow, seedApprovedReference, setDefaultWindow } from '../db/db';
+import { getDefaultWindow, reportStorageError, seedApprovedReference, setDefaultWindow } from '../db/db';
 import { NormsSheet } from './NormsSheet';
 import { ApprovedOffer, ReferenceSheet } from './ReferenceSheet';
 import { APPROVED_FILE, approvedText } from '../core/approved';
@@ -13,6 +13,7 @@ import { LabOcrLogSheet } from './LabOcrLogSheet';
 import { BackupSection } from './BackupSection';
 import { BackupBanner } from './BackupBanner';
 import { StorageNotice, SyncIndicator, SyncSection } from './SyncSection';
+import { FailedWritesPanel } from './FailedWrites';
 import { startAutoSync } from '../sync/run';
 import { BrandAbout } from './brand';
 import { AnesReturnSheet } from './AnesthesiaSheets';
@@ -47,14 +48,14 @@ function FullscreenToggle() {
 }
 
 export function App() {
-  const [dayId, setDayId] = useState<string | null>(() => sessionStorage.getItem('icu.open'));
+  const [dayId, setDayId] = useState<string | null>(() => { try { return sessionStorage.getItem('icu.open'); } catch { return null; } });
   const [home, setHome] = useState<'list' | 'board' | 'handover' | 'plan'>('list');
   const [me] = useInitials();
   const [sheet, setSheet] = useState<'' | 'me' | 'settings' | 'norms' | 'ref' | 'lists' | 'approved' | 'audit' | 'ocrlog'>('');
-  const [theme, setTheme] = useState(() => localStorage.getItem('icu.theme') || 'light');
+  const [theme, setTheme] = useState(() => { try { return localStorage.getItem('icu.theme') || 'light'; } catch { return 'light'; } });
   const [win, setWin] = useState(() => String(getDefaultWindow() ?? ''));
-  useEffect(() => { applyTheme(theme); localStorage.setItem('icu.theme', theme); }, [theme]);
-  useEffect(() => { if (dayId) sessionStorage.setItem('icu.open', dayId); else sessionStorage.removeItem('icu.open'); }, [dayId]);
+  useEffect(() => { applyTheme(theme); try { localStorage.setItem('icu.theme', theme); } catch (e) { reportStorageError(e); } }, [theme]);
+  useEffect(() => { try { if (dayId) sessionStorage.setItem('icu.open', dayId); else sessionStorage.removeItem('icu.open'); } catch (e) { reportStorageError(e); } }, [dayId]);
   const [ret, setRet] = useState<ReturnImport | null>(() => parseReturn(location.hash));
   useEffect(() => { const f = () => { const r = parseReturn(location.hash); if (r) setRet(r); }; addEventListener('hashchange', f); return () => removeEventListener('hashchange', f); }, []);
   const closeRet = () => { setRet(null); history.replaceState(null, '', location.pathname + location.search); };
@@ -78,6 +79,7 @@ export function App() {
   return (
     <>
       <StorageNotice initial />
+      <FailedWritesPanel />
       <BackupBanner />
       {dayId
         ? <DayScreen target={target && target.dayId === dayId ? target : null} dayId={dayId} onBack={() => { setDayId(null); setTarget(null); }} onOpen={setDayId} topRight={topRight} />

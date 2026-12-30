@@ -14,6 +14,7 @@ import { clockIso, clockNow, clockNowMs } from '../core/clock';
 import { diffNorms, emptyNorms, flagsFor, groupOf, type Flag, type NormSet, type NormsData } from '../core/norms';
 import { SYNC_TABLES, stampMs, isStorageError, storageErrorDetail } from '../sync/core';
 import { setStorageDetail } from '../sync/bus';
+import { currentReplay, currentWriteContext, getFailedWrites, recordFailedWrite, recordSuccessfulWrite, replaceFailedOps, replayFailedWrite, type FailedOp, type WriteContext } from './failedWrites';
 import { notifyLocalChange } from '../sync/bus';
 import { isWard, type WardId } from '../core/ward';
 import { isPlannedPatient, type PatientAdmissionStatus } from '../core/patientMeta';
@@ -194,19 +195,46 @@ export const db = new IcuDb();
 export function reportStorageError(e: unknown): void {
   if (isStorageError(e)) setStorageDetail(storageErrorDetail(e) || 'QuotaExceededError');
 }
+type Capture = { id: string | null };
+type TrackedTx = { ops: FailedOp[]; context: WriteContext | null; replay: string | null; failed: boolean; remote: boolean; capture?: Capture };
+type DexieCapture = { icuCapture?: Capture; icuDry?: FailedOp[]; icuRemote?: boolean; parent?: DexieCapture | null } | null;
+function dexieTx(): DexieCapture { return Dexie.currentTransaction as unknown as DexieCapture; }
+function txFlag<K extends 'icuCapture' | 'icuDry' | 'icuRemote'>(k: K): NonNullable<DexieCapture>[K] | undefined {
+  let t = dexieTx();
+  while (t) { if (t[k]) return t[k]; t = t.parent ?? null; }
+  return undefined;
+}
+const trackedTx = new WeakMap<object, TrackedTx>();
+const dryTx = new WeakSet<object>();
+const clinicalTables = new Set<string>(SYNC_TABLES);
+
 // Любое чтение или запись, упёршиеся в диск, видны пользователю; сама ошибка передаётся дальше.
 db.use({
   stack: 'dbcore',
   level: -1,
   create(down) {
     const watch = <T,>(p: Promise<T>): Promise<T> => p.then(undefined, (e: unknown) => { reportStorageError(e); throw e; });
+    const fail = (tr: TrackedTx | undefined, e: unknown) => {
+      reportStorageError(e);
+      if (!tr || tr.remote || tr.failed || !isStorageError(e)) return;
+      tr.failed = true;
+      const id = recordFailedWrite(tr.ops, tr.context, tr.replay);
+      if (tr.capture) tr.capture.id = id;
+    };
     return {
       transaction(stores, mode, options) {
         try {
           const tx = down.transaction(stores, mode, options);
           if (mode === 'readwrite') {
             const native = tx as unknown as IDBTransaction;
-            native.addEventListener?.('abort', () => reportStorageError(native.error));
+            const replay = currentReplay();
+            const tr: TrackedTx = { ops: [], context: currentWriteContext(), replay, failed: false, remote: false };
+            trackedTx.set(tx, tr);
+            native.addEventListener?.('abort', () => { if (!dryTx.has(tx)) fail(tr, native.error); });
+            native.addEventListener?.('complete', () => {
+              if (!tr.failed && !tr.remote && tr.ops.length) recordSuccessfulWrite(tr.ops, tr.context, tr.replay);
+              tr.ops = [];
+            });
           }
           return tx;
         } catch (e) { reportStorageError(e); throw e; }
@@ -220,21 +248,138 @@ db.use({
           query: req => watch(t.query(req)),
           openCursor: req => watch(t.openCursor(req)),
           count: req => watch(t.count(req)),
-          mutate: req => watch(t.mutate(req)).then(res => {
-            if (res.numFailures) Object.values(res.failures).forEach(reportStorageError);
-            return res;
-          }),
+          mutate: req => {
+            const dry = txFlag('icuDry');
+            if (dry) {
+              if (req.trans) dryTx.add(req.trans);
+              if (req.type === 'add' || req.type === 'put') dry.push({ table: name, type: req.type, values: [...req.values] });
+              else if (req.type === 'delete') dry.push({ table: name, type: 'delete', keys: [...req.keys] });
+              else if (req.type === 'deleteRange') dry.push({ table: name, type: 'deleteRange', range: req.range });
+              const results = req.type === 'add' || req.type === 'put' ? req.values.map(v => v.id) : [];
+              return Dexie.Promise.resolve({ numFailures: 0, failures: {}, lastResult: results[results.length - 1], results });
+            }
+            const tr = clinicalTables.has(name) && req.trans ? trackedTx.get(req.trans) : undefined;
+            if (tr && (tr.context || tr.replay || typeof document === 'undefined')) {
+              tr.capture = txFlag('icuCapture');
+              if (txFlag('icuRemote')) tr.remote = true;
+              if (!tr.remote) {
+                if (req.type === 'add' || req.type === 'put') tr.ops.push({ table: name, type: req.type, values: [...req.values] });
+                else if (req.type === 'delete') tr.ops.push({ table: name, type: 'delete', keys: [...req.keys] });
+                else if (req.type === 'deleteRange') tr.ops.push({ table: name, type: 'deleteRange', range: req.range });
+              }
+            }
+            // No user action: still allow the persistent diagnostic warning.
+            let p: ReturnType<typeof t.mutate>;
+            try { p = t.mutate(req); }
+            catch (e) { fail(tr, e); throw e; }
+            return p.then(res => {
+              if (res.numFailures) Object.values(res.failures).forEach(e => fail(tr, e));
+              return res;
+            }, (e: unknown) => { fail(tr, e); throw e; });
+          },
         };
       },
     };
   },
 });
+// Если явная транзакция оборвалась на первой записи, собираем остальные её действия без записи в базу.
+const originalTransaction = db.transaction.bind(db) as (...args: any[]) => any;
+(db as any).transaction = function (...args: any[]) {
+  const scope = args[args.length - 1];
+  if (typeof scope !== 'function' || !String(args[0]).startsWith('rw') || Dexie.currentTransaction || currentReplay()) {
+    return originalTransaction(...args);
+  }
+  const capture: Capture = { id: null };
+  const isAsync = Object.prototype.toString.call(scope) === '[object AsyncFunction]';
+  // Dexie различает async-функции; сохраняем тип исходного обработчика.
+  const wrapped = isAsync
+    ? async (tx: any) => { tx.icuCapture = capture; return await scope(tx); }
+    : (tx: any) => { tx.icuCapture = capture; return scope(tx); };
+  const result = originalTransaction(...args.slice(0, -1), wrapped);
+  return result.catch(async (e: unknown) => {
+    if (isStorageError(e)) {
+      // Событие abort может прийти после отклонения промиса.
+      await new Promise(r => setTimeout(r, 0));
+      if (capture.id) {
+        const dry: FailedOp[] = [];
+        const stop = {};
+        try {
+          await originalTransaction(...args.slice(0, -1), async (tx: any) => {
+            tx.icuDry = dry;
+            await scope(tx);
+            throw stop;
+          });
+        } catch { /* пробная транзакция всегда отменяется */ }
+        const id = capture.id;
+        if (dry.length && dry.every(o => clinicalTables.has(o.table))) replaceFailedOps(id, dry, true);
+        else replaceFailedOps(id, getFailedWrites().find(d => d.id === id)?.ops ?? [], false);
+      }
+    }
+    throw e;
+  });
+};
+
 export type IcuDbType = IcuDb;
 
 /** Метка времени правки: у каждой записи таблиц синхронизации при создании и при любой правке обновляется updatedAt (не меньше прежней +1 мс).
  *  Транзакции синхронизации и импорта помечаются icuRaw — в них метки приходят готовыми и не переписываются. */
 type RawTrans = { icuRaw?: boolean } | null | undefined;
 export const markRaw = () => { const t = Dexie.currentTransaction as unknown as RawTrans; if (t) t.icuRaw = true; };
+export const markRemoteSync = () => { const t = Dexie.currentTransaction as unknown as { icuRemote?: boolean } | null; if (t) t.icuRemote = true; };
+
+/** Повторная запись сохранённого черновика после освобождения места. Конфликт не перезаписывает карту. */
+export async function retryFailedWrite(id: string): Promise<void> {
+  await replayFailedWrite(id, async d => {
+    if (d.incomplete) throw new Error('Черновик сохранён не полностью. Откройте исходное окно и восстановите введённые значения.');
+    const names = [...new Set(d.ops.map(o => o.table))];
+    if (names.some(n => !clinicalTables.has(n))) throw new Error('Неизвестная таблица в черновике');
+    const tables = [...new Set([...names, 'days', 'prescriptions'])].map(n => db.table(n));
+    const conflict = () => new Error('В карте уже есть другая или более новая запись. Черновик оставлен, данные карты не изменены.');
+    await db.transaction('rw', tables, async () => {
+      markRaw();
+      for (const o of d.ops) {
+        const t = db.table(o.table);
+        if (o.type === 'add' || o.type === 'put') {
+          for (const v of o.values) {
+            const existing = await t.get(v.id);
+            if (existing && JSON.stringify(existing) === JSON.stringify(v)) continue;
+            if (o.table === 'events' || o.table === 'prescriptions') {
+              const day = v.patientDayId ? await db.days.get(v.patientDayId) : undefined;
+              if (day?.closedAt) throw new Error(CLOSED_ERR);
+            }
+            if (o.type === 'add' && existing) throw conflict();
+            if (existing && stampMs(existing) > stampMs(v as never)) throw conflict();
+            if (o.table === 'events' && o.type === 'add') {
+              if (v.kind === 'rx' && v.status !== 'void') {
+                const rx = await db.prescriptions.get(v.rowId);
+                if (rx?.awaitingDoctorConfirm) throw new Error(AWAITING_DOCTOR_ERR);
+              }
+              if (v.kind === 'mon') {
+                const prev = await db.events.where('[patientDayId+kind]').equals([v.patientDayId, 'mon']).toArray();
+                if (prev.some(e => e.rowId === v.rowId && e.slot === v.slot && e.createdAt >= v.createdAt)) throw conflict();
+              }
+              if (v.kind === 'weight') {
+                const prev = await db.events.where('[patientDayId+kind]').equals([v.patientDayId, 'weight']).toArray();
+                if (prev.some(e => e.createdAt >= v.createdAt && e.id !== v.id)) throw conflict();
+              }
+            }
+            if (o.type === 'add') await t.add(v); else await t.put(v);
+          }
+        } else if (o.type === 'delete') {
+          for (const k of o.keys) {
+            const existing = await t.get(k);
+            if (existing && stampMs(existing) > d.t) throw conflict();
+            await t.delete(k);
+          }
+        } else {
+          throw new Error('Этот черновик нельзя сохранить автоматически. Данные остались в списке несохранённых.');
+        }
+      }
+    });
+    notifyLocalChange();
+  });
+}
+
 export function installStampHooks(d: IcuDb) {
   for (const name of SYNC_TABLES) {
     const t = (d as unknown as Record<string, Table<Record<string, unknown>, string>>)[name];
@@ -566,13 +711,27 @@ export async function updateWithLog<T extends { id: string }>(table: Table<T, st
 }
 
 // Инициалы ассистента хранятся только на этом устройстве.
-export function getInitialsList(): string[] { try { return JSON.parse(localStorage.getItem('icu.initials') || '[]'); } catch { return []; } }
-export function setInitialsList(l: string[]) { localStorage.setItem('icu.initials', JSON.stringify(l)); }
-export function getCurrentInitials(): string { try { return localStorage.getItem('icu.me') || ''; } catch { return ''; } }
-export function setCurrentInitials(s: string) { localStorage.setItem('icu.me', s); }
+const preferenceMem = new Map<string, string | null>();
+function savePreference(k: string, v: string | null) {
+  try {
+    if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v);
+    preferenceMem.delete(k);
+  } catch (e) {
+    preferenceMem.set(k, v);
+    reportStorageError(e);
+  }
+}
+function readPreference(k: string): string | null {
+  if (preferenceMem.has(k)) return preferenceMem.get(k) ?? null;
+  return localStorage.getItem(k);
+}
+export function getInitialsList(): string[] { try { return JSON.parse(readPreference('icu.initials') || '[]'); } catch { return []; } }
+export function setInitialsList(l: string[]) { savePreference('icu.initials', JSON.stringify(l)); }
+export function getCurrentInitials(): string { try { return readPreference('icu.me') || ''; } catch { return ''; } }
+export function setCurrentInitials(s: string) { savePreference('icu.me', s); }
 /** Окно выполнения по умолчанию, мин. Пусто — весь час клетки. */
-export function getDefaultWindow(): number | null { try { const v = localStorage.getItem('icu.windowMin'); return v ? Number(v) || null : null; } catch { return null; } }
-export function setDefaultWindow(v: number | null) { if (v) localStorage.setItem('icu.windowMin', String(v)); else localStorage.removeItem('icu.windowMin'); }
+export function getDefaultWindow(): number | null { try { const v = readPreference('icu.windowMin'); return v ? Number(v) || null : null; } catch { return null; } }
+export function setDefaultWindow(v: number | null) { savePreference('icu.windowMin', v ? String(v) : null); }
 
 export async function latestNorms(): Promise<NormSet | undefined> { return db.normSets.orderBy('version').last(); }
 /** Любая правка норм — новая версия целиком (старые версии не меняются); изменения идут в журнал. null — менять нечего. */

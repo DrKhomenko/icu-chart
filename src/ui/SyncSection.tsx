@@ -1,7 +1,8 @@
 import { clockNowMs } from '../core/clock';
 import { Component, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { db, reportStorageError } from '../db/db';
-import { getStorageDetail, getUnsavedSyncError, subscribeFaults, type RuntimeSyncError } from '../sync/bus';
+import { getStorageDetail, getUnsavedSyncError, restoreStorageDetail, setStorageDetail, subscribeFaults, type RuntimeSyncError } from '../sync/bus';
+import { useFailedWrites } from './FailedWrites';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { getSyncSettings, type SyncSettings } from '../db/syncSettings';
 import { countPending } from '../sync/engine';
@@ -43,6 +44,17 @@ function StorageScreen({ detail }: { detail: string }) {
   </main>;
 }
 
+/** Проверка при запуске: нехватка места могла остаться с прошлого сеанса. */
+export async function checkStorageSpace(): Promise<void> {
+  try {
+    if (typeof navigator === 'undefined' || !navigator.storage?.estimate) return;
+    const { usage, quota } = await navigator.storage.estimate();
+    if (typeof usage === 'number' && typeof quota === 'number' && quota > 0 && quota - usage <= Math.max(64 * 1024, quota * 0.05)) {
+      setStorageDetail('QuotaExceededError: ' + usage + ' / ' + quota);
+    }
+  } catch { /* оценка недоступна; ошибка записи всё равно будет показана */ }
+}
+
 /** Предупреждение о диске видно и тогда, когда база не открылась и настройки недоступны. */
 export function StorageNotice({ initial = false }: { initial?: boolean }) {
   const { disk } = useFaults();
@@ -51,6 +63,10 @@ export function StorageNotice({ initial = false }: { initial?: boolean }) {
     let alive = true;
     const rejected = (e: PromiseRejectionEvent) => reportStorageError(e.reason);
     window.addEventListener('unhandledrejection', rejected);
+    if (initial) {
+      restoreStorageDetail();
+      void checkStorageSpace();
+    }
     if (initial) void db.open().catch(e => {
       reportStorageError(e);
       if (alive && isStorageError(e)) setFailedOpen(true);
@@ -291,9 +307,11 @@ export function SyncIndicator() {
     return () => { alive = false; if (t) clearTimeout(t); off1(); off2(); document.removeEventListener('visibilitychange', vis); };
   }, [open, failed]);
 
+  const unsavedWrites = useFailedWrites();
   const lamp: ReturnType<typeof syncLamp> = disk != null ? { color: 'red', label: 'Нет места на диске' } : syncLamp(s, online, clockNowMs());
   const canSync = !!s?.enabled && !!s?.refreshToken?.trim();
-  const warning = failed && pending > 0 ? `Не отправлено: ${ruRecords(pending)}` : disk != null ? 'Нет места на диске' : '';
+  const unsent = failed && pending > 0 ? 'Не отправлено: ' + ruRecords(pending) : disk != null && unsavedWrites.length === 0 ? 'Нет места на диске' : '';
+  const warning = [unsavedWrites.length > 0 ? 'Не сохранено: ' + unsavedWrites.length : '', unsent].filter(Boolean).join(' · ');
 
   return (
     <>
@@ -312,6 +330,7 @@ export function SyncIndicator() {
             <div className="muted small" style={{ marginTop: 6 }}>
               Последний обмен: <b>{fmtSyncTime(s?.lastOkAt, nowMs)}</b>
             </div>
+            {unsavedWrites.length > 0 && <div style={{ marginTop: 6 }}><b>Не сохранено: {unsavedWrites.length}</b></div>}
             {pending > 0 && <div style={{ marginTop: 6 }}><b>Не отправлено: {ruRecords(pending)}</b></div>}
             {s?.lastError && (isStorageError(s.lastError) || isStorageError(s.lastErrorTech)
               ? <div className="sync-reason"><ErrorInfo text={s.lastError} tech={s.lastErrorTech} /></div>
