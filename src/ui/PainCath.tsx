@@ -84,7 +84,7 @@ export function CatheterSheet({ day, catheters, now, onClose }: { day: PatientDa
       </div>
       {mode === 'replace' && active.length > 0 && <div className="info" style={{ marginBottom: 10 }}>
         <div className="small muted" style={{ marginBottom: 6 }}>Будет отмечен снятым (причина «замена»):</div>
-        {active.map(c => <label key={c.id} style={{ display: 'flex', gap: 8, alignItems: 'center', minHeight: 36 }}><input type="radio" style={{ width: 'auto' }} checked={replaceId === c.id} onChange={() => setReplaceId(c.id)} />{catheterLine(c, now)}</label>)}
+        {active.map(c => <label key={c.id} style={{ display: 'flex', gap: 8, alignItems: 'center', minHeight: 44 }}><input type="radio" style={{ width: 'auto' }} checked={replaceId === c.id} onChange={() => setReplaceId(c.id)} />{catheterLine(c, now)}</label>)}
       </div>}
       <div className="fields">
         <div className="field"><label>Дата и время постановки</label><input type="datetime-local" value={f.at} onChange={e => setF({ ...f, at: e.target.value })} /></div>

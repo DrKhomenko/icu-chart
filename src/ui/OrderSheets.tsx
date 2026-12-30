@@ -25,7 +25,7 @@ export function OrderCell({ o, st, more }: { o: OrderView; st: CellState; more?:
   const t = orderCellText(o, st);
   return (
     <span className={`oc ${st} ${st === 'done' && t.note ? 'off' : ''}`} title={`${orderTypeOf(o.type).label} · ${ORDER_STATE_LABEL[st]}`}>
-      {st === 'overdue' && <b className="bang">!</b>}
+      {st === 'overdue' && <b className="bang">⏱</b>}
       <span className="w">{t.main}</span>
       {t.sub ? <span className="s">{t.sub}</span> : null}
       {t.pencil ? <svg className="pen" viewBox="0 0 24 24" aria-label="заметка" role="img"><path d="M4 20l1-4L16 5l3 3L8 19z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M14 7l3 3" stroke="currentColor" stroke-width="2"/></svg> : null}
@@ -61,7 +61,7 @@ export function HourMenu({ slot, events, now, win, onQuick, onOrder, onPain, onM
         {here.map(o => { const st = orderState(o, now, win); return (
           <button key={o.id} className="orow" onClick={() => onOpenOrder(o.id)}>
             <span><b>{orderTypeOf(o.type).label}</b>{o.note ? <small className="muted"> · {o.note}</small> : null}</span>
-            <span className="muted">{hm(o.plannedAt)} · {ORDER_STATE_LABEL[st]}</span>
+            <span className={st === 'overdue' ? 'sum-late' : 'muted'}>{st === 'overdue' ? '⏱ ' : ''}{hm(o.plannedAt)} · {ORDER_STATE_LABEL[st]}</span>
           </button>); })}
       </div>}
     </Sheet>
@@ -123,7 +123,7 @@ export function OrderSheet({ day, orderId, events, now, win, onOpen, onClose }: 
       {siblings.length > 0 && <div className="seg" style={{ marginBottom: 10 }}>
         {[o, ...siblings].map(x => <button key={x.id} className={x.id === o.id ? 'on' : ''} onClick={() => onOpen(x.id)}>{hm(x.plannedAt)}</button>)}
       </div>}
-      <div style={{ marginBottom: 12 }}><b style={{ fontSize: 20 }}>{ORDER_STATE_LABEL[st] ? upper(ORDER_STATE_LABEL[st]) : 'Отменено'}</b></div>
+      <div style={{ marginBottom: 12 }}><b className={st === 'overdue' ? 'sum-late' : undefined} style={{ fontSize: 20 }}>{ORDER_STATE_LABEL[st] ? (st === 'overdue' ? '⏱ ' : '') + upper(ORDER_STATE_LABEL[st]) : 'Отменено'}</b></div>
       <div className="info">
         <div>Назначено на <b>{hm(o.plannedAt)}</b>{o.note ? <> · {o.note}</> : null}</div>
         <div className="muted small">Назначил: <b style={{ color: 'var(--txt)' }}>{o.orderedBy}</b> · {stamp(o.orderedAt, o.plannedAt)}</div>

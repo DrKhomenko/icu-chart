@@ -139,7 +139,7 @@ export function SyncSection() {
 
   const st = syncStatus(s, running, online, pending);
   const signedIn = !!s.refreshToken?.trim();
-  const colors: Record<SyncTone, string> = { mut: 'var(--mut)', amber: 'var(--amber)', blue: 'var(--blue)', red: 'var(--red)', green: 'var(--green)' };
+  const colors: Record<SyncTone, string> = { mut: 'var(--mut)', amber: 'var(--mut)', blue: 'var(--blue)', red: 'var(--txt)', green: 'var(--green)' };
 
   const doSignIn = async () => {
     setBusy(true); setMsg(null);
@@ -224,7 +224,7 @@ export function SyncSection() {
 
 export type LampColor = 'green' | 'amber' | 'red';
 
-/** Цвет индикатора в шапке: зелёный < 2 мин, жёлтый 2–5 мин, красный > 5 мин / ошибка / офлайн / не настроена. */
+/** Цвет индикатора в шапке: зелёный < 1 мин, жёлтый 1–5 мин, красный > 5 мин / ошибка / офлайн / не настроена. */
 export function syncLamp(s: SyncSettings | null, online: boolean, nowMs: number): { color: LampColor; label: string } {
   if (!s || !s.refreshToken?.trim() || !s.enabled) return { color: 'red', label: 'Синхронизация не настроена' };
   if (s.needsLogin) return { color: 'red', label: 'Нужен повторный вход' };
@@ -233,7 +233,7 @@ export function syncLamp(s: SyncSettings | null, online: boolean, nowMs: number)
   if (!s.lastOkAt) return { color: 'red', label: 'Ещё не синхронизировано' };
   const age = nowMs - Date.parse(s.lastOkAt);
   if (!Number.isFinite(age) || age > 5 * 60_000) return { color: 'red', label: 'Более 5 мин без обмена' };
-  if (age >= 2 * 60_000) return { color: 'amber', label: 'Более 2 мин назад' };
+  if (age >= 60_000) return { color: 'amber', label: 'Более 1 мин назад' };
   return { color: 'green', label: 'Синхронизировано' };
 }
 
@@ -265,7 +265,7 @@ export function SyncIndicator() {
     const vis = () => {
       if (iv) clearInterval(iv);
       iv = undefined;
-      if (!document.hidden) { tick(); iv = setInterval(tick, 60_000); }
+      if (!document.hidden) { tick(); iv = setInterval(tick, 10_000); }
     };
     vis();
     const off = onSyncChange(() => { setRunning(isSyncRunning()); if (!document.hidden) tick(); });

@@ -49,7 +49,7 @@ function NormsEditor({ sets, me, onClose }: { sets: import('../core/norms').Norm
           <Field label="Дата утверждения" type="date" value={gn.approvedOn} onChange={v => setMeta('approvedOn', v)} wide />
         </div>
       </div>
-      <div className="muted small" style={{ marginTop: 10 }}>Пустая граница не проверяется. Значение за границей показывается коричневым с ↑ или ↓; красный остаётся только для просроченных назначений, тяжесть пациента не меняется.</div>
+      <div className="muted small" style={{ marginTop: 10 }}>Пустая граница не проверяется. Значение за границей показывается коричневым с ↑ или ↓; просроченные назначения отмечаются тёмно-синим с «⏱», тяжесть пациента не меняется.</div>
       {err && <div className="err">{err}</div>}
       {sets.length > 0 && <div style={{ marginTop: 8 }}><button className="link" onClick={() => setHist(!hist)}>{hist ? 'Скрыть версии' : `Версии (${sets.length})`}</button>
         {hist && <div className="log">{sets.map(s => <div key={s.id}><b>v{s.version}</b> · {ruDate(ymd(new Date(s.createdAt)))} {hhmm(s.createdAt)} · {s.authorInitials}</div>)}</div>}</div>}

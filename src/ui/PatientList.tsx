@@ -116,7 +116,7 @@ export function PatientList({ onOpen, onBoard, onPlan, topRight }: { onOpen: (id
               </button>
               {last!.date > today ? (
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-                  <span className="pill amber">Лист с 12:00</span>
+                  <span className="pill notice">Лист с 12:00</span>
                   <button type="button" className="btn sec" style={{ minHeight: 44, padding: '0 14px', fontSize: 15 }} onClick={async () => {
                     try {
                       setOpenNowError(null);
@@ -131,9 +131,9 @@ export function PatientList({ onOpen, onBoard, onPlan, topRight }: { onOpen: (id
               {(() => { const live = matchAnesthesiaForPatient(anesCases, p); return live ? <AnesthesiaLiveBanner c={live} compact onView={() => setViewAnes(live)} /> : null; })()}
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
                 <button className={`sevbtn sev-${severityOf(last) || 'none'}`} onClick={() => setSevDay(last!.id)}>{severityOf(last) ? `Тяжесть: ${severityLabel(severityOf(last)).toLowerCase()}` : 'Тяжесть: не задана'}</button>
-                {!hasW && <span className="pill amber">Нет веса на эти сутки</span>}
+                {!hasW && <span className="pill notice">Нет веса на эти сутки</span>}
                 {last!.date < today && <button className="link" onClick={async () => { let k = last!.date; while (k < today) k = nextDayKey(k); onOpen((await createNextDay(last!, k)).id); }}>Новые сутки</button>}
-                {last!.date > today ? null : planned ? <button className="pill amber" onClick={() => onOpen(planned.id)}>План с 12:00 ›</button>
+                {last!.date > today ? null : planned ? <button className="pill notice" onClick={() => onOpen(planned.id)}>План с 12:00 ›</button>
                   : last!.date === today && <button className="link" onClick={async () => onOpen((await createNextDay(last!, plan)).id)}>План с 12:00</button>}
                 {(() => { const href = normalizePhoneHref(p.ownerPhone); return href ? <a className="phone-chip" href={href} onClick={e => e.stopPropagation()}>📞 {p.ownerPhone}</a> : null; })()}
                 <button className="dayslink" onClick={() => setDaysOf(p.id)}>Все сутки ({days.length})</button>
@@ -147,7 +147,7 @@ export function PatientList({ onOpen, onBoard, onPlan, topRight }: { onOpen: (id
             {foundPlanned.map(({ p, days, last }) => (
               <div key={p.id} className="card pcard planned">
                 <button style={{ textAlign: 'left' }} onClick={() => onOpen(last!.id)}>
-                  <div className="row1"><b>{p.name || 'Без клички'}</b><span className="muted">{p.species}</span><span className="pill amber" style={{ marginLeft: 'auto' }}>Запланирован</span></div>
+                  <div className="row1"><b>{p.name || 'Без клички'}</b><span className="muted">{p.species}</span><span className="pill notice" style={{ marginLeft: 'auto' }}>Запланирован</span></div>
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 6 }}>
                     {p.code && <span className="tag">{p.code}</span>}
                     {p.ownerName && <span className="tag">{p.ownerName}</span>}
@@ -156,7 +156,7 @@ export function PatientList({ onOpen, onBoard, onPlan, topRight }: { onOpen: (id
                   {last!.problems && <div className="muted" style={{ marginTop: 6, fontSize: 15 }}>{last!.problems}</div>}
                 </button>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-                  <button className="btn pri" style={{ minHeight: 36, padding: '0 14px', fontSize: 14 }} onClick={() => void updateWithLog(db.patients, 'пациент', last!.id, p, { status: 'active' }, me)}>Поступил в ОРИТ</button>
+                  <button className="btn pri" style={{ minHeight: 44, padding: '0 14px', fontSize: 14 }} onClick={() => void updateWithLog(db.patients, 'пациент', last!.id, p, { status: 'active' }, me)}>Поступил в ОРИТ</button>
                   {(() => { const href = normalizePhoneHref(p.ownerPhone); return href ? <a className="phone-chip" href={href} onClick={e => e.stopPropagation()}>📞 {p.ownerPhone}</a> : null; })()}
                   <button className="dayslink" onClick={() => setDaysOf(p.id)}>Все сутки ({days.length})</button>
                 </div>

@@ -29,7 +29,7 @@ export function AuditSheet({ onOpen, onClose }: { onOpen: (id: string) => void; 
         <div>Записей инфузий: <b>{r.infEvents}</b></div>
         <div>Фото: <b>{r.photos}</b></div>
       </div>
-      {flags ? <div className="info" style={{ marginTop: 10, borderLeft: '4px solid var(--amber)' }}>
+      {flags ? <div className="info" style={{ marginTop: 10, borderLeft: '4px solid var(--line2)' }}>
         {r.orphanEvents.length + r.orphanRxs.length + r.orphanInfs.length + r.orphanPhotos.length > 0 &&
           <div>Сироты: отметок {r.orphanEvents.length}, назначений {r.orphanRxs.length}, инфузий {r.orphanInfs.length}, фото {r.orphanPhotos.length}</div>}
         {r.duplicateDays.length > 0 && <div>Два или больше листа на одну дату у одного пациента: {r.duplicateDays.length}</div>}

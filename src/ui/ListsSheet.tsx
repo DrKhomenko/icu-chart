@@ -128,7 +128,7 @@ function Editor({ k, saved, onDone }: { k: Key; saved: unknown[]; onDone: (msg: 
           </div>; })()}
           {k === 'mucosa' && (() => { const d = x as Mucosa; return <div className="fields">
             <Field label="Описание" value={d.name} onChange={v => upd(i, { name: v })} />
-            <div className="field"><label>Цвет плашки</label><input type="color" value={d.color} onChange={e => upd(i, { color: e.target.value.toUpperCase() })} style={{ height: 32 }} /></div>
+            <div className="field"><label>Цвет плашки</label><input type="color" value={d.color} onChange={e => upd(i, { color: e.target.value.toUpperCase() })} style={{ height: 44 }} /></div>
           </div>; })()}
 
           {k === 'frequencies' && (() => { const d = x as Freq; const num = (v: string) => { const t = v.replace(',', '.').trim(); return t && isFinite(Number(t)) ? Number(t) : null; };

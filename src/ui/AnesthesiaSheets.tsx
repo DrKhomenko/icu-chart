@@ -49,7 +49,7 @@ export function AnesStartSheet({ day, patient, events, onClose }: { day: Patient
         {snap.allergies && <div className="kv wide att"><span>Аллергии</span><b>{snap.allergies}</b></div>}
         {snap.owner && <Row k="Владелец" v={snap.owner} />}
       </div>
-      {!snap.weightKg && <div className="banner">Вес в листе не записан — в наркозной карте его нужно внести.</div>}
+      {!snap.weightKg && <div className="banner neutral">Вес в листе не записан — в наркозной карте его нужно внести.</div>}
       <div className="muted small" style={{ marginTop: 8 }}>Вес в наркозной карте всё равно подтверждается врачом.</div>
       <NeedInitials />
       {err && <div className="err">{err}</div>}
@@ -83,7 +83,7 @@ export function AnesSheet({ day, events, anesId, onClose }: { day: PatientDay; e
         {v.startAt && <div>Конец: <b>{v.endAt ? stamp(v.endAt, ref) : 'идёт'}</b></div>}
         {v.procedure && <div style={{ marginTop: 6 }}>Процедура: <b>{v.procedure}</b></div>}
         {v.caseNumber && <div className="muted small" style={{ marginTop: 6 }}>Наркозная карта № {v.caseNumber}</div>}
-        {v.endAt && v.startAt && v.endAt.getTime() < v.startAt.getTime() && <div className="banner">Конец раньше начала — проверьте время.</div>}
+        {v.endAt && v.startAt && v.endAt.getTime() < v.startAt.getTime() && <div className="banner neutral">Конец раньше начала — проверьте время.</div>}
       </div>
       <div className="actions" style={{ flexWrap: 'wrap' }}>
         {v.caseId
@@ -114,7 +114,7 @@ export function AnesSheet({ day, events, anesId, onClose }: { day: PatientDay; e
         <div className="muted small" style={{ marginTop: 6 }}>Наркозная карта не меняется. Запись остаётся в истории, полосу можно вернуть.</div>
       </div>}
       {v.state === 'cancelled' && <div style={{ marginTop: 14 }}>
-        <div className="banner">Убрана из листа{v.cancelBy ? ` · ${v.cancelBy}` : ''}{v.cancelReason ? ` · ${v.cancelReason}` : ''}</div>
+        <div className="banner neutral">Убрана из листа{v.cancelBy ? ` · ${v.cancelBy}` : ''}{v.cancelReason ? ` · ${v.cancelReason}` : ''}</div>
         <NeedInitials />{err && <div className="err">{err}</div>}
         <div className="actions"><button className="btn sec" disabled={!me} onClick={() => run(() => restoreAnesthesia(v, { by: me }))}>Вернуть полосу</button></div>
       </div>}
@@ -141,7 +141,7 @@ export function AnesReturnSheet({ r, onClose }: { r: ReturnImport; onClose: () =
         {r.procedure && <div style={{ marginTop: 6 }}>Процедура: <b>{r.procedure}</b></div>}
         {r.caseNumber && <div className="muted small" style={{ marginTop: 6 }}>Наркозная карта № {r.caseNumber}</div>}
       </div>
-      {day === undefined ? null : !day && <div className="banner">Лист этого пациента не найден на этом устройстве. Дождитесь синхронизации и откройте ссылку ещё раз.</div>}
+      {day === undefined ? null : !day && <div className="banner neutral">Лист этого пациента не найден на этом устройстве. Дождитесь синхронизации и откройте ссылку ещё раз.</div>}
       <NeedInitials />{err && <div className="err">{err}</div>}<MeLine />
       <div className="actions">
         <button className="btn pri" disabled={!me || !day} onClick={async () => { try { await applyReturn(r, me); onClose(); } catch (e) { setErr(e instanceof Error ? e.message : String(e)); } }}>Записать в лист</button>

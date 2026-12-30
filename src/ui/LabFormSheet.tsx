@@ -411,7 +411,7 @@ export function LabFormSheet({
               <button
                 type="button"
                 className={curV === 'Положительный' ? 'btn pri' : 'btn sec'}
-                style={{ minHeight: 44, minWidth: 64, fontSize: 14, ...(curV === 'Положительный' ? { background: '#b45309', borderColor: '#b45309' } : {}) }}
+                style={{ minHeight: 44, minWidth: 64, fontSize: 14, ...(curV === 'Положительный' ? { background: '#b3261e', borderColor: '#b3261e', color: '#fff' } : {}) }}
                 onClick={() => setVal(pathogen.code, curV === 'Положительный' ? '' : 'Положительный')}
               >
                 Пол

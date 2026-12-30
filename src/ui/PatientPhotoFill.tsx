@@ -107,7 +107,7 @@ export function PatientPhotoFill({
               value={paste}
               onChange={e => setPaste(e.target.value)}
               placeholder={'Кличка: Барсик\nВид: кот\nВладелец: Иванов И.И.\nТел: +7 978 ...'}
-              style={{ fontSize: 15 }}
+              style={{ fontSize: 16 }}
             />
           </div>
           <div style={{ display: 'flex', gap: 8 }}>

@@ -91,7 +91,7 @@ export function EnoteExportSheet({ model, prevModel = null, now = new Date(), da
           {showText && (
             <div style={{ marginTop: 10 }}>
               <textarea value={dayText} readOnly rows={14} spellCheck={false}
-                style={{ width: '100%', boxSizing: 'border-box', fontSize: 15, lineHeight: 1.45, fontFamily: 'inherit' }} aria-label="Текст смены для E-note" />
+                style={{ width: '100%', boxSizing: 'border-box', fontSize: 16, lineHeight: 1.45, fontFamily: 'inherit' }} aria-label="Текст смены для E-note" />
               <div style={{ marginTop: 6 }}>
                 <button type="button" className="link" onClick={async () => setStatus((await copyText(dayText)) ? 'Скопировано ✓' : 'Не удалось — выделите текст вручную')}>Скопировать текст</button>
               </div>
@@ -190,7 +190,7 @@ function HalfDayDraft({ date, now, model, rxs, events, infEvents, prevEvents, pr
       </div>
       {showText && (
         <textarea value={shown} onChange={e => setText(e.target.value)} rows={12} spellCheck={false}
-          style={{ width: '100%', boxSizing: 'border-box', fontSize: 15, lineHeight: 1.45, fontFamily: 'inherit', marginTop: 8 }} aria-label="Черновик списания за смену" />
+          style={{ width: '100%', boxSizing: 'border-box', fontSize: 16, lineHeight: 1.45, fontFamily: 'inherit', marginTop: 8 }} aria-label="Черновик списания за смену" />
       )}
     </div>
   );

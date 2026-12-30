@@ -49,7 +49,7 @@ export function BackupSection() {
       </div>
       <input ref={input} type="file" accept="application/json,.json" style={{ display: 'none' }} onChange={e => { void pick(e.target.files?.[0]); e.target.value = ''; }} />
       <div className="muted small" style={{ marginTop: 6 }}>{last ? `Последняя копия на этом устройстве: ${fmt(last)}` : 'На этом устройстве копии ещё не делали'}</div>
-      {msg && <div className="info" role="status" style={{ marginTop: 8, borderLeft: `4px solid ${msg.ok ? 'var(--green)' : 'var(--red)'}` }}>{msg.text}</div>}
+      {msg && <div className="info" role="status" style={{ marginTop: 8, borderLeft: `4px solid ${msg.ok ? 'var(--green)' : 'var(--txt)'}` }}>{msg.text}</div>}
       {pv && (
         <div className="info" style={{ marginTop: 8 }} aria-label="Предпросмотр восстановления">
           <div><b>{pv.name}</b></div>

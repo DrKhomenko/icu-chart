@@ -78,8 +78,8 @@ export function StaffDirectory({ saved, onDone }: { saved: Staff[]; onDone: (msg
               <input value={draft.initials} autoCapitalize="characters" onChange={e => { setManual(true); set({ initials: key(e.target.value) }); }} />
               <button className="btn sec" onClick={pick} disabled={!draft.fullName.trim()}>Подобрать</button>
             </div>
-            {owner && <div className="banner" style={{ marginTop: 8 }}>{initialsTakenText(ini, owner)}. Сохранить нельзя — выберите другие.</div>}
-            {!owner && !ini && draft.fullName.trim() && <div className="banner" style={{ marginTop: 8 }}>Укажите инициалы.</div>}
+            {owner && <div className="banner neutral" style={{ marginTop: 8 }}>{initialsTakenText(ini, owner)}. Сохранить нельзя — выберите другие.</div>}
+            {!owner && !ini && draft.fullName.trim() && <div className="banner neutral" style={{ marginTop: 8 }}>Укажите инициалы.</div>}
             {!owner && ini && baseOwner && !manual && <div className="muted small" style={{ marginTop: 6 }}>«{base}» уже заняты ({baseOwner.fullName.trim() || baseOwner.initials}{baseOwner.archived ? ', в архиве' : ''}) — предложили «{ini}»</div>}
           </div>
           <Field label="Должность" value={draft.role} onChange={v => set({ role: v })} wide />
@@ -94,8 +94,8 @@ export function StaffDirectory({ saved, onDone }: { saved: Staff[]; onDone: (msg
             <button className="btn sec" onClick={() => set({ archived: !draft.archived })}>{draft.archived ? 'В архиве — вернуть в работу' : 'Работает — перевести в архив'}</button>
           </div>}
         </div>
-        {errs.length > 0 && <div className="info" style={{ borderLeft: '4px solid var(--amber)', marginTop: 10 }}>{errs.map((e, i) => <div key={i}>{e}</div>)}</div>}
-        {!me && <div style={{ marginTop: 12 }}><div className="banner" style={{ marginBottom: 8 }}>Выберите, кто вносит</div><InitialsPicker compact /></div>}
+        {errs.length > 0 && <div className="info" style={{ borderLeft: '4px solid var(--line2)', marginTop: 10 }}>{errs.map((e, i) => <div key={i}>{e}</div>)}</div>}
+        {!me && <div style={{ marginTop: 12 }}><div className="banner neutral" style={{ marginBottom: 8 }}>Выберите, кто вносит</div><InitialsPicker compact /></div>}
         <div className="actions"><button className="btn pri" disabled={blocked || !me} onClick={saveCard}>Сохранить</button></div>
       </div>
     );

@@ -63,7 +63,7 @@ function BoardCard({ r, anes, alerts = [], onOpen, onViewAnes }: { r: ReturnType
         <div className="row1">
           <b>{r.name}</b>
           <span className="muted">{r.species}</span>
-          {r.planned ? <span className="pill amber" style={{ marginLeft: 'auto' }}>Запланирован</span>
+          {r.planned ? <span className="pill notice" style={{ marginLeft: 'auto' }}>Запланирован</span>
             : r.overdue > 0 && <span className="ovd" style={{ marginLeft: 'auto' }}><b>⏱ {r.overdue} просрочено</b></span>}
           {!r.planned && <span className="tag" style={{ marginLeft: r.overdue > 0 ? 8 : 'auto' }}>{r.severityText}</span>}
           {r.feedBan && <span className="tag feedban-tag">{r.feedBan}</span>}
@@ -209,7 +209,7 @@ function HandoverCard({ row, onOpen }: { row: BoardPatient; me: string; onOpen: 
         <div className="handover-block">
           <div className="muted">Просрочено и пропущено за эти сутки (12:00–11:00)</div>
           <ul>
-            {row.overdueList.map((x, i) => <li key={'o' + i}>! просрочено · {x.time} · {x.label}</li>)}
+            {row.overdueList.map((x, i) => <li key={'o' + i}><span className="sum-late" style={{ whiteSpace: 'normal' }}>⏱ просрочено · {x.time} · {x.label}</span></li>)}
             {row.skipped.map((x, i) => <li key={'s' + i}>! пропущено · {x.time} · {x.label}{x.author ? ` · ${x.author}` : ''}</li>)}
           </ul>
         </div>

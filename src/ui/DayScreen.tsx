@@ -60,10 +60,10 @@ export type Open =
   | { t: 'fluids'; step?: number } | { t: 'pain'; slot?: number } | { t: 'cath' } | { t: 'cathRemove'; id: string }
   | null;
 
-/** mon — замер: просрочка только красным контуром, без заливки и «!». Красная заливка с «!» — только у назначений. */
+/** Просроченное назначение или замер: тёмно-синий кружок с «⏱». */
 export function Dot({ st, small, mon }: { st: CellState; small?: boolean; mon?: boolean }) {
   if (st === 'none') return null;
-  const ch = st === 'done' ? '✓' : st === 'overdue' ? (mon ? '' : '!') : st === 'skipped' ? '–' : '';
+  const ch = st === 'done' ? '✓' : st === 'overdue' ? '⏱' : st === 'skipped' ? '–' : '';
   return <span className={`dot ${st} ${small ? 'sm' : ''} ${mon ? 'mon' : ''}`}>{small ? '' : ch}</span>;
 }
 
@@ -181,10 +181,10 @@ export function DayScreen({ dayId, onBack, onOpen, topRight, target }: { dayId: 
           {isPlannedPatient(patient) && (
             <div className="planned-bar">
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                <span className="pill amber">Запланирован</span>
+                <span className="pill notice">Запланирован</span>
                 <span className="muted small">Пациент ещё не поступил в ОРИТ</span>
               </div>
-              <button className="btn pri" style={{ minHeight: 36, padding: '0 14px', fontSize: 14 }} onClick={() => patient && void updateWithLog(db.patients, 'пациент', day.id, patient, { status: 'active' }, me)}>Поступил в ОРИТ</button>
+              <button className="btn pri" style={{ minHeight: 44, padding: '0 14px', fontSize: 14 }} onClick={() => patient && void updateWithLog(db.patients, 'пациент', day.id, patient, { status: 'active' }, me)}>Поступил в ОРИТ</button>
             </div>
           )}
           <div className="head" style={{ marginTop: 12 }}>
@@ -193,7 +193,7 @@ export function DayScreen({ dayId, onBack, onOpen, topRight, target }: { dayId: 
             <div className="kv"><span>День стационара</span><b>{day.hospitalDay || '—'}</b></div>
             <div className="kv"><span>Статус</span><b>{day.status || '—'}</b></div>
             <div className="kv"><span>Тяжесть</span><b>{severityLabel(severityOf(day))}</b>
-              {!w && <button className="pill amber" onClick={() => setOpen({ t: 'weight' })}>Нет веса на эти сутки</button>}</div>
+              {!w && <button className="pill notice" onClick={() => setOpen({ t: 'weight' })}>Нет веса на эти сутки</button>}</div>
             <div className="kv"><span>Группа норм</span><b>{groupLabel(groupOf(day, patient?.species))}</b></div>
             <div className="kv"><span>Код</span><b>{patient?.code || '—'}</b></div>
             {patient?.ownerName?.trim() && <div className="kv"><span>Владелец</span><b>{patient.ownerName}</b></div>}
@@ -224,7 +224,7 @@ export function DayScreen({ dayId, onBack, onOpen, topRight, target }: { dayId: 
             {(!locked || anesActive) && <button className="link" type="button" onClick={() => setOpen(anesActive ? { t: 'anes', id: anesActive.id } : { t: 'anesStart' })}>{anesButtonLabel(anesActive)}</button>}
             <button className="link" type="button" onClick={onPrint} aria-label="Печать или сохранить как PDF">PDF</button>
             <button className="link" type="button" onClick={() => setEnote(true)}>В E-note</button>
-            {!outcome && <button className="link" style={{ color: 'var(--red)' }} onClick={() => setOpen({ t: 'outcome' })}>Исход…</button>}</div>
+            {!outcome && <button className="link" style={{ color: 'var(--txt)' }} onClick={() => setOpen({ t: 'outcome' })}>Исход…</button>}</div>
         </div>
         </>}
         {outcome && <button className="closedbar" onClick={() => setOpen({ t: 'outcome' })}>
@@ -240,7 +240,7 @@ export function DayScreen({ dayId, onBack, onOpen, topRight, target }: { dayId: 
         <div className="legend">
           <span><Dot st="planned" small />запланировано</span><span><Dot st="due" small />пора</span><span><Dot st="overdue" />назначение просрочено</span><span><Dot st="overdue" mon />замер просрочен</span>
           <span><i className="lg-anes" aria-hidden="true" />анестезия</span><span><Dot st="done" small />сделано</span><span><Dot st="skipped" small />пропущено с причиной</span>
-          <span className="lgrow"><b className="lg-t">Разовые:</b><span><span className="lg-oc planned" />назначено</span><span><span className="lg-oc due" />пора</span><span><b className="lg-bang">!</b> просрочено</span><span><span className="lg-oc done" />выполнено</span><span><svg className="lg-pen" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-4L16 5l3 3L8 19z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M14 7l3 3" stroke="currentColor" stroke-width="2"/></svg>не выполнено, заметка</span></span>
+          <span className="lgrow"><b className="lg-t">Разовые:</b><span><span className="lg-oc planned" />назначено</span><span><span className="lg-oc due" />пора</span><span><b className="lg-bang">⏱</b> просрочено</span><span><span className="lg-oc done" />выполнено</span><span><svg className="lg-pen" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-4L16 5l3 3L8 19z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M14 7l3 3" stroke="currentColor" stroke-width="2"/></svg>не выполнено, заметка</span></span>
           <span>серым — перенесено с прошлого часа · * — МАД вручную · касание часа — ввод</span>
         </div>
 
@@ -401,7 +401,7 @@ function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen, infViews, 
     <div className="grid-window" data-window={gridWindow} style={slots.length < 6 ? { '--n': slots.length } as React.CSSProperties : undefined}>
       <div className="grid-window-bar">
         {partial && <span className="day1-start">
-          <span className="pill amber">{ruDateShort(partial.date)} · с {String(partial.hour).padStart(2, '0')}:00 до 12:00</span>
+          <span className="pill notice">{ruDateShort(partial.date)} · с {String(partial.hour).padStart(2, '0')}:00 до 12:00</span>
           <button type="button" className="btn sec" aria-pressed={showAllHours} onClick={() => setShowAllHours(v => !v)}>{showAllHours ? `Свернуть до ${String(partial.hour).padStart(2, '0')}:00` : 'Показать все 24 ч'}</button>
         </span>}
         <span className="zoomseg" role="group" aria-label="Окно сетки">
@@ -518,7 +518,7 @@ function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen, infViews, 
         );})}
         <div className="gr sec"><div className="gl" style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>Инфузии<button className="add" disabled={locked} style={{ fontSize: 22, lineHeight: 1, padding: '0 6px' }} aria-label="Начать инфузию" onClick={() => setOpen({ t: 'inf', infusionId: null })}>+</button></div>{slots.map(i => <div key={i} className={nc(i)} style={{ minHeight: 34 }} />)}</div>
         {infViews.length === 0 && <div className="gr"><button className="gl" disabled={locked} onClick={() => setOpen({ t: 'inf', infusionId: null })}><span className="n add">+ Инфузия</span></button>{slots.map(i => <div key={i} className={nc(i)} />)}</div>}
-        {(day.plannedInfusions ?? []).map(pi => <div className="gr" key={pi.id}><button className="gl" disabled={locked} onClick={() => setOpen({ t: 'inf', infusionId: null, prefill: pi })}><span className="n">{pi.solution || '—'}</span><span className="pill amber">{pi.needsReview ?? 'перенесено'}</span></button>{slots.map(i => <div key={i} className={nc(i)} />)}</div>)}
+        {(day.plannedInfusions ?? []).map(pi => <div className="gr" key={pi.id}><button className="gl" disabled={locked} onClick={() => setOpen({ t: 'inf', infusionId: null, prefill: pi })}><span className="n">{pi.solution || '—'}</span><span className={pi.needsReview ? 'pill amber' : 'pill notice'}>{pi.needsReview ?? 'перенесено'}</span></button>{slots.map(i => <div key={i} className={nc(i)} />)}</div>)}
         {infViews.map(v => <InfLane key={v.infusionId} v={v} day={day} now={now} weightKg={weightKg} win={win} rateOrders={infRateOrders.filter(o => o.infusionId === v.infusionId)} nc={nc} slots={slots} setOpen={setOpen} />)}
         <div className="gr" data-row="lab:labs"><button className="gl" disabled={locked} onClick={() => setOpen({ t: 'orderNew', slot: nowSlot ?? 0, type: 'labs' })} aria-label="Анализы — назначить забор"><span className="n">Анализы</span><span className="s">название — назначить забор · час — запись</span></button>
           {slots.map(i => {
@@ -596,7 +596,7 @@ function Sheets(p: { catheters: CatheterView[]; anesEvents: MarkEvent[]; outcome
 }
 
 export function RxLine({ rx, volume }: { rx: RxLike; volume?: string | null }) {
-  return <>{rxParts(rx).map((p, i) => <span key={i}>{i > 0 ? ' · ' : null}{p.kind === 'nodose' ? <span className="pill amber">нет дозы</span> : p.text}</span>)}{volume ? <b className="vol"> · {volume}</b> : null}</>;
+  return <>{rxParts(rx).map((p, i) => <span key={i}>{i > 0 ? ' · ' : null}{p.kind === 'nodose' ? <span className="pill notice">нет дозы</span> : p.text}</span>)}{volume ? <b className="vol"> · {volume}</b> : null}</>;
 }
 
 function MucosaCell({ v, list }: { v: MonValue | null; list: readonly Mucosa[] }) {
@@ -670,7 +670,7 @@ function InfLane({ v, day, now, weightKg, win, rateOrders, nc, slots, setOpen }:
               title={`Плановая смена скорости в ${hhmm(plan.plannedAt)}: ${infRateMarkerText(plan)}`}
               aria-label={`План ${infRateMarkerText(plan)} в ${hourLabel(i)}`}
             >
-              {infRateMarkerText(plan)}
+              {st === 'overdue' ? '⏱ ' : ''}{infRateMarkerText(plan)}
             </button>
           </div>
         );
@@ -772,7 +772,7 @@ function InfusionsCard({ day, views, events, now, weightKg, locked, setOpen }: {
   return (
     <div className="card" style={{ textAlign: 'left' }}>
       <div className="h" style={{ margin: '0 0 8px' }}><span>Инфузии</span><button className="link" disabled={locked} onClick={() => setOpen({ t: 'inf', infusionId: null })}>+ Начать</button></div>
-      {(day.plannedInfusions ?? []).map(pi => <div key={pi.id} className="infrow-wrap"><button className="infrow" disabled={locked} onClick={() => setOpen({ t: 'inf', infusionId: null, prefill: pi })}><span><b>{pi.solution || '—'}</b><small className="muted">{[pi.rate, pi.rateUnit].filter(Boolean).join(' ')}{pi.additives ? ' · ' + pi.additives : ''} · не запущена</small></span><span className="pill amber">{pi.needsReview ?? 'перенесено'}</span></button>{!locked && <button className="inf-quick" onClick={() => void updateWithLog(db.days, 'сутки', day.id, day, { plannedInfusions: day.plannedInfusions!.filter(x => x.id !== pi.id) }, me || '—')}>Убрать</button>}</div>)}
+      {(day.plannedInfusions ?? []).map(pi => <div key={pi.id} className="infrow-wrap"><button className="infrow" disabled={locked} onClick={() => setOpen({ t: 'inf', infusionId: null, prefill: pi })}><span><b>{pi.solution || '—'}</b><small className="muted">{[pi.rate, pi.rateUnit].filter(Boolean).join(' ')}{pi.additives ? ' · ' + pi.additives : ''} · не запущена</small></span><span className={pi.needsReview ? 'pill amber' : 'pill notice'}>{pi.needsReview ?? 'перенесено'}</span></button>{!locked && <button className="inf-quick" onClick={() => void updateWithLog(db.days, 'сутки', day.id, day, { plannedInfusions: day.plannedInfusions!.filter(x => x.id !== pi.id) }, me || '—')}>Убрать</button>}</div>)}
       {views.length === 0 && !(day.plannedInfusions ?? []).length && <div className="muted">Инфузий нет</div>}
       {views.map((v, i) => {
         const cur = v.current ?? v.lastRunning ?? v.segments[v.segments.length - 1], t = totals[i];

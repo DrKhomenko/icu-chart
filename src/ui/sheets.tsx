@@ -1151,7 +1151,7 @@ export function MarkSheet({ day, task, rxs, events, weightKg, now, win, onClose,
   };
   return (
     <Sheet key={task.rowId + task.slot} title={`${rx.drug} · ${hourLabel(task.slot)}:00`} onClose={onClose}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}><Dot st={st} /><b style={{ fontSize: 17 }}>{STATE_LABEL[st] || 'не запланировано'}</b></div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}><Dot st={st} /><b className={st === 'overdue' ? 'sum-late' : undefined} style={{ fontSize: 17 }}>{STATE_LABEL[st] || 'не запланировано'}</b></div>
       {proc ? <div className="info">
         <div>{[rx.route, rx.frequency].filter(Boolean).join(' · ') || 'Манипуляция'}</div>
         <div className="muted small">Назначил: {rx.prescribedBy}</div>
@@ -1246,7 +1246,7 @@ export function LabSheet({ day, slot, events, onClose }: { day: PatientDay; slot
       {labOrders.length > 0 && <div style={{ marginBottom: 14 }}>
         {labOrders.map(o => { const st = orderState(o, clockNow(), null); return (
           <div key={o.id} style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', padding: '6px 0', borderBottom: '1px solid var(--line2)' }}>
-            <span style={{ flex: 1, minWidth: 140 }}>{hourLabel(o.slot)}:00 · {o.note.trim() || 'Взять анализы'} · <b>{ORDER_STATE_LABEL[st]}</b>{o.status === 'done' && o.doneBy ? ` ${hm(o.doneAt!)} ${o.doneBy}` : ''}{o.status === 'skipped' && o.reason ? ` · ${o.reason}` : ''}</span>
+            <span style={{ flex: 1, minWidth: 140 }}>{hourLabel(o.slot)}:00 · {o.note.trim() || 'Взять анализы'} · <b className={st === 'overdue' ? 'sum-late' : undefined}>{st === 'overdue' ? '⏱ ' : ''}{ORDER_STATE_LABEL[st]}</b>{o.status === 'done' && o.doneBy ? ` ${hm(o.doneAt!)} ${o.doneBy}` : ''}{o.status === 'skipped' && o.reason ? ` · ${o.reason}` : ''}</span>
             {o.status === 'open' && <button type="button" className="btn sec" style={{ minHeight: 44 }} disabled={!me} onClick={async () => { try { await completeOrder(day, o, { time: hhmm(clockIso()), by: me }); setOrdErr(''); } catch (e) { setOrdErr(errorText(e)); } }}>Взято</button>}
           </div>
         ); })}
