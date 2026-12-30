@@ -422,7 +422,7 @@ function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen, infViews, 
             </button>
             {(rx.freqKind === 'prn' || rx.freqKind === 'cri') && <div className="bandlab"><span className={rx.freqKind === 'cri' ? 'cri' : ''}>{rx.freqKind === 'cri' ? 'CRI — см. инфузию' : 'по требованию'}</span></div>}
             {slots.map(i => {
-              const planned = rxSlots(rx, day.date).includes(i);
+              const planned = rxSlots(rx, day.date, day.closedAt).includes(i);
               const kindx = rx.freqKind;
               const t: Task = { kind: 'rx', rowId: rx.id, slot: i };
               const st = stateOf(t, day, rxs, events, now, win);
@@ -452,7 +452,7 @@ function Grid({ day, rxs, events, photos, now, win, nowSlot, setOpen, infViews, 
             </button>
             {rx.freqKind === 'prn' && <div className="bandlab"><span>по требованию</span></div>}
             {slots.map(i => {
-              const planned = rxSlots(rx, day.date).includes(i);
+              const planned = rxSlots(rx, day.date, day.closedAt).includes(i);
               const kindx = rx.freqKind;
               const t: Task = { kind: 'rx', rowId: rx.id, slot: i };
               const st = stateOf(t, day, rxs, events, now, win);

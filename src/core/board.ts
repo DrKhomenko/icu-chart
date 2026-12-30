@@ -65,7 +65,7 @@ export function soonRx(
   let best: SoonRx | null = null;
   for (const rx of rxs) {
     if (rx.cancelledAt) continue;
-    for (const slot of rxSlots(rx, day.date)) {
+    for (const slot of rxSlots(rx, day.date, day.closedAt)) {
       const st = stateOf({ kind: 'rx', rowId: rx.id, slot }, day, rxs as Prescription[], events as MarkEvent[], now, defaultWindow);
       if (st === 'done' || st === 'skipped' || st === 'overdue' || st === 'none') continue;
       const start = slotStart(day.date, slot);
@@ -118,7 +118,7 @@ export function overdueListOf(
   const out: ShiftItem[] = [];
   for (const rx of rxs) {
     if (rx.cancelledAt) continue;
-    for (const slot of rxSlots(rx, day.date)) {
+    for (const slot of rxSlots(rx, day.date, day.closedAt)) {
       const st = stateOf({ kind: 'rx', rowId: rx.id, slot }, day, rxs as Prescription[], events as MarkEvent[], now, defaultWindow);
       if (st === 'overdue') out.push({ label: rx.drug, time: hhmm(slotStart(day.date, slot)) });
     }

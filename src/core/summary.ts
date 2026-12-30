@@ -128,7 +128,7 @@ export function buildSummary(input: {
   const active = rxs.filter(r => !r.cancelledAt);
 
   const entries = active.map(rx => {
-    const planned = [...new Set(rxSlots(rx, day.date))];
+    const planned = [...new Set(rxSlots(rx, day.date, day.closedAt))];
     const extra = events.filter(e => e.kind === 'rx' && e.rowId === rx.id && !planned.includes(e.slot)).map(e => e.slot);
     const slots: SummarySlot[] = [];
     for (const slot of [...new Set([...planned, ...extra])].sort((a, b) => a - b)) {

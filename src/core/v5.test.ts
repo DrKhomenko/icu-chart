@@ -136,7 +136,7 @@ describe('исход: карта, назначения, журнал', () => {
   const outTime = (day: { date: string }) => new Date(dayStart(day.date).getTime() + 2.5 * 3600000).toISOString(); // 14:30
   const reload = async (id: string) => ({ day: (await db.days.get(id))!, rxs: await db.prescriptions.where('patientDayId').equals(id).toArray(), events: await db.events.where('patientDayId').equals(id).toArray() });
 
-  it('карта закрывается, отменённые исходом назначения не просрочены; предыдущие замеры остаются', async () => {
+  it('карта закрывается, неисполненные после времени исхода отменяются и не просрочены; до исхода — остаются', async () => {
     const { day, rowId } = await setup();
     const now = new Date();
     let s = await reload(day.id);
@@ -146,8 +146,8 @@ describe('исход: карта, назначения, журнал', () => {
     expect(s.day.closedAt).toBe(out.time);
     expect(s.rxs[0].cancelledAt).toBe(out.time); expect(s.rxs[0].cancelledBy).toBe('АК');
     expect(out.cancelledRxIds).toEqual([s.rxs[0].id]);
-    // отменённое исходом назначение не даёт просроченных слотов; замеры до 14:30 остаются
-    expect(overdueSplit(s.day, s.rxs, s.events, now, null)).toEqual({ rx: 0, mon: 3 });
+    // назначения 12:00, 13:00, 14:00 раньше 14:30 остаются просроченными, 15:00–17:00 отменены
+    expect(overdueSplit(s.day, s.rxs, s.events, now, null)).toEqual({ rx: 3, mon: 3 });
     expect(monSlots(s.day, rowId)).toEqual([0, 1, 2]);
     expect((await activeOutcomeFor(day.patientId))?.id).toBe(out.id);
   });

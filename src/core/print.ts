@@ -442,7 +442,7 @@ export function buildPrintSheet(input: {
   const procRxs = rxs.filter(isProcedure);
   gridRows.push({ id: 'sec-rx', kind: 'section', label: 'Назначения', cells: emptyCells() });
   for (const rx of drugRxs) {
-    const planned = rxSlots(rx, day.date);
+    const planned = rxSlots(rx, day.date, day.closedAt);
     const cells = Array.from({ length: SLOTS }, (_, i) => {
       const e = latest.get(`rx|${rx.id}|${i}`);
       const st = planned.includes(i) && !(e && e.status !== 'void')
@@ -469,7 +469,7 @@ export function buildPrintSheet(input: {
   if (procRxs.length > 0) {
     gridRows.push({ id: 'sec-proc', kind: 'section', label: 'Манипуляции', cells: emptyCells() });
     for (const rx of procRxs) {
-      const planned = rxSlots(rx, day.date);
+      const planned = rxSlots(rx, day.date, day.closedAt);
       const cells = Array.from({ length: SLOTS }, (_, i) => {
         const e = latest.get(`rx|${rx.id}|${i}`);
         const st = planned.includes(i) && !(e && e.status !== 'void')

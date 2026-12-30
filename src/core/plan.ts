@@ -32,7 +32,7 @@ export function planItems(day: PatientDay, patient: string, rxs: Prescription[],
   const base = { dayId: day.id, patient };
   for (const rx of rxs) {
     if (rx.cancelledAt) continue;
-    for (const slot of rxSlots(rx, day.date)) {
+    for (const slot of rxSlots(rx, day.date, day.closedAt)) {
       const st = stateOf({ kind: 'rx', rowId: rx.id, slot }, day, rxs, events, now, win);
       if (open(st)) out.push({ ...base, key: `rx:${day.id}:${rx.id}:${slot}`, kind: 'rx', rowId: rx.id, slot, label: [rx.drug, rx.doseMgKg && `${rx.doseMgKg} мг/кг`].filter(Boolean).join(' '), time: hhmm(slotStart(day.date, slot)), overdue: st === 'overdue', wait: !!rx.awaitingDoctorConfirm });
     }

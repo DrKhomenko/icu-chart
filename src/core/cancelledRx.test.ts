@@ -50,3 +50,13 @@ it.each([undefined, 'proc' as const])('отметки отменённого н�
     expect(print(r, events).cells[7].kind).toBe(status);
   }
 });
+
+it('назначение, отменённое исходом, сохраняет просрочку до закрытия карты', () => {
+  const closed = { ...day, closedAt: at('19:17') };
+  const r = rx({ cancelledAt: at('19:17') });
+  expect(rxSlots(r, closed.date, closed.closedAt)).toEqual([7]);
+  expect(stateOf({ kind: 'rx', rowId: r.id, slot: 7 }, closed, [r], [], now, null)).toBe('overdue');
+  // Ручная отмена до исхода по-прежнему без слотов.
+  const manual = rx({ cancelledAt: at('19:10') });
+  expect(rxSlots(manual, closed.date, closed.closedAt)).toEqual([]);
+});
