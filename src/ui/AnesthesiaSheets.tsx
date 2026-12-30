@@ -49,7 +49,7 @@ export function AnesStartSheet({ day, patient, events, onClose }: { day: Patient
         {snap.allergies && <div className="kv wide att"><span>Аллергии</span><b>{snap.allergies}</b></div>}
         {snap.owner && <Row k="Владелец" v={snap.owner} />}
       </div>
-      {!snap.weightKg && <div className="banner neutral">Вес в листе не записан — в наркозной карте его нужно внести.</div>}
+      {!snap.weightKg && <div className="banner">Вес в листе не записан — в наркозной карте его нужно внести.</div>}
       <div className="muted small" style={{ marginTop: 8 }}>Вес в наркозной карте всё равно подтверждается врачом.</div>
       <NeedInitials />
       {err && <div className="err">{err}</div>}
@@ -83,7 +83,7 @@ export function AnesSheet({ day, events, anesId, onClose }: { day: PatientDay; e
         {v.startAt && <div>Конец: <b>{v.endAt ? stamp(v.endAt, ref) : 'идёт'}</b></div>}
         {v.procedure && <div style={{ marginTop: 6 }}>Процедура: <b>{v.procedure}</b></div>}
         {v.caseNumber && <div className="muted small" style={{ marginTop: 6 }}>Наркозная карта № {v.caseNumber}</div>}
-        {v.endAt && v.startAt && v.endAt.getTime() < v.startAt.getTime() && <div className="banner neutral">Конец раньше начала — проверьте время.</div>}
+        {v.endAt && v.startAt && v.endAt.getTime() < v.startAt.getTime() && <div className="banner">Конец раньше начала — проверьте время.</div>}
       </div>
       <div className="actions" style={{ flexWrap: 'wrap' }}>
         {v.caseId

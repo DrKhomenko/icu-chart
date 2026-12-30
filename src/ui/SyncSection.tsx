@@ -99,6 +99,7 @@ export function syncStatus(s: SyncSettings, running: boolean, online: boolean, p
   if (!online) return { level: 'wait', text: `Нет сети — отправим, когда появится${wait}`, tone: 'amber', reason: null };
   if (!s.lastOkAt) return { level: 'wait', text: `Включена, ещё не синхронизировалось${wait}`, tone: 'amber', reason: null };
   if (failN > 0) return { level: 'error', text: `Синхронизировано частично${got}${wait}${problems}`, tone: amber, reason: s.lastError ?? s.lastFailedDetail ?? null };
+  if (Date.parse(s.lastOkAt) > clockNowMs()) return { level: 'wait', text: 'Время синхронизации неизвестно — проверьте часы', tone: 'mut', reason: null };
   return { level: 'ok', text: `Синхронизировано${got}${n > 0 ? wait : ''}`, tone: 'green', reason: null };
 }
 
@@ -222,7 +223,7 @@ export function SyncSection() {
   );
 }
 
-export type LampColor = 'green' | 'amber' | 'red';
+export type LampColor = 'green' | 'amber' | 'red' | 'mut';
 
 /** Цвет индикатора в шапке: зелёный < 1 мин, жёлтый 1–5 мин, красный > 5 мин / ошибка / офлайн / не настроена. */
 export function syncLamp(s: SyncSettings | null, online: boolean, nowMs: number): { color: LampColor; label: string } {
@@ -232,6 +233,7 @@ export function syncLamp(s: SyncSettings | null, online: boolean, nowMs: number)
   if (!online) return { color: 'red', label: 'Нет сети' };
   if (!s.lastOkAt) return { color: 'red', label: 'Ещё не синхронизировано' };
   const age = nowMs - Date.parse(s.lastOkAt);
+  if (age < 0) return { color: 'mut', label: 'Время синхронизации неизвестно — проверьте часы' };
   if (!Number.isFinite(age) || age > 5 * 60_000) return { color: 'red', label: 'Более 5 мин без обмена' };
   if (age >= 60_000) return { color: 'amber', label: 'Более 1 мин назад' };
   return { color: 'green', label: 'Синхронизировано' };
@@ -289,7 +291,7 @@ export function SyncIndicator() {
     return () => { alive = false; if (t) clearTimeout(t); off1(); off2(); document.removeEventListener('visibilitychange', vis); };
   }, [open, failed]);
 
-  const lamp: ReturnType<typeof syncLamp> = disk != null ? { color: 'red', label: 'Нет места на диске' } : syncLamp(s, online, nowMs);
+  const lamp: ReturnType<typeof syncLamp> = disk != null ? { color: 'red', label: 'Нет места на диске' } : syncLamp(s, online, clockNowMs());
   const canSync = !!s?.enabled && !!s?.refreshToken?.trim();
   const warning = failed && pending > 0 ? `Не отправлено: ${ruRecords(pending)}` : disk != null ? 'Нет места на диске' : '';
 

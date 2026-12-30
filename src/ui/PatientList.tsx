@@ -131,7 +131,7 @@ export function PatientList({ onOpen, onBoard, onPlan, topRight }: { onOpen: (id
               {(() => { const live = matchAnesthesiaForPatient(anesCases, p); return live ? <AnesthesiaLiveBanner c={live} compact onView={() => setViewAnes(live)} /> : null; })()}
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
                 <button className={`sevbtn sev-${severityOf(last) || 'none'}`} onClick={() => setSevDay(last!.id)}>{severityOf(last) ? `Тяжесть: ${severityLabel(severityOf(last)).toLowerCase()}` : 'Тяжесть: не задана'}</button>
-                {!hasW && <span className="pill notice">Нет веса на эти сутки</span>}
+                {!hasW && <span className="pill amber">Нет веса на эти сутки</span>}
                 {last!.date < today && <button className="link" onClick={async () => { let k = last!.date; while (k < today) k = nextDayKey(k); onOpen((await createNextDay(last!, k)).id); }}>Новые сутки</button>}
                 {last!.date > today ? null : planned ? <button className="pill notice" onClick={() => onOpen(planned.id)}>План с 12:00 ›</button>
                   : last!.date === today && <button className="link" onClick={async () => onOpen((await createNextDay(last!, plan)).id)}>План с 12:00</button>}

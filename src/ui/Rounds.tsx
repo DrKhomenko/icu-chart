@@ -77,7 +77,7 @@ export function QuickMarks({ patient, active }: { patient: Patient; active: Part
           : <button type="button" className="link" onClick={() => setNotice(null)}>Закрыть</button>}
       </div>}
       {needMe && !me && <InitialsPicker compact />}
-      {confirm && <div className="banner neutral" role="alert">{confirm.text}
+      {confirm && <div className="banner" role="alert">{confirm.text}
         <div className="round-confirm"><button type="button" className="btn sec" disabled={saving} onClick={() => mark(confirm.id, true)}>Всё равно отметить</button><button type="button" className="btn sec" onClick={() => setConfirm(null)}>Отмена</button></div>
       </div>}
       {error && <div className="round-error" role="alert">{error}</div>}

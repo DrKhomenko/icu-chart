@@ -273,6 +273,7 @@ describe('статус в Настройках говорит правду', () 
     expect(syncStatus({ ...on, lastError: 'сбой' }, false, true, 101).tone).toBe('amber');
     expect(syncStatus({ ...on, lastError: 'сбой', localSaveFailed: true }, false, true, 0).tone).toBe('red');
     expect(syncStatus({ ...on, lastOkAt: '2026-11-27T10:00:00Z' }, false, false).level).toBe('wait');
+    expect(syncStatus({ ...on, lastOkAt: '2999-01-01T00:00:00Z' }, false, true).tone).toBe('mut');
     expect(syncStatus(on, false, true).text).toMatch(/ещё не синхронизировалось/);
     expect(syncStatus({ ...on, lastOkAt: '2026-11-27T10:00:00Z', lastReceived: 322 }, false, true, 0)).toMatchObject({ level: 'ok', text: 'Синхронизировано · получено с сервера: 322', tone: 'green' });
     expect(syncStatus({ ...on, enabled: false }, false, true).level).toBe('off');
@@ -434,6 +435,8 @@ describe('лампочка синхронизации в шапке (syncLamp)',
     expect(syncLamp({ ...base, lastOkAt: new Date(now - 5 * 60_000).toISOString() }, true, now).color).toBe('amber');
     expect(syncLamp({ ...base, lastOkAt: new Date(now - 5 * 60_000 - 1).toISOString() }, true, now).color).toBe('red');
     expect(syncLamp({ ...base, lastOkAt: null }, true, now).color).toBe('red');
+    expect(syncLamp({ ...base, lastOkAt: new Date(now + 1).toISOString() }, true, now).color).toBe('mut');
+    expect(syncLamp({ ...base, lastOkAt: new Date(now).toISOString() }, true, now).color).toBe('green');
     expect(syncLamp({ ...base, lastError: 'таймаут' }, true, now).color).toBe('red');
     expect(syncLamp(base, false, now).color).toBe('red');
     expect(syncLamp({ ...base, enabled: false }, true, now).color).toBe('red');

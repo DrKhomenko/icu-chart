@@ -35,7 +35,7 @@ input,textarea,select{font:inherit;font-size:16px;color:inherit;background:none;
 .btn.skip{background:var(--purple);color:#fff}.btn.danger{color:var(--txt);background:var(--field)}
 .btn:disabled{opacity:.4}.btn.full{width:100%}
 .muted{color:var(--mut)}.small{font-size:13px}
-.err{color:var(--txt);font-size:14px;margin-top:8px;font-weight:600}
+.err{color:var(--amber);font-size:14px;margin-top:8px;font-weight:600}
 .banner{margin-top:12px;padding:12px 14px;border-radius:12px;background:color-mix(in srgb,var(--amber) 13%,var(--card));color:var(--txt);font-size:15px;font-weight:500}
 /* список пациентов */
 .plist{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
@@ -52,7 +52,7 @@ input,textarea,select{font:inherit;font-size:16px;color:inherit;background:none;
 .kv{display:flex;flex-direction:column;gap:2px;min-width:0}
 .kv span{font-size:12px;color:var(--mut);font-weight:500}
 .kv b{font-size:19px;font-weight:600;letter-spacing:-.2px;overflow-wrap:anywhere}
-.kv.wide{grid-column:1/-1}.kv.att b{color:var(--txt);font-weight:800}
+.kv.wide{grid-column:1/-1}.kv.att b{color:var(--amber);font-weight:800}
 .bigw{font-size:30px!important;font-weight:700!important}
 /* сетка */
 .gridwrap{position:relative;overflow:auto;max-height:calc(100dvh - 150px);scroll-padding-top:42px;background:var(--card);border:1px solid var(--line);border-radius:18px;-webkit-overflow-scrolling:touch}
@@ -120,15 +120,16 @@ input,textarea,select{font:inherit;font-size:16px;color:inherit;background:none;
 /* тяжесть пациента: полоса слева и бледный фон; красный счётчик просрочек остаётся отдельной плашкой */
 :root{--sev-red:#e5484d;--sev-yellow:#e0a800;--sev-green:#2fa866}
 .pcard{border-left:7px solid var(--line2)}
-.pcard.sev-red{border-left-color:var(--txt)}
-.pcard.sev-yellow{border-left-color:var(--mut)}
+.pcard.sev-red{border-left-color:var(--purple);background:color-mix(in srgb,var(--purple) 12%,var(--card))}
+.pcard.sev-yellow{border-left-color:var(--amber);background:color-mix(in srgb,var(--amber) 12%,var(--card))}
 .pcard.sev-green{border-left-color:var(--sev-green);background:color-mix(in srgb,var(--sev-green) 9%,var(--card))}
 .sevbtn{min-height:36px;padding:0 12px;border-radius:18px;font-size:14px;font-weight:600;border:1.5px solid var(--line2);background:var(--card);display:inline-flex;align-items:center;gap:8px}
 .sevbtn:before{content:'';width:12px;height:12px;border-radius:50%;background:var(--line2)}
-.sevbtn.sev-red:before{background:var(--txt)}.sevbtn.sev-yellow:before{background:var(--mut)}.sevbtn.sev-green:before{background:var(--sev-green)}
+.sevbtn.sev-red:before{background:var(--purple)}.sevbtn.sev-yellow:before{background:var(--amber)}.sevbtn.sev-green:before{background:var(--sev-green)}
 .sevpick{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
 .sevpick button{min-height:72px;border-radius:16px;font-size:18px;font-weight:700;border:3px solid transparent;color:var(--txt)}
-.sevpick .sev-red,.sevpick .sev-yellow{background:var(--field)}.sevpick .sev-green{background:color-mix(in srgb,var(--sev-green) 22%,var(--card))}
+.sevpick .sev-red{background:color-mix(in srgb,var(--purple) 22%,var(--card))}
+.sevpick .sev-yellow{background:color-mix(in srgb,var(--amber) 22%,var(--card))}.sevpick .sev-green{background:color-mix(in srgb,var(--sev-green) 22%,var(--card))}
 .sevpick button.on{border-color:var(--txt)}.sevpick button:disabled{opacity:.4}
 .gc.oor{font-weight:800}.gc.oor .sub{font-weight:700;color:var(--txt)}
 .gc.oor:not(:has(.late-note)){text-decoration:underline;text-decoration-color:var(--oor);text-decoration-thickness:3px;text-underline-offset:3px}
@@ -282,8 +283,8 @@ input,textarea,select{font:inherit;font-size:16px;color:inherit;background:none;
 .sevband{margin:4px 0 12px}
 .sevband-track{display:flex;height:16px;border-radius:8px;overflow:hidden;gap:3px;background:transparent}
 .sevband-seg{background:var(--line);border-radius:6px;min-width:10px}
-.sevband-seg.on.bad{background:var(--txt)}
-.sevband-seg.on.mid{background:var(--txt)}
+.sevband-seg.on.bad{background:var(--purple)}
+.sevband-seg.on.mid{background:var(--amber)}
 .sevband-seg.on.good{background:var(--sev-green)}
 .sevband-cap{margin-top:6px;font-size:17px}
 .tickrow{display:flex;gap:10px;align-items:flex-start;text-align:left;width:100%;padding:10px 12px;margin-bottom:6px;border-radius:14px;background:var(--field);border:2px solid transparent;font:inherit;color:inherit}
@@ -410,7 +411,9 @@ input,textarea,select{font:inherit;font-size:16px;color:inherit;background:none;
 .oc.due{border:3px solid var(--txt)}
 .oc.overdue{border:3px solid #1e3a8a;background:#1e3a8a;color:#fff;padding-top:2px}
 .oc.overdue .bang,.oc.overdue .s,.oc.overdue .n,.oc.overdue .more,.oc.overdue .pen{color:#fff}
-:root.dark .oc.overdue{border-color:#1e3a8a}
+:root.dark .oc.overdue,:root.dark .dot.overdue,:root.dark .sum-slot.overdue{border-color:var(--txt)}
+@media screen{:root.dark :is(.oc.overdue,.dot.overdue,.ovd,.lg-bang,.inf-plan.overdue,.flrem button,.plan-h.ovd-h,.plan-row.late .plan-t,.sum-slot.overdue,.sum-late){outline:2px solid var(--txt);outline-offset:-2px}
+:root.dark .plan-row.late{border-left-color:var(--txt)}}
 .oc .bang{font-size:13px;line-height:1;color:var(--txt);font-weight:800;margin:0 0 1px}
 .oc.done{font-size:13px;border:0;letter-spacing:0;background:var(--ocfill)}
 .oc.done.off{font-size:11px;letter-spacing:-.2px}
@@ -494,6 +497,7 @@ label[data-from-draft]:not(.field)::after,.chipbar[data-from-draft]::after,.seg[
 .sync-btn{display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto}
 .sync-lamp{width:11px;height:11px;border-radius:50%;display:inline-block;flex:0 0 auto}
 .sync-lamp.green{background:var(--green)}
+.sync-lamp.mut{background:var(--mut)}
 .sync-lamp.amber{background:var(--amber)}
 .sync-lamp.red{background:var(--red)}
 .sync-lamp.busy{animation:syncpulse 1s ease-in-out infinite}
@@ -516,7 +520,7 @@ label[data-from-draft]:not(.field)::after,.chipbar[data-from-draft]::after,.seg[
 .inf-plan.due{border-style:solid;border-color:#1e40af;background:color-mix(in srgb,#1e40af 20%,var(--card));color:#1e3a8a}
 :root.dark .inf-plan.due{border-color:#3b82f6;background:color-mix(in srgb,#1d4ed8 50%,var(--card));color:#eff6ff}
 .inf-plan.overdue{border-style:solid;border-color:#1e3a8a;background:#1e3a8a;color:#fff}
-:root.dark .inf-plan.overdue{border-color:#1e3a8a;background:#1e3a8a;color:#fff}
+:root.dark .inf-plan.overdue{border-color:var(--txt);background:#1e3a8a;color:#fff}
 .infrow-wrap{display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--line)}
 .infrow-wrap .infrow{border-bottom:0;flex:1;min-width:0}
 .inf-quick{flex:none;min-height:36px;padding:0 12px;border-radius:10px;font-size:13px;font-weight:600;background:var(--field);color:var(--txt);white-space:nowrap}
@@ -692,7 +696,7 @@ label[data-from-draft]:not(.field)::after,.chipbar[data-from-draft]::after,.seg[
 .shift-patient b{text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--line2)}
 .shift-patient span{font-size:13px}
 .shift-done{width:44px;height:44px;min-width:44px;min-height:44px;border:1.5px solid var(--line2);border-radius:12px;background:var(--field);font-size:21px;font-weight:700}
-.shift-plan .err{color:var(--txt)}
+.shift-plan .err{color:var(--amber)}
 @media(max-width:600px){
  .day-view{width:100%}
  .day-view button{flex:1}
