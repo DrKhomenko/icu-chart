@@ -64,6 +64,8 @@ export function LabFormSheet({
   // OCR state (только для ОАК и БХ)
   const [ocrBusy, setOcrBusy] = useState('');
   const [ocrErr, setOcrErr] = useState('');
+  // Модели не загрузились: фото только распознаётся (не хранится), поэтому кнопки фото гасим до переоткрытия бланка.
+  const [ocrDown, setOcrDown] = useState('');
   const [ocrPasteOpen, setOcrPasteOpen] = useState(false);
   const [ocrPaste, setOcrPaste] = useState('');
   const [unparsed, setUnparsed] = useState<string[]>([]);
@@ -123,7 +125,8 @@ export function LabFormSheet({
       applyOcrText(text);
     } catch (e) {
       ocrLog.fail(attempt, e);
-      setOcrErr(labOcrErrorText(e));
+      const t = labOcrErrorText(e);
+      if (t.startsWith('загрузка моделей')) setOcrDown(t); else setOcrErr(t);
     } finally {
       setOcrBusy('');
       if (camRef.current) camRef.current.value = '';
@@ -261,10 +264,10 @@ export function LabFormSheet({
       {(kind === 'oak' || kind === 'biochem') && (
         <div style={{ marginBottom: 12 }}>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-            <button type="button" className="btn sec" style={{ minHeight: 44 }} disabled={!canOcr || !!ocrBusy} onClick={() => camRef.current?.click()}>
+            <button type="button" className="btn sec" style={{ minHeight: 44 }} disabled={!canOcr || !!ocrBusy || !!ocrDown} onClick={() => camRef.current?.click()}>
               Снять фото
             </button>
-            <button type="button" className="btn sec" style={{ minHeight: 44 }} disabled={!canOcr || !!ocrBusy} onClick={() => fileRef.current?.click()}>
+            <button type="button" className="btn sec" style={{ minHeight: 44 }} disabled={!canOcr || !!ocrBusy || !!ocrDown} onClick={() => fileRef.current?.click()}>
               Из галереи
             </button>
             <button type="button" className="btn sec" style={{ minHeight: 44 }} disabled={!!ocrBusy} onClick={() => setOcrPasteOpen(x => !x)}>
@@ -274,6 +277,12 @@ export function LabFormSheet({
           <input ref={camRef} type="file" accept="image/*" capture="environment" hidden onChange={e => onOcrFile(e.target.files?.[0])} />
           <input ref={fileRef} type="file" accept="image/*" hidden onChange={e => onOcrFile(e.target.files?.[0])} />
           {ocrBusy && <div className="info" style={{ marginTop: 8 }}>{ocrBusy}</div>}
+          {ocrDown && (
+            <details className="muted" style={{ marginTop: 8, fontSize: 14 }}>
+              <summary>Распознавание фото сейчас недоступно, введите значения вручную или вставьте текст</summary>
+              <div style={{ marginTop: 4, fontSize: 12, wordBreak: 'break-word' }}>{ocrDown}</div>
+            </details>
+          )}
           {ocrPasteOpen && (
             <div style={{ marginTop: 8 }}>
               <textarea
