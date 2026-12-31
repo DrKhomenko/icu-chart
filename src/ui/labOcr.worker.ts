@@ -12,7 +12,8 @@ let charset: string[] | null = null;
 async function init(o: { wasmPaths: string; detUrl: string; recUrl: string; dictUrl: string }): Promise<void> {
   ort.env.wasm.numThreads = 1;
   ort.env.wasm.simd = true;
-  ort.env.wasm.wasmPaths = o.wasmPaths;
+  // ?v=2: iOS Safari держал 404 этих файлов в HTTP-кэше 30 дней (31.12.2026) — новый URL обходит его.
+  ort.env.wasm.wasmPaths = { mjs: `${o.wasmPaths}ort-wasm-simd-threaded.mjs?v=2`, wasm: `${o.wasmPaths}ort-wasm-simd-threaded.wasm?v=2` };
   const opts = { executionProviders: ['wasm'], graphOptimizationLevel: 'all' } as const;
   rec = await ort.InferenceSession.create(o.recUrl, opts);
   det = await ort.InferenceSession.create(o.detUrl, opts);
